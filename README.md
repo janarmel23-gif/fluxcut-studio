@@ -4,13 +4,39 @@
 
 FluxCut combines one-click AI auto-editing (templates, beat-synced montages, captions, silence removal) with a pro multi-track timeline: keyframes, Bézier graph editor, color grading, audio mixing and a layered image editor. Every AI action produces ordinary, editable clips, keyframes and effects. Nothing is baked in, and you can undo or adjust any of it.
 
-No build step, no server, no uploads. Your media stays on your machine.
+No build step, no server, no uploads, no subscription. Your media stays on your machine, and all the AI is built in: it runs on your own device, so it keeps working without internet or any paid AI plan.
 
 **▶ Open it: https://janarmel23-gif.github.io/fluxcut-studio/**. It works on desktop, tablet and phone, and you can install it as an app.
 
 ---
 
 ## Features
+
+### 🧠 Built-in AI: works offline, no subscription
+Every AI feature runs **on your device**. Most are built-in algorithms that work instantly. The rest use free open models that download once, stay in the browser, and then work offline. **Offline-only mode is on by default**, so no cloud AI is ever called unless you turn it off. Claude stays optional, with your own key.
+
+- **✨ Ask AI** (`Ctrl+J`, `/`, or the **✨ Ask AI** button): type what you want in plain words and it runs the tools in order. It understands English and some Tagalog / Taglish, for example:
+  - *remove silences and filler words*
+  - *add captions then translate them to tagalog*
+  - *clean the voice; add chill music 60s; add sound effects*
+  - *blur the face* · *stabilize* · *fix the colors* · *meme it* · *make it vertical* · *export*
+  - *tanggalin ang tahimik at lagyan ng musika*
+- **Voice & audio**: AI noise removal (spectral, on-device), voiceover recorder with automatic clean-up, **AI voice from a script** (Kokoro, 12 voices, with captions), auto-sync of a separate mic or second camera by waveform, a **music maker** (royalty-free beds in 7 moods, with beat markers) and **auto sound design** (whooshes on cuts and transitions, pops on titles, impacts on zooms, dings on chapters).
+- **Captions & languages**: captions in 99 spoken languages; caption translation into 36 languages, including **Filipino / Tagalog, Cebuano and Ilocano**; speech in any language to English subtitles; SRT / VTT import and export.
+- **Vision**: **object tracking** (draw a box; text follows it, or blur / pixelate / spotlight it, or keep the camera on it), stabilization, auto color, shot-to-shot color match, scene detection and smart slow motion.
+- **Creator tools**: meme mode (zoom punch, shake, impact, meme text), **kill counter** with DOUBLE / TRIPLE / QUAD KILL / ACE banners, click spotlight and magnifier lens for tutorials, and a screen recorder with webcam picture-in-picture.
+- **✨ AI › Built-in AI** shows which models are saved for offline use, how much space they take, and a one-click **Download essentials (≈220 MB)**:
+
+| Model (free, runs locally) | Size, once | Used for |
+|---|---|---|
+| Whisper tiny (English) | 41 MB | Captions, transcript editing, filler words |
+| Whisper tiny (99 languages) | 41 MB | Captions in other languages, speech → English |
+| Kokoro 82M + 12 voices | 98 MB | AI voiceover |
+| Tesseract OCR | 15 MB | Blurring emails, passwords and keys on screen |
+| MODNet | 25 MB | Background removal |
+| Opus-MT (per language) | 113 MB | Translating English captions into common languages |
+| M2M100 418M (optional) | 630 MB | Any language ↔ any of 100 languages (Tagalog, Cebuano, Ilocano, Japanese, Korean…) |
+| Llama 3.2 3B via WebLLM (optional) | 2.2 GB | Director plans on your GPU (WebGPU) |
 
 ### AI auto-edit
 - **Prompt + presets**: TikTok / Reels, Cinematic, Tutorial, Promo, Beat montage. Plain-language prompts such as *"30s energetic vertical promo with captions"* set aspect, length, pacing and look.
@@ -21,7 +47,7 @@ No build step, no server, no uploads. Your media stays on your machine.
 ### 🎬 Smart Director
 - One click from raw recording to a finished, editable video: picks what to keep, orders it, and writes the **title, hook, description, tags, chapters, thumbnail time and Shorts ideas**.
 - Formats: YouTube long-form, tutorial / walkthrough, gaming highlight reel, Short / TikTok / Reel.
-- Three "brains": **built-in rules** (offline, instant), a **local LLM on your GPU** (WebLLM / WebGPU, ~2 GB one-time download, nothing leaves your machine), or **Claude** with your own Anthropic API key (see [AI models & privacy](#ai-models--privacy)).
+- Three "brains": **built-in rules** (offline, instant), a **local LLM on your GPU** (WebLLM / WebGPU, ~2 GB one-time download, nothing leaves your machine), or, optionally, **Claude** with your own Anthropic API key. Claude is blocked while offline-only mode is on (see [AI models & privacy](#ai-models--privacy)).
 - Publish kit with copy buttons, plus a **thumbnail maker** (best-frame finder, bold outlined text, colour pop, vignette, stickers, arrows).
 
 ### 🎮 Gaming highlights
@@ -91,6 +117,8 @@ FluxCut is a Progressive Web App. Installed, it gets its own window and icon, st
 
 **File → Install app on this device…** shows the steps for the device you're on.
 
+**Use it with no internet.** Install the app, open it once while online, and click **✨ AI › Built-in AI › Download essentials**. After that, the editor and every built-in AI tool work offline. Click **📌 Keep models** so the browser doesn't clear them when disk space runs low.
+
 ### Layouts for every screen
 
 - **Desktop**: the full three-column editor.
@@ -134,7 +162,7 @@ All paths in the app are relative, so it works from a project sub-path without c
 
 ## AI models & privacy
 
-All processing happens **locally in your browser**:
+All processing happens **locally in your browser**, and **offline-only mode** (on by default; toggle it in **✨ AI › Built-in AI**) blocks every cloud AI call:
 
 - **Analysis** (silence, beats, shots, motion, saliency, reframing, ducking) is pure JavaScript DSP. It runs offline and needs no download.
 - **Speech-to-text** uses [Whisper](https://huggingface.co/Xenova/whisper-tiny.en) and **background removal** uses [MODNet](https://huggingface.co/Xenova/modnet), both via [Transformers.js](https://github.com/huggingface/transformers.js). Model weights (~40 MB and ~25 MB) are downloaded from the Hugging Face CDN on first use and cached by the browser. Your media is never uploaded.
@@ -142,6 +170,9 @@ All processing happens **locally in your browser**:
 - MP4/WebM muxers are loaded from jsDelivr on first export. If unavailable, export falls back to real-time recording.
 - **Highlight, screen and loudness analysis** run locally (Web Worker + WebCodecs), and results are cached in IndexedDB.
 - **OCR** for sensitive-info blurring uses [Tesseract.js](https://github.com/naptha/tesseract.js), downloaded from jsDelivr on first use and run locally.
+- **AI voice** uses [Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) via [kokoro-js](https://github.com/hexgrad/kokoro). **Translation** uses [Opus-MT](https://huggingface.co/Xenova/opus-mt-en-es) (one small model per language) or [M2M100](https://huggingface.co/Xenova/m2m100_418M) (100 languages). Both run through Transformers.js and are cached after the first download.
+- **Noise removal, audio sync, music, sound effects, tracking, stabilization, color, scenes, slow-mo, meme mode and the kill counter** are pure JavaScript / WebGL. They need no download at all.
+- **✨ Ask AI** is a built-in language parser, not a chatbot, so it works offline with no model.
 - **Smart Director** brains:
   - *Built-in rules*: fully offline.
   - *Local AI*: [WebLLM](https://github.com/mlc-ai/web-llm) runs a small model on your GPU (WebGPU). It is downloaded once (~2 GB), and nothing leaves your computer.
@@ -170,6 +201,7 @@ All processing happens **locally in your browser**:
 | `S` | Toggle snapping |
 | `+` / `−` / `\` | Zoom timeline in / out / fit |
 | `Ctrl+S` · `Ctrl+E` · `Ctrl+I` | Save · Export · Import |
+| `Ctrl+J` or `/` | ✨ Ask AI: type what you want |
 | `?` | Show all shortcuts |
 
 ## Project structure
@@ -182,8 +214,9 @@ css/app.css           Styles (dark theme, layout)
 js/main.js            Boot
 js/core/              Data model, keyframes, undo/redo store, edit operations, IndexedDB storage
 js/engine/            Compositor (Canvas 2D + WebGL), transitions, Web Audio engine, playback, export, media decoding
-js/ai/                Analysis worker + features, highlights, tutorial tools, OCR, director, auto-edit, captions, ML wrappers
-js/ui/                Timeline, viewer, inspector, media bin, AI / Director / Highlights / Tutorial panels, thumbnail maker, brand kit, mixer, Image Studio
+js/ai/                Analysis worker + features, highlights, tutorial tools, OCR, director, auto-edit, captions, ML wrappers,
+                      built-in AI: command parser, voice (denoise/record/TTS), translate, audio tools, vision, creator tools
+js/ui/                Timeline, viewer, inspector, media bin, AI / Director / Highlights / Tutorial panels, command bar, built-in AI panel + dialogs, thumbnail maker, brand kit, mixer, Image Studio
 docs/ARCHITECTURE.md  Design: UI layout, non-destructive data model, render/audio/export pipelines
 scripts/              Dev server and syntax check
 ```

@@ -7,6 +7,17 @@ import { canvas, clamp } from '../core/util.js';
 const TRANSFORMERS = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
 let tf = null; const pipes = {};
 
+/** Any transformers.js pipeline, created once and cached (model files are cached by the browser). */
+export async function getPipeline(task, model, { dtype = 'q8', onStatus = () => {} } = {}) {
+  const { pipeline } = await lib(); const key = task + ':' + model;
+  if (!pipes[key]) {
+    onStatus(`Downloading ${model.split('/').pop()} (first run only)…`);
+    pipes[key] = pipeline(task, model, { dtype, progress_callback: (p) => { if (p.status === 'progress' && p.total) onStatus(`Downloading ${p.file}: ${Math.round((p.loaded / p.total) * 100)}%`); } })
+      .catch((e) => { delete pipes[key]; throw e; });
+  }
+  return pipes[key];
+}
+
 async function lib() {
   if (tf) return tf;
   tf = await import(/* @vite-ignore */ TRANSFORMERS);
@@ -24,7 +35,7 @@ export async function toMono16k(buffer, from = 0, to = buffer.duration) {
 }
 
 /** Whisper transcription → [{text, start, end}] (seconds relative to `from`). */
-export async function transcribe(buffer, { from = 0, to, model = 'Xenova/whisper-tiny.en', language, onStatus = () => {} } = {}) {
+export async function transcribe(buffer, { from = 0, to, model = 'Xenova/whisper-tiny.en', language, task, onStatus = () => {} } = {}) {
   const { pipeline } = await lib();
   const key = 'asr:' + model;
   if (!pipes[key]) {
@@ -39,7 +50,7 @@ export async function transcribe(buffer, { from = 0, to, model = 'Xenova/whisper
   const pcm = await toMono16k(buffer, from, to ?? buffer.duration);
   onStatus('Transcribing…');
   const opts = { chunk_length_s: 30, stride_length_s: 5 };
-  if (language && !model.endsWith('.en')) { opts.language = language; opts.task = 'transcribe'; }
+  if (!model.endsWith('.en')) { if (language) opts.language = language; opts.task = task || 'transcribe'; } // task 'translate' → English text from any language
   let res;
   try { res = await asr(pcm, { ...opts, return_timestamps: 'word' }); }
   catch (e) { console.warn('Word timestamps unavailable, falling back to segment timestamps', e); res = await asr(pcm, { ...opts, return_timestamps: true }); }

@@ -171,3 +171,32 @@ analysisWorker.js (module worker, OffscreenCanvas)
   measured on the real master mix. Normalization adjusts master gain behind the limiter.
 * Heavy derived data (curves, transcripts) lives in IndexedDB `meta`, not in the undoable
   project JSON, so undo snapshots stay small.
+
+## 9. Built-in AI (offline, no subscription)
+
+Every AI feature runs on the device. `ai/offline.js` keeps the list of always-available algorithms
+(`BUILTIN_FEATURES`), the optional local models (`LOCAL_MODELS`: size, repo, purpose), cache checks
+(`modelReady` looks in the `transformers-cache` / WebLLM Cache Storage), `prefetchModel`, storage
+usage and `navigator.storage.persist()`. **Offline-only mode** (`fluxcut.offlineOnly`, on unless set
+to `'0'`) makes `director.makePlan` refuse the Claude provider, so no cloud call can happen.
+
+```
+✨ Ask AI (ui/commandBar.js, Ctrl+J or /)
+  → ai/command.js: split into clauses ("then", ";", "and"+verb, "tapos" …), match ~60 ordered
+    regex commands, pull arguments (seconds, dB, ×, %, language, aspect, mood, quoted text)
+  → each command calls the same functions as the panel buttons, and opens a dialog when it needs
+    input (fc:record, fc:track, fc:export, fc:builtin-ai)
+```
+
+| Module | What it does (all on-device) |
+|---|---|
+| `ai/voice.js` | STFT spectral noise removal (noise-floor percentile + Wiener-style gain, release smoothing) written to a new WAV asset; mic / screen recording (MediaRecorder, webcam picture-in-picture); Kokoro TTS per sentence → VO track + caption track |
+| `ai/translate.js` | Whisper with `task: 'translate'`, Opus-MT per language or M2M100 for 100 languages, cue grouping (`wordsToCues`), caption tracks named `CC <LANG>`, SRT / VTT parse and serialize |
+| `ai/audiotools.js` | Onset-envelope cross-correlation (FFT) for multi-source sync; OfflineAudioContext music synth (drums, bass, pads, leads, reverb, sidechain); auto sound design re-runnable through `clip.autoSfx` |
+| `ai/vision.js` | NCC template tracking (coarse-to-fine, sub-pixel, template update, forward and backward from the reference frame) → keyframes or redact/spotlight paths; block-matching similarity estimate + Gaussian path smoothing for stabilization; auto color / color match as a tagged `color` effect; scene cuts; smart slow-mo via `respeedRanges` |
+| `ai/creator.js` | Click spotlight / magnifier (GPU `spotlight` / `magnifier` effects keyed on click segments), meme mode, kill markers + HUD kill-feed peaks → counter text clips and streak banners |
+
+Generated items carry tags (`autoSfx`, `autoKill`, `autoMeme`, effect `data.auto` / `data.meme` /
+`data.tracked`), so running a tool again replaces its old output instead of stacking it.
+Everything lands as ordinary clips, keyframes and effects and goes through `store.commit`, so it is
+editable and undoable like manual work.

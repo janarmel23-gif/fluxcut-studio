@@ -318,8 +318,8 @@ export async function removeFillers(clipIds, { log = () => {}, strict = false } 
 const _tx = new Map();
 /** Whisper word transcript for an asset (cached in memory + IndexedDB, outside the undo history).
  *  Long recordings are transcribed in 2-minute windows decoded on demand. */
-export async function assetTranscript(asset, log = () => {}, model, { from = 0, to = Infinity } = {}) {
-  const key = `transcript:${asset.id}:${model || 'default'}`;
+export async function assetTranscript(asset, log = () => {}, model, { from = 0, to = Infinity, language } = {}) {
+  const key = `transcript:${asset.id}:${model || 'default'}${language ? ':' + language : ''}`;
   let rec = _tx.get(key) || (await storage.getMeta(key)) || (asset.transcript?.length ? { words: asset.transcript, covered: [[0, asset.duration || 1e9]] } : { words: [], covered: [] });
   _tx.set(key, rec);
   const dur = asset.duration || 0; to = Math.min(to, dur || to); if (!(to > from)) to = dur;
@@ -330,8 +330,8 @@ export async function assetTranscript(asset, log = () => {}, model, { from = 0, 
       for (let w0 = a; w0 < b - 0.05; w0 += 120) {
         const w1 = Math.min(b, w0 + 120); log(`Transcribing ${fmtT(w0)}–${fmtT(w1)}…`);
         let words;
-        if (r.audio && !asset.large) words = (await transcribe(r.audio, { from: w0, to: w1, model, onStatus: (s) => log(s) })).map((w) => ({ ...w, start: w.start + w0, end: w.end + w0 }));
-        else { const { demuxerFor } = await import('../engine/longmedia.js'); const { decodeAudioRange } = await import('../engine/demux.js'); const dm = await demuxerFor(asset); const { sampleRate, channels } = await decodeAudioRange(dm, w0, w1); const buf = new AudioBuffer({ length: channels[0].length, numberOfChannels: channels.length, sampleRate }); channels.forEach((c, i) => buf.copyToChannel(c, i)); words = (await transcribe(buf, { model, onStatus: (s) => log(s) })).map((w) => ({ ...w, start: w.start + w0, end: w.end + w0 })); }
+        if (r.audio && !asset.large) words = (await transcribe(r.audio, { from: w0, to: w1, model, language, onStatus: (s) => log(s) })).map((w) => ({ ...w, start: w.start + w0, end: w.end + w0 }));
+        else { const { demuxerFor } = await import('../engine/longmedia.js'); const { decodeAudioRange } = await import('../engine/demux.js'); const dm = await demuxerFor(asset); const { sampleRate, channels } = await decodeAudioRange(dm, w0, w1); const buf = new AudioBuffer({ length: channels[0].length, numberOfChannels: channels.length, sampleRate }); channels.forEach((c, i) => buf.copyToChannel(c, i)); words = (await transcribe(buf, { model, language, onStatus: (s) => log(s) })).map((w) => ({ ...w, start: w.start + w0, end: w.end + w0 })); }
         rec.words = rec.words.filter((w) => w.start < w0 || w.start >= w1).concat(words).sort((x, y) => x.start - y.start);
         rec.covered = mergeIv([...rec.covered, [w0, w1]]);
         await storage.setMeta(key, rec);
@@ -344,14 +344,14 @@ const fmtT = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart
 function mergeIv(iv) { iv.sort((a, b) => a[0] - b[0]); const o = []; for (const r of iv) { const l = o[o.length - 1]; if (l && r[0] <= l[1] + 0.01) l[1] = Math.max(l[1], r[1]); else o.push([...r]); } return o; }
 function gaps(cov, a, b) { const out = []; let cur = a; for (const [x, y] of mergeIv(cov.map((c) => [...c]))) { if (y <= cur) continue; if (x > cur) out.push([cur, Math.min(x, b)]); cur = Math.max(cur, y); if (cur >= b) break; } if (cur < b - 0.05) out.push([cur, b]); return out.filter(([x, y]) => y - x > 0.05); }
 
-export async function autoCaptions(clipIds, { style = 'highlight', model, log = () => {}, fallback = true } = {}) {
+export async function autoCaptions(clipIds, { style = 'highlight', model, language, log = () => {}, fallback = true } = {}) {
   const p = store.project;
   const clips = clipIds.map((id) => p.clips[id]).filter((c) => c && clipHasAudio(p, c)).sort((a, b) => a.start - b.start);
   if (!clips.length) throw new Error('Select clips with audio (or leave empty to caption all dialogue).');
   const words = []; let usedFallback = false;
   for (const c of clips) {
     const a = p.assets[c.assetId]; let tw;
-    try { tw = await assetTranscript(a, log, model, { from: Math.max(0, c.in - 0.5), to: c.in + srcSpan(c) + 0.5 }); }
+    try { tw = await assetTranscript(a, log, model, { from: Math.max(0, c.in - 0.5), to: c.in + srcSpan(c) + 0.5, language }); }
     catch (e) {
       if (!fallback) throw e;
       log(`Speech model unavailable (${e.message}). Creating editable placeholder captions from speech regions.`);

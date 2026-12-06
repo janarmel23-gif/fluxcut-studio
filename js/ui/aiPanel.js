@@ -5,6 +5,7 @@ import * as AI from '../ai/ai.js';
 import { section, toast, selectEl, confirmDlg } from './common.js';
 import { ASPECTS, CAPTION_STYLES } from '../core/defs.js';
 import { clipHasAudio } from '../core/model.js';
+import { builtinSections, askRow } from './builtinPanel.js';
 
 let logEl, bar, busy = false, suggBox;
 
@@ -36,10 +37,12 @@ export function initAIPanel(el) {
   const duck = h('input', { type: 'number', value: -15, step: 1, style: { width: '56px' } });
   const sfx = h('input', { type: 'checkbox' });
   duck.addEventListener('keydown', (e) => e.stopPropagation());
+  const extra = builtinSections();
   const body = h('div.tab-body',
-    h('div.ai-hero', h('h3', '🤖 AI Auto-Edit'), h('div.small.muted', 'Analyzes your clips (shots, motion, sharpness, speech), photos and music (tempo/beats) and assembles a first cut. Everything lands on the timeline as normal, editable clips.'),
+    h('div.ai-hero', askRow(), h('h3', '🤖 AI Auto-Edit'), h('div.small.muted', 'Analyzes your clips (shots, motion, sharpness, speech), photos and music (tempo/beats) and assembles a first cut. Everything lands on the timeline as normal, editable clips.'),
       h('div', { style: { marginTop: '8px' } }, prompt), cards,
       h('label.chk.small', capOpt, 'Auto-captions when speech is detected'), go, h('div.progress', bar), logEl),
+    extra[0],
     section('Smart Tools', [
       tool('🔇', 'Remove silences', 'Jump-cut dead air on selected (or all) clips with audio', () => run('Remove silences', () => AI.removeSilences(targetClips((c) => clipHasAudio(store.project, c)), { log }))),
       tool('🗣', 'Remove filler words', 'Cuts “um / uh / you know” using Whisper word timings', () => run('Remove filler words', () => AI.removeFillers(targetClips((c) => clipHasAudio(store.project, c)), { log }))),
@@ -51,6 +54,7 @@ export function initAIPanel(el) {
       tool('🎚', 'Separate stems', 'Vocals / music (+SFX) on new audio tracks (DSP, editable)', () => run('Stem separation', async () => { const c = store.selectedClips.find((c) => clipHasAudio(store.project, c)); if (!c) throw new Error('Select a clip with audio'); AI.stemSplit(c.id, sfx.checked ? ['vocals', 'music', 'sfx'] : ['vocals', 'music']); }), h('label.chk.small', sfx, 'include SFX')),
       tool('✂️', 'Remove background', 'AI cutout for photos (matte as toggleable effect)', () => run('Remove background', async () => { const c = store.selectedClips.find((c) => c.type === 'image'); if (!c) throw new Error('Select an image clip'); await AI.removeBackgroundFor(c.id, { log }); })),
     ], { key: 'ai-tools' }),
+    ...extra.slice(1),
     section('Suggestions', [h('div.row', h('span.small.muted.grow', 'B-roll, transitions, music & more based on your timeline'), h('button.btn.small', { onclick: renderSugg }, '↻')), suggBox], { key: 'ai-sugg' }));
   el.appendChild(body);
   store.on('project', debounceSugg);

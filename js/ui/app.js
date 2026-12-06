@@ -28,6 +28,8 @@ import { openThumbnailMaker } from './thumbnail.js';
 import { brandKitDialog, applyBrandKit } from './brandKit.js';
 import { initImageStudio, freezeFrame, showImageStudio } from './imageStudio.js';
 import { toast, modal, confirmDlg, selectEl, section } from './common.js';
+import { initCommandBar, openCommandBar } from './commandBar.js';
+import { recordVoiceDialog, screenRecordDialog, trackerDialog } from './aiDialogs.js';
 import { ASPECTS } from '../core/defs.js';
 
 let saveEl, nameEl, leftTabs = {}, rightPanes = {}, wsBtns = {};
@@ -49,6 +51,11 @@ export function initApp() {
   document.addEventListener('fc:demo', loadDemo);
   document.addEventListener('fc:freeze', () => freezeFrame(captureFrame));
   document.addEventListener('fc:openproject', async (e) => { if (store.ui.dirty) await save(false); await openProject(e.detail); await save(false); });
+  // built-in AI: command bar (Ctrl+J or /) + the dialogs its commands open
+  initCommandBar();
+  document.addEventListener('fc:export', () => exportDialog());
+  document.addEventListener('fc:record', (e) => (e.detail?.kind === 'screen' ? screenRecordDialog({ cam: !!e.detail.cam }) : recordVoiceDialog()));
+  document.addEventListener('fc:track', (e) => trackerDialog({ mode: e.detail?.mode || 'follow' }));
   setWorkspace('edit');
 }
 
@@ -103,7 +110,18 @@ function buildTopbar() {
       { label: 'Toggle safe zones', key: "'", action: () => store.setUI({ safeZones: !store.ui.safeZones }) },
       '-', { label: 'Keyboard shortcuts', key: '?', action: shortcutsDialog }, { label: 'About FluxCut', action: aboutDialog },
     ]),
-    ws, nameEl, saveEl, installButton(),
+    menu('AI', [
+      { label: '✨ Ask AI (type what you want)…', key: 'Ctrl+J', action: () => openCommandBar() },
+      { label: '🧠 Built-in AI & offline models…', action: () => { document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' })); document.dispatchEvent(new CustomEvent('fc:builtin-ai')); } },
+      '-', { label: '🎙 Record voiceover…', action: () => recordVoiceDialog() }, { label: '🖥 Record screen…', action: () => screenRecordDialog() },
+      { label: '🎯 Track an object…', action: () => trackerDialog() },
+      '-', { label: '🎬 Smart Director', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'director' })) },
+      { label: '🎮 Highlights & Shorts', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'highlights' })) },
+      { label: '🎓 Tutorial tools', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'tutorial' })) },
+    ]),
+    ws, nameEl, saveEl,
+    h('button.btn.small.ask-btn', { onclick: () => openCommandBar(), title: 'Tell the AI what to do: runs on this device (Ctrl+J)' }, '✨ Ask AI'),
+    installButton(),
     h('button.btn.primary.export-btn', { onclick: exportDialog, title: 'Export (Ctrl+E)' }, '⬇ Export'));
   store.on('project', (e) => { if (e?.reset) nameEl.value = store.project.name; });
 }
@@ -429,11 +447,11 @@ function historyDialog() {
 }
 
 function shortcutsDialog() {
-  const rows = [['Space', 'Play / pause'], ['J / K / L', 'Shuttle reverse / stop / forward (repeat to speed up)'], ['← / →', 'Step 1 frame (Shift = 10)'], ['↑ / ↓', 'Previous / next edit point'], ['Alt+← / →', 'Nudge selection 1 frame'], ['V C B N Y H', 'Select · Razor · Ripple · Roll · Slip · Hand'], ['Ctrl+K / Ctrl+B', 'Split at playhead (Shift = all tracks)'], ['Del / Shift+Del', 'Delete / ripple delete'], ['Ctrl+C / X / V', 'Copy / cut / paste'], ['Ctrl+Alt+V', 'Paste attributes'], ['Ctrl+D', 'Duplicate'], ['Ctrl+Shift+D', 'Detach audio'], ['Ctrl+L', 'Link / unlink'], ['Ctrl+G / Ctrl+Shift+G', 'Group / ungroup'], ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'], ['M · I · O', 'Marker · In · Out'], ['T · F', 'Add title · Freeze frame'], ['S', 'Toggle snapping'], ['+ / − / \\', 'Zoom timeline / fit'], ["'", 'Safe zones'], ['Ctrl+S · Ctrl+E · Ctrl+I', 'Save · Export · Import'], ['Ctrl+wheel', 'Zoom timeline at cursor'], ['Alt+drag clip', 'Duplicate while moving'], ['Ctrl+click envelope', 'Add volume keyframe']];
+  const rows = [['Space', 'Play / pause'], ['J / K / L', 'Shuttle reverse / stop / forward (repeat to speed up)'], ['← / →', 'Step 1 frame (Shift = 10)'], ['↑ / ↓', 'Previous / next edit point'], ['Alt+← / →', 'Nudge selection 1 frame'], ['V C B N Y H', 'Select · Razor · Ripple · Roll · Slip · Hand'], ['Ctrl+K / Ctrl+B', 'Split at playhead (Shift = all tracks)'], ['Del / Shift+Del', 'Delete / ripple delete'], ['Ctrl+C / X / V', 'Copy / cut / paste'], ['Ctrl+Alt+V', 'Paste attributes'], ['Ctrl+D', 'Duplicate'], ['Ctrl+Shift+D', 'Detach audio'], ['Ctrl+L', 'Link / unlink'], ['Ctrl+G / Ctrl+Shift+G', 'Group / ungroup'], ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'], ['M · I · O', 'Marker · In · Out'], ['T · F', 'Add title · Freeze frame'], ['S', 'Toggle snapping'], ['+ / − / \\', 'Zoom timeline / fit'], ["'", 'Safe zones'], ['Ctrl+S · Ctrl+E · Ctrl+I', 'Save · Export · Import'], ['Ctrl+J  or  /', '✨ Ask AI: type what you want (runs on this device)'], ['Ctrl+wheel', 'Zoom timeline at cursor'], ['Alt+drag clip', 'Duplicate while moving'], ['Ctrl+click envelope', 'Add volume keyframe']];
   modal('Keyboard shortcuts', h('div', rows.map(([k, d]) => h('div.row', { style: { padding: '3px 0', borderBottom: '1px solid var(--line)' } }, h('kbd', { style: { minWidth: '170px', fontFamily: 'Roboto Mono', color: 'var(--accent2)' } }, k), h('span', d)))), [{ label: 'Close' }], { width: '620px' });
 }
 function aboutDialog() {
-  modal('About FluxCut Studio', h('div', h('p', 'A hybrid AI + manual non-linear editor and photo studio that runs entirely in your browser. Media never leaves your machine; optional AI models (Whisper, MODNet) download once from a CDN and run locally.'),
+  modal('About FluxCut Studio', h('div', h('p', 'A hybrid AI + manual non-linear editor and photo studio that runs entirely in your browser. Media never leaves your machine; the built-in AI runs on your device: algorithms work instantly, and free models (Whisper, Kokoro voice, Opus-MT / M2M100 translation, MODNet, Tesseract) download once and then work offline. No account or subscription.'),
     h('p.small.muted', 'Rendering: Canvas 2D + WebGL shaders · Audio: Web Audio · Export: WebCodecs + mp4-muxer / webm-muxer · Storage: IndexedDB.')), [{ label: 'Close' }]);
 }
 export { audio, section, ASPECTS, clipEnd };

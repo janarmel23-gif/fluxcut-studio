@@ -113,6 +113,26 @@ export const EFFECT_DEFS = {
     },
     data: { onBeats: true },
   },
+  spotlight: {
+    name: 'Spotlight', cat: 'Stylize', gpu: true,
+    params: {
+      x: { label: 'Center X %', min: 0, max: 100, step: 0.1, def: 50 },
+      y: { label: 'Center Y %', min: 0, max: 100, step: 0.1, def: 50 },
+      radius: { label: 'Radius %', min: 1, max: 100, step: 0.5, def: 18 },
+      feather: { label: 'Feather %', min: 0, max: 50, step: 0.5, def: 8 },
+      dim: { label: 'Dim outside %', min: 0, max: 100, step: 1, def: 55 },
+    },
+  },
+  magnifier: {
+    name: 'Magnifier (lens zoom)', cat: 'Stylize', gpu: true,
+    params: {
+      x: { label: 'Center X %', min: 0, max: 100, step: 0.1, def: 50 },
+      y: { label: 'Center Y %', min: 0, max: 100, step: 0.1, def: 50 },
+      radius: { label: 'Lens size %', min: 0, max: 60, step: 0.5, def: 14 },
+      zoom: { label: 'Zoom ×', min: 1, max: 6, step: 0.05, def: 2 },
+      border: { label: 'Border', min: 0, max: 24, step: 0.5, def: 5 },
+    },
+  },
 };
 
 export const TRANSITIONS = {

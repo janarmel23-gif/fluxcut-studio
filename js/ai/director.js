@@ -7,6 +7,7 @@
 //   local  – a small LLM running on your GPU via WebLLM (WebGPU; ~2 GB one-time download)
 //   claude – Claude via the Anthropic API with YOUR OWN key (stored only in this browser).
 //            Only text is sent (timestamps, highlight tags, transcript) — never media.
+import { offlineOnly } from './offline.js';
 import { store } from '../core/store.js';
 import { clamp, uid } from '../core/util.js';
 import { newProject, newClip, newTrack } from '../core/model.js';
@@ -164,12 +165,18 @@ async function claudePlan(ctx, opts) {
 }
 
 let webllm = null;
-async function localPlan(ctx, opts) {
+/** The local GPU language model (WebLLM) — downloaded once (~2 GB), then runs offline. */
+export async function localEngine(onProgress = () => {}) {
   if (!navigator.gpu) throw new Error('Local AI needs WebGPU (Chrome / Edge 113+)');
   if (!webllm) {
     const W = await import(/* @vite-ignore */ 'https://esm.run/@mlc-ai/web-llm');
-    webllm = await W.CreateMLCEngine(LOCAL_MODEL, { initProgressCallback: (p) => opts.onProgress?.(p.progress || 0, p.text || 'Loading local model…') });
+    webllm = await W.CreateMLCEngine(LOCAL_MODEL, { initProgressCallback: (p) => onProgress(p.progress || 0, p.text || 'Loading local model…') });
   }
+  return webllm;
+}
+export const localEngineLoaded = () => !!webllm;
+async function localPlan(ctx, opts) {
+  await localEngine(opts.onProgress);
   opts.log?.('Thinking on your GPU…');
   const r = await webllm.chat.completions.create({
     messages: [{ role: 'system', content: SYSTEM + '\nJSON keys: title, hook, description, tags[], thumbnail_time, segments[{start,end,label,emphasis}], chapters[{time,title}], shorts[{start,end,hook}].' }, { role: 'user', content: promptFor(ctx, opts, 9000) }],
@@ -183,6 +190,7 @@ async function localPlan(ctx, opts) {
 export async function makePlan(ctx, opts = {}) {
   const o = { style: 'youtube', provider: 'rules', ...opts }; o.target ||= STYLES[o.style].target;
   let raw;
+  if (o.provider === 'claude' && offlineOnly()) throw new Error('Offline-only mode is on — turn it off in ✨ AI → Built-in AI to use Claude, or pick the built-in rules');
   if (o.provider === 'claude') raw = await claudePlan(ctx, o);
   else if (o.provider === 'local') raw = await localPlan(ctx, o);
   else raw = rulesPlan(ctx, o);

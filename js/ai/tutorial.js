@@ -88,7 +88,7 @@ export async function autoZoom(clipIds, { maxZoom = 2.0, minZoom = 1.4, lead = 0
 
 // ── dead-time speed-up ───────────────────────────────────────────────
 /** Re-time source ranges of a clip to `speed` (ripple). Returns timeline seconds saved. */
-function respeedRanges(p, clipId, ranges, speed, { mute = true, badge = true } = {}) {
+export function respeedRanges(p, clipId, ranges, speed, { mute = true, badge = true } = {}) {
   const c = p.clips[clipId]; if (!c || c.props.speed.k?.length || c.reverse) return 0;
   const rate = Math.max(0.01, c.props.speed.v); const s0 = c.in, s1 = c.in + srcSpan(c);
   const pieces = []; let cur = s0;

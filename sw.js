@@ -2,13 +2,20 @@
 // App files are network-first (always fresh when online, cached copy when offline);
 // pinned CDN libraries and fonts are cache-first. Media never goes through here —
 // it lives in IndexedDB / OPFS / linked files.
-const CACHE = 'fluxcut-v1';
+const CACHE = 'fluxcut-v3';
 const CORE = ['./', 'index.html', 'css/app.css', 'js/main.js', 'manifest.webmanifest', 'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png'];
 const CDN = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net', 'esm.sh', 'esm.run', 'unpkg.com'];
-const MAX_CDN_BYTES = 15e6; // big model / language files keep their own caches
+const MAX_CDN_BYTES = 64e6; // AI runtimes (~22 MB wasm) are cached for offline use; model weights keep their own caches
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    await c.addAll(CORE);
+    // Every app file (list written at deploy time), so all tools, including lazily loaded ones,
+    // work offline right after install. Missing list (local dev) → app files cache as they load.
+    try { const r = await fetch('precache.json', { cache: 'no-store' }); if (r.ok) await Promise.all((await r.json()).map((u) => c.add(u).catch(() => {}))); } catch {}
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('fluxcut-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

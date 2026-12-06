@@ -75,6 +75,16 @@ const FS = {
     vec2 u=uv+vec2(off,0.); float sp=amount*0.0008;
     vec4 cr=texture2D(src,u+vec2(sp,0.)), cg=texture2D(src,u), cb=texture2D(src,u-vec2(sp,0.));
     gl_FragColor=vec4(cr.r,cg.g,cb.b,max(cg.a,max(cr.a,cb.a))); }`,
+  spotlight: `uniform float cx, cy, radius, feather, dim;
+  void main(){ vec4 s=texture2D(src,uv); vec2 d=(uv-vec2(cx,cy))*vec2(res.x/res.y,1.0);
+    float m=smoothstep(radius, radius+feather, length(d)); gl_FragColor=vec4(s.rgb*(1.0-dim*m), s.a); }`,
+  magnifier: `uniform float cx, cy, radius, zoom, border;
+  void main(){ vec4 s0=texture2D(src,uv); if (radius < 0.002) { gl_FragColor=s0; return; }
+    vec2 c=vec2(cx,cy); float r=length((uv-c)*vec2(res.x/res.y,1.0));
+    vec4 s = r < radius ? texture2D(src, c+(uv-c)/zoom) : s0;
+    float edge = border > 0.0 ? smoothstep(radius-border, radius-border*0.4, r)*(1.0-smoothstep(radius, radius+border*0.3, r)) : 0.0;
+    float shadow = step(radius, r)*(1.0-smoothstep(radius, radius+0.04, r))*0.45;
+    vec3 col = mix(s.rgb*(1.0-shadow), vec3(1.0), edge); gl_FragColor=vec4(col, max(s.a, edge)); }`,
 };
 
 function init() {
@@ -139,6 +149,8 @@ export function gpuPass(type, c, p, data, time = 0) {
     case 'vignette': f('amount', p.amount / 100); f('size', 0.2 + (p.size / 100) * 0.9); f('softness', 0.05 + p.softness / 100); break;
     case 'grain': f('amount', p.amount / 100 * 0.5); f('size', p.size); break;
     case 'glitch': f('amount', p.amount); f('speed', p.speed); break;
+    case 'spotlight': f('cx', p.x / 100); f('cy', p.y / 100); f('radius', p.radius / 100); f('feather', Math.max(0.001, p.feather / 100)); f('dim', p.dim / 100); break;
+    case 'magnifier': f('cx', p.x / 100); f('cy', p.y / 100); f('radius', p.radius / 100); f('zoom', Math.max(1, p.zoom)); f('border', p.border / 720); break;
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
   const loc = gl.getAttribLocation(pr.p, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);

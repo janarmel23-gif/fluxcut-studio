@@ -8,6 +8,7 @@ import * as DIR from '../ai/director.js';
 import { buildShort, fmtT } from '../ai/highlights.js';
 import { openThumbnailMaker } from './thumbnail.js';
 import { section, toast, selectEl, checkbox } from './common.js';
+import { offlineOnly } from '../ai/offline.js';
 
 let logEl, bar, busy = false, planBox, publishBox, ctx = null, plan = null;
 const log = (m) => { logEl.textContent += (logEl.textContent ? '\n' : '') + m; logEl.scrollTop = 1e9; };
@@ -26,13 +27,15 @@ export function initDirectorPanel(el) {
   // provider settings
   const keyIn = stop(h('input', { type: 'password', placeholder: 'sk-ant-…', value: DIR.claudeKey.get() ? '••••••••••••' : '', autocomplete: 'off', style: { flex: 1 } }));
   const keyState = h('span.small.muted', DIR.claudeKey.get() ? 'key saved in this browser' : 'no key');
-  const claudeBox = h('div.claude-box.hidden',
+  const offNote = h('div.small.warn' + (offlineOnly() ? '' : '.hidden'), '🔒 Offline-only mode is on, so Claude is blocked and nothing leaves this device. Built-in rules and Local AI still work. To use your own Claude key, turn it off in ✨ AI › Built-in AI.');
+  document.addEventListener('fc:offline', (e) => offNote.classList.toggle('hidden', !e.detail));
+  const claudeBox = h('div.claude-box.hidden', offNote,
     h('div.row', keyIn, h('button.btn.small', { onclick: () => { const v = keyIn.value.trim(); if (!v || v.startsWith('•')) return; DIR.claudeKey.set(v); keyIn.value = '••••••••••••'; keyState.textContent = 'key saved in this browser'; toast('API key saved locally', 'ok'); } }, 'Save'),
       h('button.btn.small', { onclick: () => { DIR.claudeKey.set(''); keyIn.value = ''; keyState.textContent = 'no key'; toast('API key removed'); } }, 'Forget')),
     h('div.row', selectEl(DIR.CLAUDE_MODELS, O.model, (v) => { O.model = v; DIR.claudeKey.setModel(v); }), keyState),
     h('div.small.warn', '⚠ Your key is stored only in this browser (localStorage) and sent straight to api.anthropic.com — anyone with access to this browser profile could read it. Usage is billed to your Anthropic account. Only text is sent (timestamps, highlight tags, transcript) — never your video or audio.'));
   const localBox = h('div.small.muted.hidden', `Runs ${DIR.LOCAL_MODEL} on your GPU via WebGPU. First use downloads ≈2 GB (cached afterwards). Nothing leaves your computer.`);
-  const prov = selectEl({ rules: '⚙ Built-in rules (offline, instant)', local: '💻 Local AI on your GPU (WebGPU)', claude: '✳ Claude (your Anthropic API key)' }, O.provider, (v) => { O.provider = v; claudeBox.classList.toggle('hidden', v !== 'claude'); localBox.classList.toggle('hidden', v !== 'local'); });
+  const prov = selectEl({ rules: '⚙ Built-in rules (offline, instant)', local: '💻 Local AI on your GPU (WebGPU)', claude: '✳ Claude (optional, your own API key)' }, O.provider, (v) => { O.provider = v; claudeBox.classList.toggle('hidden', v !== 'claude'); localBox.classList.toggle('hidden', v !== 'local'); });
 
   const go = h('button.btn.ai', { style: { width: '100%', marginTop: '6px', padding: '8px' }, onclick: async () => {
     if (busy) return; const id = src.value; if (!id) { toast('Import a recording first'); return; }
