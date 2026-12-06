@@ -1,0 +1,329 @@
+// Inspector / Effect Controls: context-sensitive panels for the selected clip(s):
+// transform, opacity & blend, speed/time-remap, effect stack, color, audio, text, captions, transitions.
+import { h, clamp, uid } from '../core/util.js';
+import { store } from '../core/store.js';
+import { val } from '../core/keyframes.js';
+import { EFFECT_DEFS, TRANSITIONS, BLEND_MODES, LUT_PRESETS, TEXT_ANIMS, CAPTION_STYLES, FONTS, STEMS } from '../core/defs.js';
+import { newEffect, clipHasAudio, isVisual, maxDuration } from '../core/model.js';
+import * as ops from '../core/ops.js';
+import { section, propRow, field, selectEl, numInput, textInput, colorInput, checkbox, toast, rangeInput } from './common.js';
+import { parseCube } from '../engine/gl.js';
+import { clearTextCache } from '../engine/renderer.js';
+import { srcTime } from '../core/model.js';
+import { VOICE_PRESETS } from '../engine/loudness.js';
+
+let body, refreshers = [], sig = '';
+
+export function initInspector(el) {
+  body = h('div.tab-body');
+  el.appendChild(body);
+  store.on('selection', () => rebuild());
+  store.on('project', () => { const s = signature(); if (s !== sig) rebuild(); else refresh(); });
+  store.on('time', () => refresh());
+  store.on('ui', (p) => { if (p && 'graphProp' in p) refresh(); });
+  rebuild();
+}
+function refresh() { for (const r of refreshers) r(); }
+function signature() {
+  const c = store.primaryClip;
+  if (!c) { const p = store.project; return 'none' + JSON.stringify(p.settings) + p.master.gainDb; }
+  return [c.id, c.type, c.effects.map((f) => f.id + f.enabled + f.type + (f.data?.preset || '') + (f.data?.shape || '') + (f.data?.cubeName || '') + (f.data?.matteAssetId || '') + (f.data?.mode || '') + (f.data?.regions ? JSON.stringify(f.data.regions) : '')).join(), JSON.stringify(c.audio.voice || null), c.transitionIn?.type, !!c.transitionIn, c.audio.detached, c.audio.stem, c.uniform, c.fit, c.blend, c.reverse, c.frameBlend, c.props.speed.k?.length, store.ui.selection.size, c.text ? JSON.stringify(c.text) : '', c.caption ? c.caption.words.length + c.caption.style : '', c.shape ? JSON.stringify(c.shape) : '', c.solid?.color, c.linkId, c.audio.fadeCurve, c.enabled].join('|');
+}
+
+const cid = () => store.primaryClip?.id;
+const upd = (label, fn) => store.commit(label, (p) => { const c = p.clips[cid()]; if (c) fn(c, p); });
+
+export function rebuild() {
+  refreshers = []; sig = signature();
+  body.innerHTML = '';
+  const c = store.primaryClip;
+  if (!c) {
+    body.appendChild(projectSettings());
+    return;
+  }
+  const ref = (key, fxId) => ({ clipId: c.id, key, fxId });
+  const hdr = h('div.pad.row', { style: { borderBottom: '1px solid var(--line)' } },
+    h('b.grow', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.name),
+    h('span.faint.small', c.type.toUpperCase()), store.ui.selection.size > 1 ? h('span.faint.small', ` +${store.ui.selection.size - 1}`) : null);
+  body.appendChild(hdr);
+
+  if (c.type === 'text' || c.type === 'caption') body.appendChild(textPanel(c));
+  if (c.type === 'caption') body.appendChild(captionPanel(c));
+  if (c.type === 'shape') body.appendChild(shapePanel(c));
+  if (c.type === 'solid') body.appendChild(section('Solid', field('Color', colorInput(c.solid.color, (v) => upd('Solid color', (cl) => (cl.solid.color = v)))), { key: 'solid' }));
+
+  if (isVisual(c) && c.type !== 'adjustment') {
+    const R = refreshers;
+    body.appendChild(section('Motion', [
+      propRow(ref('x'), { label: 'Position X', min: -2000, max: 2000, step: 1, def: 0 }, R),
+      propRow(ref('y'), { label: 'Position Y', min: -2000, max: 2000, step: 1, def: 0 }, R),
+      propRow(ref('scaleX'), { label: c.uniform ? 'Scale' : 'Scale X', min: 0, max: 400, step: 0.5, def: 100, hardMin: 0 }, R),
+      !c.uniform ? propRow(ref('scaleY'), { label: 'Scale Y', min: 0, max: 400, step: 0.5, def: 100, hardMin: 0 }, R) : null,
+      h('div.row', { style: { margin: '2px 0 4px 22px' } }, checkbox('Uniform scale', c.uniform, (v) => upd('Uniform scale', (cl) => { cl.uniform = v; if (!v) cl.props.scaleY = structuredClone(cl.props.scaleX); }))),
+      propRow(ref('rotation'), { label: 'Rotation', min: -360, max: 360, step: 0.5, def: 0 }, R),
+      propRow(ref('anchorX'), { label: 'Anchor X', min: -1000, max: 1000, step: 1, def: 0 }, R),
+      propRow(ref('anchorY'), { label: 'Anchor Y', min: -1000, max: 1000, step: 1, def: 0 }, R),
+      (c.type === 'video' || c.type === 'image') ? field('Fit', selectEl({ fit: 'Fit (letterbox)', fill: 'Fill (crop)', stretch: 'Stretch', none: 'Native size' }, c.fit, (v) => upd('Fit mode', (cl) => (cl.fit = v)))) : null,
+      h('div.row.wrap', { style: { marginTop: '6px' } },
+        h('button.btn.small', { onclick: () => upd('Reset transform', (cl) => { for (const k of ['x', 'y', 'rotation', 'anchorX', 'anchorY']) cl.props[k] = { v: 0, k: [] }; cl.props.scaleX = { v: 100, k: [] }; cl.props.scaleY = { v: 100, k: [] }; }) }, 'Reset'),
+        (c.type === 'image' || c.type === 'video') ? h('button.btn.small', { onclick: () => ops.kenBurns([c.id]) }, '🎞 Ken Burns') : null,
+        h('button.btn.small', { title: 'Fill frame', onclick: () => upd('Fill frame', (cl) => (cl.fit = 'fill')) }, 'Fill frame')),
+    ], { key: 'motion' }));
+    body.appendChild(section('Opacity & Blend', [
+      propRow(ref('opacity'), { label: 'Opacity', min: 0, max: 100, step: 1, def: 100, hardMin: 0, hardMax: 100 }, R),
+      field('Blend mode', selectEl(Object.fromEntries(Object.keys(BLEND_MODES).map((k) => [k, k.replace(/([A-Z])/g, ' $1').replace(/^./, (s) => s.toUpperCase())])), c.blend, (v) => upd('Blend mode', (cl) => (cl.blend = v)))),
+    ], { key: 'opacity' }));
+    if (c.type === 'video' || c.type === 'image') body.appendChild(cropPanel(c));
+  }
+  if (c.type === 'adjustment') {
+    body.appendChild(section('Adjustment Layer', [
+      h('div.small.muted', 'Applies its effect stack to every track below it.'),
+      propRow(ref('opacity'), { label: 'Opacity', min: 0, max: 100, step: 1, def: 100, hardMin: 0, hardMax: 100 }, refreshers),
+      field('Blend mode', selectEl(Object.fromEntries(Object.keys(BLEND_MODES).map((k) => [k, k])), c.blend, (v) => upd('Blend mode', (cl) => (cl.blend = v)))),
+    ], { key: 'adj' }));
+  }
+  if (c.type === 'video' || c.type === 'audio') body.appendChild(speedPanel(c, ref));
+  if (isVisual(c)) body.appendChild(effectsPanel(c));
+  if (clipHasAudio(store.project, c) || c.type === 'audio') body.appendChild(audioPanel(c, ref));
+  else if (c.type === 'video' && c.audio.detached) body.appendChild(section('Audio', h('div.small.muted', 'Audio is detached to an audio track. Select the linked audio clip to edit it.'), { key: 'audio' }));
+  body.appendChild(transitionPanel(c));
+}
+
+function projectSettings() {
+  const p = store.project, s = p.settings;
+  const wrap = h('div');
+  wrap.appendChild(h('div.empty-insp', h('div', { style: { fontSize: '28px' } }, '🎛'), h('div', 'Select a clip to edit its properties, keyframes and effects.')));
+  wrap.appendChild(section('Sequence Settings', [
+    field('Resolution', h('div.row', numInput(s.width, (v) => store.commit('Width', (pp) => (pp.settings.width = clamp(Math.round(v), 16, 7680))), { step: 2 }), '×', numInput(s.height, (v) => store.commit('Height', (pp) => (pp.settings.height = clamp(Math.round(v), 16, 7680))), { step: 2 }))),
+    field('Frame rate', selectEl({ 23.976: '23.976', 24: '24', 25: '25', 29.97: '29.97', 30: '30', 50: '50', 60: '60' }, String(s.fps), (v) => store.commit('Frame rate', (pp) => (pp.settings.fps = Number(v))))),
+    field('Background', colorInput(s.background, (v) => store.commit('Background', (pp) => (pp.settings.background = v)))),
+    field('Master gain', h('div.row', rangeInput(p.master.gainDb, -30, 12, 0.5, (v) => store.commit('Master gain', (pp) => (pp.master.gainDb = v)), 'Master gain'), h('span.small.muted', `${p.master.gainDb} dB`))),
+  ], { key: 'seq' }));
+  return wrap;
+}
+
+function cropPanel(c) {
+  const r = (k, label) => field(label, h('div.row', rangeInput(c.crop[k], 0, 90, 0.5, (v) => upd('Crop', (cl) => (cl.crop[k] = v)), 'Crop'), h('span.small.muted', { style: { width: '34px', textAlign: 'right' } }, `${c.crop[k]}%`)));
+  return section('Crop', [r('l', 'Left'), r('r', 'Right'), r('t', 'Top'), r('b', 'Bottom'), h('button.btn.small', { onclick: () => upd('Reset crop', (cl) => (cl.crop = { l: 0, t: 0, r: 0, b: 0 })) }, 'Reset crop')], { key: 'crop' });
+}
+
+function speedPanel(c, ref) {
+  const a = store.project.assets[c.assetId];
+  const ramp = !!c.props.speed.k?.length;
+  return section('Speed & Time Remapping', [
+    h('div.row.wrap', { style: { marginBottom: '6px' } }, [0.25, 0.5, 1, 1.5, 2, 4].map((s) => h('button.btn.small' + (!ramp && Math.abs(c.props.speed.v - s) < 1e-3 ? '.on' : ''), { onclick: () => ops.setClipSpeed(c, s) }, s + '×'))),
+    propRow(ref('speed'), { label: 'Speed (velocity)', min: 0.05, max: 8, step: 0.01, def: 1, hardMin: 0.05, hardMax: 16, onAfter: () => { const cl = store.project.clips[c.id]; const md = maxDuration(cl, a); if (cl.duration > md) store.commit('Fit speed', (p) => (p.clips[c.id].duration = md)); } }, refreshers),
+    h('div.small.faint', { style: { margin: '2px 0 6px' } }, 'Keyframe Speed (⏱) to build velocity ramps; right-click the label to open its curve in the Graph Editor.'),
+    h('div.row.wrap',
+      h('button.btn.small', { onclick: () => speedRamp(c, 'montage') }, '⚡ Ramp: Montage'),
+      h('button.btn.small', { onclick: () => speedRamp(c, 'hero') }, '🦸 Hero time'),
+      h('button.btn.small', { onclick: () => speedRamp(c, 'bullet') }, '🎯 Bullet'),
+      ramp ? h('button.btn.small', { onclick: () => upd('Clear speed ramp', (cl) => (cl.props.speed = { v: 1, k: [] })) }, 'Clear ramp') : null),
+    h('div.row', { style: { marginTop: '6px', gap: '14px' } },
+      checkbox('Reverse', c.reverse, (v) => upd('Reverse', (cl) => (cl.reverse = v))),
+      c.type === 'video' ? checkbox('Frame blend (smooth slow-mo)', c.frameBlend, (v) => upd('Frame blending', (cl) => (cl.frameBlend = v))) : null),
+  ], { key: 'speed' });
+}
+function speedRamp(c, kind) {
+  const presets = { montage: [[0, 1], [0.35, 3], [0.5, 0.3], [0.7, 0.3], [1, 2.5]], hero: [[0, 1], [0.4, 1], [0.5, 0.2], [0.75, 0.2], [0.85, 1], [1, 1]], bullet: [[0, 2], [0.45, 2], [0.5, 0.15], [0.8, 0.15], [1, 2]] };
+  upd('Speed ramp', (cl, p) => {
+    cl.props.speed = { v: 1, k: presets[kind].map(([u, v]) => ({ t: u * cl.duration, v, ease: 'easeInOut' })) };
+    const md = maxDuration(cl, p.assets[cl.assetId]); if (cl.duration > md) cl.duration = md;
+  });
+}
+
+// ── effects stack ────────────────────────────────────────────────────
+function effectsPanel(c) {
+  const list = h('div');
+  const addSel = selectEl({ '': '+ Add effect…', ...Object.fromEntries(Object.entries(EFFECT_DEFS).map(([k, d]) => [k, `${d.cat} › ${d.name}`])) }, '', (v) => { if (v) { ops.addEffect(v, [c.id]); } });
+  c.effects.forEach((fx, i) => list.appendChild(effectCard(c, fx, i)));
+  const quick = h('div.row.wrap', { style: { marginBottom: '6px' } },
+    h('button.btn.small', { onclick: () => ops.addEffect('color', [c.id]) }, '🎨 Color'),
+    h('button.btn.small', { onclick: () => ops.addEffect('lut', [c.id]) }, '🎞 LUT'),
+    h('button.btn.small', { onclick: () => ops.addEffect('chromaKey', [c.id]) }, '🟩 Key'),
+    h('button.btn.small', { onclick: () => ops.addEffect('mask', [c.id]) }, '◯ Mask'),
+    h('button.btn.small', { onclick: () => ops.addEffect('gaussianBlur', [c.id]) }, '💧 Blur'),
+    h('button.btn.small', { onclick: () => ops.addEffect('cameraShake', [c.id]) }, '📳 Shake'),
+    h('button.btn.small', { onclick: () => ops.addEffect('zoomPunch', [c.id]) }, '💥 Punch'));
+  return section(`Effects (${c.effects.length})`, [quick, addSel, list, c.effects.length ? h('div.small.faint', { style: { marginTop: '4px' } }, 'Drag cards to reorder · toggle with the checkbox · stack runs top → bottom') : null], { key: 'fx' });
+}
+
+function effectCard(c, fx, i) {
+  const def = EFFECT_DEFS[fx.type];
+  const ref = (key) => ({ clipId: c.id, fxId: fx.id, key });
+  const upFx = (label, fn) => upd(label, (cl) => { const f = cl.effects.find((x) => x.id === fx.id); if (f) fn(f, cl); });
+  const enabled = h('input', { type: 'checkbox', checked: fx.enabled, title: 'Enable/disable', onchange: (e) => upFx('Toggle effect', (f) => (f.enabled = e.target.checked)) });
+  const card = h('div.fx-card' + (fx.enabled ? '' : '.off'), { draggable: true },
+    h('div.fx-hd', enabled, h('span.grow', def.name),
+      h('button.ibtn', { title: 'Move up', onclick: () => move(-1) }, '↑'), h('button.ibtn', { title: 'Move down', onclick: () => move(1) }, '↓'),
+      h('button.ibtn', { title: 'Reset', onclick: () => upFx('Reset effect', (f) => { const n = newEffect(fx.type); f.params = n.params; }) }, '↺'),
+      h('button.ibtn', { title: 'Duplicate', onclick: () => upd('Duplicate effect', (cl) => cl.effects.splice(i + 1, 0, { ...structuredClone(fx), id: uid('fx') })) }, '⧉'),
+      h('button.ibtn', { title: 'Remove', onclick: () => upd('Remove effect', (cl) => (cl.effects = cl.effects.filter((x) => x.id !== fx.id))) }, '✕')),
+    h('div.fx-bd', fxBody(c, fx, ref, upFx)));
+  const move = (d) => upd('Reorder effects', (cl) => { const j = i + d; if (j < 0 || j >= cl.effects.length) return; const [f] = cl.effects.splice(i, 1); cl.effects.splice(j, 0, f); });
+  card.addEventListener('dragstart', (e) => { e.dataTransfer.setData('fc/fxreorder', String(i)); });
+  card.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('fc/fxreorder')) { e.preventDefault(); card.classList.add('dragover'); } });
+  card.addEventListener('dragleave', () => card.classList.remove('dragover'));
+  card.addEventListener('drop', (e) => { e.preventDefault(); card.classList.remove('dragover'); const from = Number(e.dataTransfer.getData('fc/fxreorder')); if (from === i || isNaN(from)) return; upd('Reorder effects', (cl) => { const [f] = cl.effects.splice(from, 1); cl.effects.splice(i, 0, f); }); });
+  return card;
+}
+
+function fxBody(c, fx, ref, upFx) {
+  const def = EFFECT_DEFS[fx.type]; const out = [];
+  if (fx.type === 'wheels') out.push(colorWheels(c, fx, upFx));
+  if (fx.type === 'lut') {
+    out.push(field('Look', selectEl({ ...LUT_PRESETS, ...(fx.data.cube ? { __cube: `Custom: ${fx.data.cubeName}` } : {}) }, fx.data.cube ? '__cube' : fx.data.preset, (v) => upFx('LUT preset', (f) => { if (v !== '__cube') { f.data.preset = v; f.data.cube = null; f.data.cubeName = ''; } }))));
+    const fileIn = h('input', { type: 'file', accept: '.cube', style: { display: 'none' }, onchange: async (e) => { const file = e.target.files[0]; if (!file) return; const txt = await file.text(); try { parseCube(txt); upFx('Load LUT', (f) => { f.data.cube = txt; f.data.cubeName = file.name; }); toast(`Loaded ${file.name}`, 'ok'); } catch (err) { toast(err.message, 'err'); } } });
+    out.push(h('div.row', { style: { margin: '4px 0' } }, h('button.btn.small', { onclick: () => fileIn.click() }, '📂 Load .cube LUT'), fileIn));
+  }
+  if (fx.type === 'chromaKey') out.push(field('Key color', h('div.row', colorInput(fx.data.color, (v) => upFx('Key color', (f) => (f.data.color = v))), h('button.btn.small', { onclick: () => upFx('Key color', (f) => (f.data.color = '#00ff00')) }, 'Green'), h('button.btn.small', { onclick: () => upFx('Key color', (f) => (f.data.color = '#0047bb')) }, 'Blue'))));
+  if (fx.type === 'mask') out.push(field('Shape', h('div.row', selectEl({ ellipse: 'Ellipse', rect: 'Rectangle' }, fx.data.shape, (v) => upFx('Mask shape', (f) => (f.data.shape = v))), checkbox('Invert', fx.data.invert, (v) => upFx('Invert mask', (f) => (f.data.invert = v))))));
+  if (fx.type === 'cutout') out.push(h('div.small.muted', fx.data.matteAssetId ? 'AI matte applied. Toggle the effect to compare; delete it to restore the original.' : 'No matte yet — run AI → Remove Background.'), checkbox('Invert (keep background)', fx.data.invert, (v) => upFx('Invert cutout', (f) => (f.data.invert = v))));
+  if (fx.type === 'redact') out.push(redactRegions(c, fx, upFx));
+  if (fx.type === 'zoomPunch') out.push(checkbox('Punch on beat markers', fx.data.onBeats, (v) => upFx('Punch on beats', (f) => (f.data.onBeats = v))));
+  for (const [k, p] of Object.entries(def.params)) {
+    if (fx.type === 'wheels') continue;
+    out.push(propRow(ref(k), { label: p.label, min: p.min, max: p.max, step: p.step, def: p.def }, refreshers));
+  }
+  if (fx.type === 'wheels') for (const [k, p] of Object.entries(def.params)) if (k.endsWith('Lum')) out.push(propRow(ref(k), { label: p.label, min: p.min, max: p.max, step: p.step, def: p.def }, refreshers));
+  return out;
+}
+
+function colorWheels(c, fx, upFx) {
+  const wrap = h('div.wheel-wrap');
+  for (const [k, label] of EFFECT_DEFS.wheels.wheels) {
+    const size = 84; const cv = h('canvas', { width: size * 2, height: size * 2, style: { width: size + 'px', height: size + 'px' } });
+    const x = cv.getContext('2d');
+    const draw = () => {
+      const f = store.project.clips[c.id]?.effects.find((e) => e.id === fx.id); if (!f) return;
+      const local = store.ui.time - c.start;
+      const hue = val(f.params[k + 'Hue'], local), amt = val(f.params[k + 'Amt'], local);
+      const r = size - 4;
+      x.clearRect(0, 0, size * 2, size * 2);
+      for (let a = 0; a < 360; a += 2) { x.beginPath(); x.moveTo(size, size); x.arc(size, size, r, ((a - 1) * Math.PI) / 180, ((a + 2) * Math.PI) / 180); x.fillStyle = `hsl(${a},80%,55%)`; x.fill(); }
+      const g = x.createRadialGradient(size, size, 0, size, size, r); g.addColorStop(0, 'rgba(40,40,50,1)'); g.addColorStop(1, 'rgba(40,40,50,0)'); x.fillStyle = g; x.beginPath(); x.arc(size, size, r, 0, 7); x.fill();
+      const px = size + Math.cos((hue * Math.PI) / 180) * r * (amt / 100), py = size + Math.sin((hue * Math.PI) / 180) * r * (amt / 100);
+      x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); x.arc(px, py, 7, 0, 7); x.stroke();
+    };
+    const pick = (e) => {
+      const rc = cv.getBoundingClientRect(); const dx = e.clientX - rc.left - size / 2, dy = e.clientY - rc.top - size / 2;
+      const hue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360, amt = clamp((Math.hypot(dx, dy) / (size / 2 - 2)) * 100, 0, 100);
+      upFx('Color wheel', (f, cl) => { const lt = store.ui.time - cl.start; setV(f.params[k + 'Hue'], lt, Math.round(hue)); setV(f.params[k + 'Amt'], lt, Math.round(amt)); });
+    };
+    cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); store.beginGesture('Color wheel'); pick(e); const mv = (ev) => pick(ev); const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up); store.endGesture(); }; cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up); });
+    cv.addEventListener('dblclick', () => upFx('Reset wheel', (f) => { f.params[k + 'Amt'] = { v: 0, k: [] }; }));
+    refreshers.push(draw); draw();
+    wrap.appendChild(h('div.wheel', cv, label));
+  }
+  return wrap;
+}
+function setV(prop, t, v) { if (prop.k && prop.k.length) { const ex = prop.k.find((k) => Math.abs(k.t - t) < 1 / 120); if (ex) ex.v = v; else { prop.k.push({ t, v, ease: 'linear' }); prop.k.sort((a, b) => a.t - b.t); } } else prop.v = v; }
+
+// ── audio ────────────────────────────────────────────────────────────
+function audioPanel(c, ref) {
+  const A = c.audio;
+  const ua = (label, fn) => upd(label, (cl) => fn(cl.audio, cl));
+  return section('Audio', [
+    propRow(ref('volume'), { label: 'Volume (dB)', min: -60, max: 12, step: 0.1, def: 0, hardMin: -60, hardMax: 24 }, refreshers),
+    propRow(ref('pan'), { label: 'Pan', min: -100, max: 100, step: 1, def: 0, hardMin: -100, hardMax: 100 }, refreshers),
+    field('Fade in (s)', numInput(A.fadeIn, (v) => ua('Fade in', (a) => (a.fadeIn = clamp(v, 0, c.duration))), { step: 0.05, min: 0 })),
+    field('Fade out (s)', numInput(A.fadeOut, (v) => ua('Fade out', (a) => (a.fadeOut = clamp(v, 0, c.duration))), { step: 0.05, min: 0 })),
+    field('Fade curve', selectEl({ power: 'Constant power', linear: 'Linear' }, A.fadeCurve, (v) => ua('Fade curve', (a) => (a.fadeCurve = v)))),
+    field('Stem', selectEl(STEMS, A.stem, (v) => ua('Stem', (a) => (a.stem = v)))),
+    field('Noise reduction', h('div.row', rangeInput(A.denoise, 0, 100, 1, (v) => ua('Noise reduction', (a) => (a.denoise = v)), 'Noise reduction'), h('span.small.muted', `${A.denoise}%`))),
+    voiceControls(A, ua),
+    h('div.row.wrap', { style: { marginTop: '6px' } },
+      checkbox('Mute clip', A.muted, (v) => ua('Mute clip', (a) => (a.muted = v))),
+      c.type === 'video' ? h('button.btn.small', { onclick: () => { ops.detachAudio([c.id]); toast('Audio detached to its own track (linked).', 'ok'); } }, '🔊↧ Detach audio') : null,
+      h('button.btn.small', { onclick: () => upd('Clear volume envelope', (cl) => (cl.props.volume = { v: val(cl.props.volume, store.ui.time - cl.start), k: [] })) }, 'Clear envelope')),
+    h('div.small.faint', { style: { marginTop: '6px' } }, 'Timeline: drag the yellow line for gain, Ctrl+click to add envelope points, drag white squares for fades, double-click a point to delete.'),
+  ], { key: 'audio' });
+}
+
+// ── text / captions / shapes ────────────────────────────────────────
+function textPanel(c) {
+  const T = c.text; const ut = (label, fn) => { upd(label, (cl) => fn(cl.text)); clearTextCache(c.id); };
+  return section(c.type === 'caption' ? 'Caption Style' : 'Text', [
+    c.type === 'text' ? textInput(T.content, (v) => ut('Edit text', (t) => (t.content = v)), { multiline: true, rows: 3, live: true }) : null,
+    field('Font', selectEl(Object.fromEntries(FONTS.map((f) => [f, f])), T.font, (v) => ut('Font', (t) => (t.font = v)))),
+    field('Size / weight', h('div.row', numInput(T.size, (v) => ut('Font size', (t) => (t.size = clamp(v, 6, 600))), { step: 1 }), selectEl({ 400: 'Regular', 500: 'Medium', 600: 'Semi', 700: 'Bold', 800: 'Extra', 900: 'Black' }, String(T.weight), (v) => ut('Weight', (t) => (t.weight = Number(v)))))),
+    field('Color', h('div.row', colorInput(T.color, (v) => ut('Text color', (t) => (t.color = v))), checkbox('Italic', T.italic, (v) => ut('Italic', (t) => (t.italic = v))), selectEl({ left: 'Left', center: 'Center', right: 'Right' }, T.align, (v) => ut('Align', (t) => (t.align = v))))),
+    field('Stroke', h('div.row', colorInput(T.stroke, (v) => ut('Stroke color', (t) => (t.stroke = v))), numInput(T.strokeWidth, (v) => ut('Stroke width', (t) => (t.strokeWidth = clamp(v, 0, 40))), { step: 0.5 }))),
+    field('Background', h('div.row', colorInput(T.bg, (v) => ut('Background', (t) => (t.bg = v))), rangeInput(T.bgOpacity, 0, 100, 1, (v) => ut('Background opacity', (t) => (t.bgOpacity = v)), 'Background opacity'))),
+    field('Shadow / glow', h('div.row', colorInput(T.shadowColor || '#000000', (v) => ut('Shadow color', (t) => (t.shadowColor = v))), rangeInput(T.shadow, 0, 80, 1, (v) => ut('Shadow', (t) => (t.shadow = v)), 'Shadow'))),
+    field('Spacing', h('div.row', numInput(T.letterSpacing, (v) => ut('Letter spacing', (t) => (t.letterSpacing = v)), { step: 0.5 }), numInput(T.lineHeight, (v) => ut('Line height', (t) => (t.lineHeight = v)), { step: 0.05 }))),
+    field('Animate in', selectEl(TEXT_ANIMS, T.animIn, (v) => ut('Animation in', (t) => (t.animIn = v)))),
+    field('Animate out', selectEl(TEXT_ANIMS, T.animOut, (v) => ut('Animation out', (t) => (t.animOut = v)))),
+    field('Anim duration', numInput(T.animDur, (v) => ut('Animation duration', (t) => (t.animDur = clamp(v, 0, 5))), { step: 0.05 })),
+  ], { key: 'text' });
+}
+
+function captionPanel(c) {
+  const C = c.caption; const uc = (label, fn) => { upd(label, (cl) => fn(cl.caption)); clearTextCache(c.id); };
+  const list = h('div', { style: { maxHeight: '220px', overflow: 'auto', marginTop: '6px' } });
+  C.words.forEach((w, i) => {
+    list.appendChild(h('div.row', { style: { margin: '2px 0' } },
+      h('span.faint.small', { style: { width: '42px', cursor: 'pointer' }, onclick: () => store.setTime(c.start + w.start) }, (c.start + w.start).toFixed(2)),
+      textInput(w.text, (v) => uc('Edit caption word', (cc) => { if (v.trim()) cc.words[i].text = v; else cc.words.splice(i, 1); })),
+      h('button.ibtn', { title: 'Delete word', onclick: () => uc('Delete caption word', (cc) => cc.words.splice(i, 1)) }, '✕')));
+  });
+  const fullText = textInput(C.words.map((w) => w.text).join(' '), (v) => uc('Rewrite captions', (cc) => {
+    const nw = v.trim().split(/\s+/).filter(Boolean); if (!nw.length) return;
+    const t0 = cc.words[0]?.start ?? 0, t1 = cc.words[cc.words.length - 1]?.end ?? c.duration;
+    if (nw.length === cc.words.length) cc.words.forEach((w, i) => (w.text = nw[i]));
+    else { const d = (t1 - t0) / nw.length; cc.words = nw.map((t, i) => ({ text: t, start: t0 + i * d, end: t0 + (i + 1) * d - 0.02 })); }
+  }), { multiline: true, rows: 3 });
+  return section(`Captions (${C.words.length} words)`, [
+    field('Style', selectEl(CAPTION_STYLES, C.style, (v) => uc('Caption style', (cc) => (cc.style = v)))),
+    field('Highlight', colorInput(C.highlight, (v) => uc('Highlight color', (cc) => (cc.highlight = v)))),
+    field('Words / line', numInput(C.maxWords, (v) => uc('Words per line', (cc) => (cc.maxWords = clamp(Math.round(v), 1, 12))), { step: 1 })),
+    h('div.small.muted', { style: { marginTop: '6px' } }, 'Full text (word timings are kept when the word count matches):'), fullText, list,
+  ], { key: 'captions' });
+}
+
+function shapePanel(c) {
+  const S = c.shape; const us = (label, fn) => { upd(label, (cl) => fn(cl.shape)); clearTextCache(c.id); };
+  return section('Shape / Sticker', [
+    field('Kind', selectEl({ rect: 'Rectangle', ellipse: 'Ellipse', triangle: 'Triangle', star: 'Star', arrow: 'Arrow', sticker: 'Sticker (emoji)' }, S.kind, (v) => us('Shape kind', (s) => (s.kind = v)))),
+    S.kind === 'sticker' ? field('Emoji', textInput(S.emoji, (v) => us('Sticker', (s) => (s.emoji = v || '⭐')))) : null,
+    field('Size', h('div.row', numInput(S.w, (v) => us('Width', (s) => (s.w = clamp(v, 4, 4000))), { step: 1 }), '×', numInput(S.h, (v) => us('Height', (s) => (s.h = clamp(v, 4, 4000))), { step: 1 }))),
+    S.kind !== 'sticker' ? field('Fill', colorInput(S.fill, (v) => us('Fill', (s) => (s.fill = v)))) : null,
+    S.kind !== 'sticker' ? field('Stroke', h('div.row', colorInput(S.stroke, (v) => us('Stroke', (s) => (s.stroke = v))), numInput(S.strokeWidth, (v) => us('Stroke width', (s) => (s.strokeWidth = clamp(v, 0, 100))), { step: 1 }))) : null,
+    S.kind === 'rect' ? field('Corner radius', numInput(S.radius, (v) => us('Radius', (s) => (s.radius = clamp(v, 0, 1000))), { step: 1 })) : null,
+  ], { key: 'shape' });
+}
+
+function transitionPanel(c) {
+  const tr = c.transitionIn;
+  return section('Transition In', [
+    field('Type', selectEl({ '': 'None', ...TRANSITIONS }, tr?.type || '', (v) => ops.setTransition(v || null, tr?.duration || 0.6, [c.id]))),
+    tr ? field('Duration (s)', numInput(tr.duration, (v) => upd('Transition duration', (cl) => (cl.transitionIn.duration = clamp(v, 0.05, Math.min(5, cl.duration)))), { step: 0.05 })) : null,
+    h('div.small.faint', 'Centered on the cut with the previous clip on this track. Audio clips get a constant-power crossfade.'),
+  ], { key: 'transition' });
+}
+
+// ── voice cleanup (per clip) ─────────────────────────────────────────
+function voiceControls(A, ua) {
+  const V = A.voice || {}; const on = !!V.enabled;
+  const preset = selectEl({ custom: 'Preset…', ...Object.fromEntries(Object.entries(VOICE_PRESETS).filter(([k]) => k !== 'off').map(([k, v]) => [k, v.label])) }, 'custom', (k) => { if (k !== 'custom') ua('Voice preset', (a) => (a.voice = structuredClone(VOICE_PRESETS[k].v))); });
+  const sl = (key, label, min, max, step, def) => field(label, h('div.row', rangeInput(V[key] ?? def, min, max, step, (v) => ua(`Voice ${label}`, (a) => { a.voice = { enabled: true, ...(a.voice || {}), [key]: v }; }), `Voice ${label}`), h('span.small.muted', String(V[key] ?? def))));
+  return h('div.voice-box', h('div.row', checkbox('🎙 Voice cleanup', on, (v) => ua('Voice cleanup', (a) => { a.voice = v ? { ...(VOICE_PRESETS.natural.v), ...(a.voice || {}), enabled: true } : { ...(a.voice || {}), enabled: false }; })), preset),
+    on ? h('div', sl('hp', 'Low cut (Hz)', 20, 200, 5, 80), sl('deess', 'De-esser', 0, 100, 1, 50), sl('warmth', 'Warmth (dB)', -6, 6, 0.5, 1), sl('presence', 'Presence (dB)', -6, 8, 0.5, 3), sl('comp', 'Leveler', 0, 100, 1, 50)) : null);
+}
+
+// ── redaction regions ────────────────────────────────────────────────
+function redactRegions(c, fx, upFx) {
+  const regs = fx.data.regions || []; const st = srcTime(c, clamp(store.ui.time - c.start, 0, c.duration));
+  const pct = (v) => Math.round(v * 1000) / 10;
+  const num = (rg, key, label) => h('label.small', label, numInput(pct(rg[key]), (v) => upFx('Edit region', (f) => { const r = f.data.regions.find((x) => x.id === rg.id); if (r) r[key] = clamp(v / 100, 0, 1); }), { step: 0.5, width: '52px' }));
+  const tnum = (rg, key, label) => h('label.small', label, numInput(Math.round(rg[key] * 10) / 10, (v) => upFx('Edit region time', (f) => { const r = f.data.regions.find((x) => x.id === rg.id); if (r) r[key] = Math.max(0, v); }), { step: 0.1, width: '60px' }));
+  return h('div.redact-box',
+    field('Mode', selectEl({ pixelate: 'Pixelate', blur: 'Blur', black: 'Black box' }, fx.data.mode || 'pixelate', (v) => upFx('Redact mode', (f) => (f.data.mode = v)))),
+    h('div.small.muted', `${regs.length} region(s) · times are in source seconds (now ${st.toFixed(1)}s)`),
+    h('div.redact-list', regs.map((rg) => h('div.redact-reg' + (st >= rg.t0 && st <= rg.t1 ? '.on' : ''),
+      h('div.row', h('b.small.grow', rg.label || 'Region'), h('button.ibtn', { title: 'Jump to start', onclick: () => store.setTime(c.start + (rg.t0 - c.in) / Math.max(0.01, c.props.speed.v)) }, '▶'), h('button.ibtn', { title: 'Delete', onclick: () => upFx('Delete region', (f) => (f.data.regions = f.data.regions.filter((x) => x.id !== rg.id))) }, '✕')),
+      h('div.row.wrap', num(rg, 'x', 'X%'), num(rg, 'y', 'Y%'), num(rg, 'w', 'W%'), num(rg, 'h', 'H%')),
+      h('div.row.wrap', tnum(rg, 't0', 'from'), tnum(rg, 't1', 'to'))))),
+    h('div.row', h('button.btn.small', { onclick: () => upFx('Add region', (f) => { (f.data.regions ||= []).push({ id: uid('rg'), t0: Math.max(0, st - 1), t1: st + 3, x: 0.4, y: 0.45, w: 0.2, h: 0.1, label: 'Manual' }); }) }, '+ Region at playhead'),
+      h('button.btn.small', { onclick: () => upFx('Extend regions', (f) => { for (const r of f.data.regions || []) { r.t0 = c.in; r.t1 = c.in + 1e6; } }) }, 'Whole clip')));
+}

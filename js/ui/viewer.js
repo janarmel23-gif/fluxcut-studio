@@ -1,0 +1,239 @@
+// Program monitor: real-time canvas preview, transform gizmo, safe zones, zoom/pan,
+// preview-resolution scaling and the J-K-L transport.
+import { h, clamp, fmtTC, rafThrottle, canvas, deg2rad, downloadBlob } from '../core/util.js';
+import { store } from '../core/store.js';
+import { val, setVal } from '../core/keyframes.js';
+import { projectDuration, clipEnd, isVisual } from '../core/model.js';
+import { renderFrame, clipGeometry, trackEntries } from '../engine/renderer.js';
+import { onVideoFrame, mediaEvents } from '../engine/media.js';
+import { transport } from '../engine/playback.js';
+import { ASPECTS } from '../core/defs.js';
+import { selectEl, toast } from './common.js';
+
+let stage, out, ovl, octx, tcEl, durEl, playBtn, shuttleEl, emptyEl, zoomSel;
+let pan = { x: 0, y: 0 }, disp = { s: 1, ox: 0, oy: 0 }, gizmoDrag = null;
+
+export function initViewer(el) {
+  out = h('canvas.out'); ovl = h('canvas.ovl'); octx = ovl.getContext('2d');
+  emptyEl = h('div.viewer-empty',
+    h('div', { style: { fontSize: '40px' } }, '🎬'), h('h2', 'Start your edit'),
+    h('div.muted', 'Drop videos, photos or music anywhere — or let AI build a first cut.'),
+    h('div.row', { style: { marginTop: '6px' } },
+      h('button.btn.primary', { onclick: () => document.dispatchEvent(new CustomEvent('fc:import')) }, '⬆ Import media'),
+      h('button.btn', { onclick: () => document.dispatchEvent(new CustomEvent('fc:demo')) }, '✨ Load demo media'),
+      h('button.btn.ai', { onclick: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' })) }, '🤖 AI Auto-Edit')));
+  stage = h('div.viewer-stage', out, ovl, emptyEl);
+  tcEl = h('span.tc', '00:00:00:00'); durEl = h('span.tc.dur', '/ 00:00:00:00');
+  playBtn = h('button.ibtn.play', { title: 'Play/Pause (Space)', onclick: () => transport.toggle() }, '▶');
+  shuttleEl = h('span.shuttle-ind');
+  const res = selectEl({ 'r1': 'Full', 'r0.5': '1/2', 'r0.25': '1/4' }, 'r' + store.ui.previewScale, (v) => { store.setUI({ previewScale: Number(v.slice(1)) }); layout(); });
+  res.title = 'Preview resolution';
+  zoomSel = selectEl({ 'z0': 'Fit', 'z0.25': '25%', 'z0.5': '50%', 'z1': '100%', 'z2': '200%' }, 'z0', (v) => { store.ui.viewerZoom = Number(v.slice(1)); pan = { x: 0, y: 0 }; layout(); });
+  zoomSel.title = 'Viewer zoom (wheel to zoom, middle-drag to pan)';
+  const aspect = selectEl(Object.fromEntries(Object.keys(ASPECTS).map((k) => [k, k])), store.project.settings.aspect, (v) => setAspect(v));
+  aspect.title = 'Sequence aspect ratio';
+  store.on('project', () => { if (aspect.value !== store.project.settings.aspect) aspect.value = store.project.settings.aspect; });
+  const bar = h('div.viewer-bar',
+    tcEl, durEl,
+    h('div.transport',
+      h('button.ibtn', { title: 'Go to start (Home)', onclick: () => transport.seek(0) }, '⏮'),
+      h('button.ibtn', { title: 'Previous frame (←)', onclick: () => transport.step(-1) }, '◀|'),
+      h('button.ibtn', { title: 'Shuttle reverse (J)', onclick: () => transport.shuttle(-1) }, '◀◀'),
+      playBtn,
+      h('button.ibtn', { title: 'Shuttle forward (L)', onclick: () => transport.shuttle(1) }, '▶▶'),
+      h('button.ibtn', { title: 'Next frame (→)', onclick: () => transport.step(1) }, '|▶'),
+      h('button.ibtn', { title: 'Go to end (End)', onclick: () => transport.seek(projectDuration(store.project)) }, '⏭'),
+      h('button.ibtn' + (store.ui.loop ? '.on' : ''), { title: 'Loop (in/out if set)', onclick: (e) => { store.setUI({ loop: !store.ui.loop }); e.currentTarget.classList.toggle('on', store.ui.loop); } }, '🔁')),
+    shuttleEl,
+    h('button.ibtn', { title: 'Safe zones (\')', onclick: (e) => { store.setUI({ safeZones: !store.ui.safeZones }); e.currentTarget.classList.toggle('on', store.ui.safeZones); } }, '⊞'),
+    h('button.ibtn', { title: 'Snapshot current frame (PNG)', onclick: snapshot }, '📷'),
+    h('button.ibtn', { title: 'Freeze frame → Image Studio', onclick: () => document.dispatchEvent(new CustomEvent('fc:freeze')) }, '🖼'),
+    aspect, res, zoomSel,
+    h('button.ibtn', { title: 'Fullscreen', onclick: () => stage.requestFullscreen?.() }, '⛶'));
+  el.append(stage, bar);
+  new ResizeObserver(() => layout()).observe(stage);
+  stage.addEventListener('wheel', (e) => { e.preventDefault(); const z = store.ui.viewerZoom || disp.s / (store.ui.previewScale); store.ui.viewerZoom = clamp(z * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 0.05, 8); zoomSel.value = ''; layout(); }, { passive: false });
+  stage.addEventListener('pointerdown', onDown);
+  stage.addEventListener('pointermove', onHover);
+  stage.addEventListener('dblclick', () => { store.ui.viewerZoom = 0; pan = { x: 0, y: 0 }; zoomSel.value = 'z0'; layout(); });
+
+  onVideoFrame(() => { if (!store.ui.playing) requestRender(); });
+  mediaEvents.on('updated', () => requestRender());
+  store.on('project', () => { layout(); });
+  store.on('time', () => { renderNow(); updateTC(); });
+  store.on('selection', () => drawOverlay());
+  store.on('ui', (patch) => { if (patch && 'playing' in patch) { playBtn.textContent = store.ui.playing ? '❚❚' : '▶'; shuttleEl.textContent = store.ui.playing && transport.rate !== 1 ? `${transport.rate}×` : ''; } drawOverlay(); });
+  document.fonts?.ready.then(() => requestRender());
+  layout();
+}
+
+function setAspect(a) {
+  const [w, hh] = ASPECTS[a];
+  store.commit(`Aspect ${a}`, (p) => { p.settings.aspect = a; p.settings.width = w; p.settings.height = hh; });
+  toast(`Sequence set to ${a} (${w}×${hh}). Use AI → Auto-Reframe to track subjects.`);
+}
+
+function layout() {
+  const p = store.project, { width: W, height: H } = p.settings;
+  const sw = stage.clientWidth, sh = stage.clientHeight; if (!sw || !sh) return;
+  const ps = store.ui.previewScale;
+  const cw = Math.round(W * ps), ch = Math.round(H * ps);
+  if (out.width !== cw || out.height !== ch) { out.width = cw; out.height = ch; }
+  const fit = Math.min((sw - 24) / W, (sh - 24) / H);
+  const s = store.ui.viewerZoom ? store.ui.viewerZoom : fit;
+  disp = { s, ox: (sw - W * s) / 2 + pan.x, oy: (sh - H * s) / 2 + pan.y };
+  Object.assign(out.style, { width: W * s + 'px', height: H * s + 'px', left: disp.ox + 'px', top: disp.oy + 'px' });
+  ovl.width = sw * devicePixelRatio; ovl.height = sh * devicePixelRatio; ovl.style.width = sw + 'px'; ovl.style.height = sh + 'px';
+  emptyEl.classList.toggle('hidden', Object.keys(p.clips).length > 0);
+  renderNow(); updateTC();
+}
+
+const requestRender = rafThrottle(() => renderNow());
+export { requestRender };
+function renderNow() {
+  if (!out || store.ui.exporting || document.body.classList.contains('ws-image')) return;
+  renderFrame(out, store.project, store.ui.time, { playing: store.ui.playing });
+  drawOverlay();
+}
+function updateTC() {
+  const p = store.project;
+  tcEl.textContent = fmtTC(store.ui.time, p.settings.fps);
+  durEl.textContent = '/ ' + fmtTC(projectDuration(p), p.settings.fps);
+}
+
+// ── overlay: safe zones + gizmo ──────────────────────────────────────
+const toScreen = (x, y) => { const p = store.project.settings; return [disp.ox + (x + p.width / 2) * disp.s, disp.oy + (y + p.height / 2) * disp.s]; };
+const toProj = (sx, sy) => { const p = store.project.settings; return [(sx - disp.ox) / disp.s - p.width / 2, (sy - disp.oy) / disp.s - p.height / 2]; };
+
+function gizmoClip() {
+  const c = store.primaryClip; if (!c || !isVisual(c) || c.type === 'adjustment') return null;
+  const t = store.ui.time; if (t < c.start || t >= clipEnd(c)) return null;
+  const tr = store.project.tracks.find((x) => x.id === c.trackId); if (!tr || tr.hidden) return null;
+  return c;
+}
+function corners(c) {
+  const p = store.project, local = store.ui.time - c.start;
+  const env = { assets: p.assets, W: p.settings.width, H: p.settings.height, scale: 1, beats: [] };
+  const g = clipGeometry(c, local, env);
+  const cos = Math.cos(deg2rad(g.rot)), sin = Math.sin(deg2rad(g.rot));
+  const map = (lx, ly) => { const X = (lx - g.ax) * g.sx, Y = (ly - g.ay) * g.sy; return [g.x + X * cos - Y * sin, g.y + X * sin + Y * cos]; };
+  const x0 = -g.cw / 2 + g.cx, y0 = -g.ch / 2 + g.cy, x1 = x0 + g.cw, y1 = y0 + g.ch;
+  return { g, pts: [map(x0, y0), map(x1, y0), map(x1, y1), map(x0, y1)], center: [g.x, g.y], rotH: map((x0 + x1) / 2, y0 - 40 / Math.max(0.05, Math.abs(g.sy))), inv: (px, py) => { const dx = px - g.x, dy = py - g.y; const X = dx * cos + dy * sin, Y = -dx * sin + dy * cos; return [X / g.sx + g.ax, Y / g.sy + g.ay]; }, box: [x0, y0, x1, y1] };
+}
+
+function drawOverlay() {
+  if (!octx) return;
+  const dpr = devicePixelRatio; octx.setTransform(dpr, 0, 0, dpr, 0, 0); octx.clearRect(0, 0, ovl.width, ovl.height);
+  const p = store.project.settings;
+  if (store.ui.safeZones) {
+    const rect = (f, col, dash) => { const [x0, y0] = toScreen(-p.width * f / 2, -p.height * f / 2); octx.strokeStyle = col; octx.setLineDash(dash); octx.strokeRect(x0, y0, p.width * f * disp.s, p.height * f * disp.s); octx.setLineDash([]); };
+    octx.lineWidth = 1; rect(0.9, 'rgba(255,255,255,0.55)', [6, 4]); rect(0.8, 'rgba(34,211,238,0.6)', [3, 3]);
+    const [cx, cy] = toScreen(0, 0); octx.strokeStyle = 'rgba(255,255,255,0.5)'; octx.beginPath(); octx.moveTo(cx - 12, cy); octx.lineTo(cx + 12, cy); octx.moveTo(cx, cy - 12); octx.lineTo(cx, cy + 12); octx.stroke();
+    if (p.height > p.width) { // social UI zones
+      octx.fillStyle = 'rgba(244,114,182,0.12)';
+      const [ax, ay] = toScreen(-p.width / 2, p.height / 2 - p.height * 0.2); octx.fillRect(ax, ay, p.width * disp.s, p.height * 0.2 * disp.s);
+      const [bx, by] = toScreen(p.width / 2 - p.width * 0.16, -p.height * 0.15); octx.fillRect(bx, by, p.width * 0.16 * disp.s, p.height * 0.45 * disp.s);
+      octx.fillStyle = 'rgba(244,114,182,0.8)'; octx.font = '10px Inter'; octx.fillText('platform UI', ax + 6, ay + 14);
+    }
+  }
+  const c = gizmoClip(); if (!c) return;
+  const { pts, rotH, center } = corners(c);
+  const S = pts.map(([x, y]) => toScreen(x, y));
+  octx.strokeStyle = '#8b7cf6'; octx.lineWidth = 1.5; octx.beginPath(); S.forEach(([x, y], i) => (i ? octx.lineTo(x, y) : octx.moveTo(x, y))); octx.closePath(); octx.stroke();
+  octx.fillStyle = '#fff'; octx.strokeStyle = '#8b7cf6';
+  for (const [x, y] of S) { octx.beginPath(); octx.rect(x - 5, y - 5, 10, 10); octx.fill(); octx.stroke(); }
+  const [rx, ry] = toScreen(...rotH); const top = [(S[0][0] + S[1][0]) / 2, (S[0][1] + S[1][1]) / 2];
+  octx.beginPath(); octx.moveTo(top[0], top[1]); octx.lineTo(rx, ry); octx.stroke();
+  octx.beginPath(); octx.arc(rx, ry, 6, 0, 7); octx.fill(); octx.stroke();
+  const [cx, cy] = toScreen(...center); octx.beginPath(); octx.arc(cx, cy, 4, 0, 7); octx.stroke();
+}
+
+function hitGizmo(sx, sy) {
+  const c = gizmoClip(); if (!c) return null;
+  const k = corners(c);
+  const S = k.pts.map(([x, y]) => toScreen(x, y));
+  const [rx, ry] = toScreen(...k.rotH);
+  if (Math.hypot(sx - rx, sy - ry) < 9) return { c, mode: 'rotate', k };
+  for (let i = 0; i < 4; i++) if (Math.abs(sx - S[i][0]) < 8 && Math.abs(sy - S[i][1]) < 8) return { c, mode: 'scale', corner: i, k };
+  const [px, py] = toProj(sx, sy); const [lx, ly] = k.inv(px, py);
+  const [x0, y0, x1, y1] = k.box;
+  if (lx >= x0 && lx <= x1 && ly >= y0 && ly <= y1) return { c, mode: 'move', k };
+  return null;
+}
+
+function pickClipAt(sx, sy) { // topmost visual clip under the cursor
+  const p = store.project, [px, py] = toProj(sx, sy);
+  for (const tr of p.tracks) {
+    if (tr.kind === 'audio' || tr.hidden) continue;
+    for (const e of trackEntries(p, tr, store.ui.time)) {
+      const c = e.kind === 'single' ? e.clip : e.b; if (c.type === 'adjustment') continue;
+      const local = store.ui.time - c.start;
+      const env = { assets: p.assets, W: p.settings.width, H: p.settings.height, scale: 1, beats: [] };
+      const g = clipGeometry(c, local, env);
+      const cos = Math.cos(deg2rad(g.rot)), sin = Math.sin(deg2rad(g.rot)); const dx = px - g.x, dy = py - g.y;
+      const lx = (dx * cos + dy * sin) / g.sx + g.ax, ly = (-dx * sin + dy * cos) / g.sy + g.ay;
+      if (Math.abs(lx - g.cx) <= g.cw / 2 && Math.abs(ly - g.cy) <= g.ch / 2) return c;
+    }
+  }
+  return null;
+}
+
+function onHover(e) {
+  if (gizmoDrag) return;
+  const r = stage.getBoundingClientRect(); const hit = hitGizmo(e.clientX - r.left, e.clientY - r.top);
+  stage.style.cursor = !hit ? 'default' : hit.mode === 'move' ? 'move' : hit.mode === 'rotate' ? 'grab' : 'nwse-resize';
+}
+
+function onDown(e) {
+  const r = stage.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top;
+  if (e.button === 1 || e.altKey && e.button === 0 && !hitGizmo(sx, sy)) {
+    const p0 = { ...pan }, x0 = e.clientX, y0 = e.clientY;
+    const mv = (ev) => { pan = { x: p0.x + ev.clientX - x0, y: p0.y + ev.clientY - y0 }; layout(); };
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up); return;
+  }
+  let hit = hitGizmo(sx, sy);
+  if (!hit) { const c = pickClipAt(sx, sy); if (c) { store.select([c.id]); hit = hitGizmo(sx, sy); } else { store.clearSelection(); return; } }
+  if (!hit) return;
+  if (store.project.tracks.find((t) => t.id === hit.c.trackId)?.locked) return;
+  const c = hit.c, local = store.ui.time - c.start;
+  const P = c.props; const v0 = { x: val(P.x, local), y: val(P.y, local), sx: val(P.scaleX, local), sy: val(P.scaleY, local), rot: val(P.rotation, local) };
+  const [px0, py0] = toProj(sx, sy);
+  const center = hit.k.center;
+  const d0 = Math.hypot(px0 - center[0], py0 - center[1]); const a0 = Math.atan2(py0 - center[1], px0 - center[0]);
+  store.beginGesture(hit.mode === 'move' ? 'Move' : hit.mode === 'rotate' ? 'Rotate' : 'Scale');
+  gizmoDrag = true;
+  const mv = (ev) => {
+    const [px, py] = toProj(ev.clientX - r.left, ev.clientY - r.top);
+    store.commit('Transform', (p) => {
+      const cl = p.clips[c.id]; const lt = store.ui.time - cl.start;
+      if (hit.mode === 'move') {
+        let nx = v0.x + px - px0, ny = v0.y + py - py0;
+        if (!ev.shiftKey && store.ui.snapping) { if (Math.abs(nx) < 12 / disp.s) nx = 0; if (Math.abs(ny) < 12 / disp.s) ny = 0; }
+        setVal(cl.props.x, lt, Math.round(nx * 10) / 10); setVal(cl.props.y, lt, Math.round(ny * 10) / 10);
+      } else if (hit.mode === 'scale') {
+        const f = Math.hypot(px - center[0], py - center[1]) / Math.max(1, d0);
+        setVal(cl.props.scaleX, lt, Math.round(v0.sx * f * 10) / 10);
+        if (!cl.uniform) setVal(cl.props.scaleY, lt, Math.round(v0.sy * f * 10) / 10);
+      } else {
+        let a = v0.rot + ((Math.atan2(py - center[1], px - center[0]) - a0) * 180) / Math.PI;
+        if (ev.shiftKey) a = Math.round(a / 15) * 15;
+        setVal(cl.props.rotation, lt, Math.round(a * 10) / 10);
+      }
+    });
+  };
+  const up = () => { gizmoDrag = null; removeEventListener('pointermove', mv); removeEventListener('pointerup', up); store.endGesture(); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
+
+/** Full-resolution still of the current frame. */
+export async function captureFrame(scale = 1) {
+  const p = store.project; const c = canvas(p.settings.width * scale, p.settings.height * scale);
+  renderFrame(c, p, store.ui.time, { playing: false });
+  return c;
+}
+async function snapshot() {
+  const c = await captureFrame(1);
+  c.toBlob((b) => downloadBlob(b, `${store.project.name}-${fmtTC(store.ui.time, store.project.settings.fps).replace(/:/g, '-')}.png`), 'image/png');
+  toast('Frame saved as PNG', 'ok');
+}

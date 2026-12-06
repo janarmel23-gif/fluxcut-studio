@@ -1,0 +1,155 @@
+// Declarative registries: effects (param schema), transitions, blend modes, presets.
+// Pure data — the engine implements behaviour by `type`.
+
+export const EFFECT_DEFS = {
+  color: {
+    name: 'Basic Correction', cat: 'Color', gpu: true,
+    params: {
+      exposure: { label: 'Exposure', min: -4, max: 4, step: 0.01, def: 0 },
+      contrast: { label: 'Contrast', min: -100, max: 100, step: 1, def: 0 },
+      highlights: { label: 'Highlights', min: -100, max: 100, step: 1, def: 0 },
+      shadows: { label: 'Shadows', min: -100, max: 100, step: 1, def: 0 },
+      whites: { label: 'Whites', min: -100, max: 100, step: 1, def: 0 },
+      blacks: { label: 'Blacks', min: -100, max: 100, step: 1, def: 0 },
+      temperature: { label: 'Temperature', min: -100, max: 100, step: 1, def: 0 },
+      tint: { label: 'Tint', min: -100, max: 100, step: 1, def: 0 },
+      vibrance: { label: 'Vibrance', min: -100, max: 100, step: 1, def: 0 },
+      saturation: { label: 'Saturation', min: 0, max: 200, step: 1, def: 100 },
+      brightness: { label: 'Brightness', min: -100, max: 100, step: 1, def: 0 },
+    },
+  },
+  wheels: {
+    name: 'Color Wheels (Lift/Gamma/Gain)', cat: 'Color', gpu: true,
+    params: {
+      liftHue: { label: 'Shadows hue', min: 0, max: 360, step: 1, def: 200 },
+      liftAmt: { label: 'Shadows amount', min: 0, max: 100, step: 1, def: 0 },
+      liftLum: { label: 'Shadows luma', min: -100, max: 100, step: 1, def: 0 },
+      gammaHue: { label: 'Midtones hue', min: 0, max: 360, step: 1, def: 40 },
+      gammaAmt: { label: 'Midtones amount', min: 0, max: 100, step: 1, def: 0 },
+      gammaLum: { label: 'Midtones luma', min: -100, max: 100, step: 1, def: 0 },
+      gainHue: { label: 'Highlights hue', min: 0, max: 360, step: 1, def: 40 },
+      gainAmt: { label: 'Highlights amount', min: 0, max: 100, step: 1, def: 0 },
+      gainLum: { label: 'Highlights luma', min: -100, max: 100, step: 1, def: 0 },
+    },
+    wheels: [['lift', 'Shadows'], ['gamma', 'Midtones'], ['gain', 'Highlights']],
+  },
+  hsl: {
+    name: 'HSL Secondary', cat: 'Color', gpu: true,
+    params: Object.fromEntries(['red', 'yellow', 'green', 'cyan', 'blue', 'magenta'].flatMap((b) => [
+      [`${b}H`, { label: `${b[0].toUpperCase() + b.slice(1)} hue`, min: -60, max: 60, step: 1, def: 0 }],
+      [`${b}S`, { label: `${b[0].toUpperCase() + b.slice(1)} sat`, min: -100, max: 100, step: 1, def: 0 }],
+      [`${b}L`, { label: `${b[0].toUpperCase() + b.slice(1)} lum`, min: -100, max: 100, step: 1, def: 0 }],
+    ])),
+  },
+  lut: {
+    name: 'LUT / Look', cat: 'Color', gpu: true,
+    params: { intensity: { label: 'Intensity', min: 0, max: 100, step: 1, def: 100 } },
+    data: { preset: 'tealOrange', cube: null, cubeName: '' },
+  },
+  chromaKey: {
+    name: 'Chroma Key', cat: 'Keying', gpu: true,
+    params: {
+      similarity: { label: 'Similarity', min: 0, max: 100, step: 1, def: 30 },
+      smoothness: { label: 'Smoothness', min: 0, max: 100, step: 1, def: 10 },
+      spill: { label: 'Spill reduction', min: 0, max: 100, step: 1, def: 50 },
+    },
+    data: { color: '#00ff00' },
+  },
+  gaussianBlur: { name: 'Gaussian Blur', cat: 'Blur', params: { radius: { label: 'Blurriness', min: 0, max: 100, step: 0.5, def: 8 } } },
+  motionBlur: {
+    name: 'Directional Blur', cat: 'Blur',
+    params: { angle: { label: 'Direction', min: 0, max: 360, step: 1, def: 0 }, distance: { label: 'Length', min: 0, max: 200, step: 1, def: 30 } },
+  },
+  sharpen: { name: 'Sharpen', cat: 'Detail', gpu: true, params: { amount: { label: 'Amount', min: 0, max: 300, step: 1, def: 60 } } },
+  vignette: {
+    name: 'Vignette', cat: 'Stylize', gpu: true,
+    params: {
+      amount: { label: 'Amount', min: -100, max: 100, step: 1, def: 40 },
+      size: { label: 'Midpoint', min: 0, max: 100, step: 1, def: 50 },
+      softness: { label: 'Feather', min: 1, max: 100, step: 1, def: 50 },
+    },
+  },
+  grain: { name: 'Film Grain', cat: 'Stylize', gpu: true, params: { amount: { label: 'Amount', min: 0, max: 100, step: 1, def: 20 }, size: { label: 'Size', min: 1, max: 4, step: 0.1, def: 1.5 } } },
+  glitch: {
+    name: 'Glitch / RGB Split', cat: 'Stylize', gpu: true,
+    params: { amount: { label: 'Amount', min: 0, max: 100, step: 1, def: 30 }, speed: { label: 'Speed', min: 0, max: 30, step: 0.5, def: 8 } },
+  },
+  mask: {
+    name: 'Mask', cat: 'Mask',
+    params: {
+      x: { label: 'Center X %', min: 0, max: 100, step: 0.1, def: 50 },
+      y: { label: 'Center Y %', min: 0, max: 100, step: 0.1, def: 50 },
+      w: { label: 'Width %', min: 1, max: 200, step: 0.1, def: 60 },
+      h: { label: 'Height %', min: 1, max: 200, step: 0.1, def: 60 },
+      feather: { label: 'Feather px', min: 0, max: 300, step: 1, def: 30 },
+      rotation: { label: 'Rotation', min: -180, max: 180, step: 0.5, def: 0 },
+    },
+    data: { shape: 'ellipse', invert: false },
+  },
+  cutout: {
+    name: 'AI Cutout (Background Removal)', cat: 'Mask',
+    params: { feather: { label: 'Edge feather', min: 0, max: 20, step: 0.5, def: 1 } },
+    data: { matteAssetId: null, invert: false },
+  },
+  cameraShake: {
+    name: 'Camera Shake', cat: 'Motion', motion: true,
+    params: {
+      intensity: { label: 'Intensity px', min: 0, max: 120, step: 1, def: 18 },
+      frequency: { label: 'Frequency', min: 0.5, max: 30, step: 0.5, def: 8 },
+      rotation: { label: 'Rotation °', min: 0, max: 10, step: 0.1, def: 1 },
+    },
+  },
+  redact: {
+    name: 'Redact (blur / pixelate regions)', cat: 'Privacy',
+    params: { size: { label: 'Pixel / blur size', min: 2, max: 80, step: 1, def: 16 }, pad: { label: 'Padding %', min: 0, max: 10, step: 0.1, def: 0.8 } },
+    data: { mode: 'pixelate', regions: [] },
+  },
+  zoomPunch: {
+    name: 'Zoom Punch', cat: 'Motion', motion: true,
+    params: {
+      amount: { label: 'Punch %', min: 0, max: 60, step: 1, def: 12 },
+      period: { label: 'Every (s)', min: 0.1, max: 8, step: 0.05, def: 0.5 },
+      decay: { label: 'Decay', min: 1, max: 30, step: 0.5, def: 8 },
+    },
+    data: { onBeats: true },
+  },
+};
+
+export const TRANSITIONS = {
+  dissolve: 'Cross Dissolve', dipBlack: 'Dip to Black', dipWhite: 'Dip to White', blurDissolve: 'Blur Dissolve',
+  wipeLeft: 'Wipe Left', wipeRight: 'Wipe Right', wipeUp: 'Wipe Up', wipeDown: 'Wipe Down', circle: 'Iris Circle',
+  slideLeft: 'Slide Left', slideRight: 'Slide Right', pushLeft: 'Push Left', pushUp: 'Push Up',
+  whipPan: 'Whip Pan', zoomIn: 'Zoom In', zoomOut: 'Zoom Out', spin: 'Spin', glitch: 'Glitch', flash: 'Flash',
+};
+
+export const BLEND_MODES = {
+  normal: 'source-over', multiply: 'multiply', screen: 'screen', overlay: 'overlay', darken: 'darken', lighten: 'lighten',
+  colorDodge: 'color-dodge', colorBurn: 'color-burn', hardLight: 'hard-light', softLight: 'soft-light', difference: 'difference',
+  exclusion: 'exclusion', hue: 'hue', saturation: 'saturation', color: 'color', luminosity: 'luminosity', add: 'lighter',
+};
+
+export const LUT_PRESETS = {
+  tealOrange: 'Teal & Orange', filmWarm: 'Warm Film', coolNight: 'Cool Night', bleach: 'Bleach Bypass', vintage: 'Vintage Fade',
+  mono: 'Mono Contrast', crossProcess: 'Cross Process', moody: 'Moody Green', golden: 'Golden Hour', cyber: 'Cyber Neon',
+};
+
+export const TEXT_ANIMS = { none: 'None', fade: 'Fade', pop: 'Pop', slideUp: 'Slide Up', slideLeft: 'Slide Left', typewriter: 'Typewriter', zoom: 'Zoom', bounce: 'Bounce', blur: 'Blur In' };
+export const CAPTION_STYLES = { highlight: 'Word Highlight', karaoke: 'Karaoke Fill', pop: 'Word Pop', boxed: 'Boxed Word', plain: 'Plain' };
+export const FONTS = ['Inter', 'Montserrat', 'Bebas Neue', 'Poppins', 'Playfair Display', 'Roboto Mono', 'Arial', 'Georgia', 'Impact'];
+export const STEMS = { full: 'Full mix', vocals: 'Vocals (dialogue)', music: 'Music / Instruments', sfx: 'SFX / Ambience' };
+export const STICKERS = ['🔥', '⭐', '❤️', '😂', '👍', '🎉', '✨', '💥', '👀', '🚀', '✅', '❗', '🎵', '💡', '😎', '📍'];
+
+export const ASPECTS = { '16:9': [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 1080], '4:5': [1080, 1350], '4:3': [1440, 1080], '21:9': [2520, 1080] };
+
+export const TEXT_PRESETS = {
+  title: { name: 'Title', text: { content: 'Your Title', size: 120, weight: 800, font: 'Montserrat', color: '#ffffff', stroke: '#000000', strokeWidth: 0, shadow: 12, animIn: 'pop', animOut: 'fade' } },
+  subtitle: { name: 'Subtitle', y: 380, text: { content: 'Subtitle text', size: 54, weight: 600, font: 'Inter', color: '#ffffff', bg: '#000000', bgOpacity: 55, animIn: 'fade', animOut: 'fade' } },
+  lowerThird: { name: 'Lower Third', x: -520, y: 340, text: { content: 'Jane Doe\nCreative Director', size: 52, weight: 700, font: 'Poppins', color: '#ffffff', bg: '#6c5ce7', bgOpacity: 92, align: 'left', animIn: 'slideLeft', animOut: 'fade' } },
+  callout: { name: 'Callout', x: 360, y: -200, text: { content: 'LOOK HERE ↓', size: 64, weight: 900, font: 'Bebas Neue', color: '#111111', bg: '#ffd400', bgOpacity: 100, animIn: 'bounce', animOut: 'zoom' } },
+  neon: { name: 'Neon', text: { content: 'NEON VIBES', size: 130, weight: 900, font: 'Bebas Neue', color: '#ff4fd8', stroke: '#ffffff', strokeWidth: 3, shadow: 40, shadowColor: '#ff4fd8', animIn: 'blur', animOut: 'fade' } },
+  typewriter: { name: 'Typewriter', text: { content: 'Once upon a time…', size: 64, weight: 500, font: 'Roboto Mono', color: '#ffffff', animIn: 'typewriter', animOut: 'fade' } },
+  keys: { name: 'Keystroke', y: 400, text: { content: 'Ctrl + Shift + P', size: 54, weight: 700, font: 'Roboto Mono', color: '#ffffff', bg: '#16161d', bgOpacity: 88, strokeWidth: 0, shadow: 10, animIn: 'pop', animOut: 'fade', animDur: 0.18 } },
+  step: { name: 'Step title', x: -560, y: -400, text: { content: 'Step 1 · Install', size: 58, weight: 800, font: 'Poppins', color: '#ffffff', bg: '#6c5ce7', bgOpacity: 95, align: 'left', animIn: 'slideLeft', animOut: 'fade' } },
+  hook: { name: 'Hook (Shorts)', y: -560, text: { content: 'WAIT FOR IT 😳', size: 92, weight: 900, font: 'Montserrat', color: '#ffffff', stroke: '#000000', strokeWidth: 10, animIn: 'pop', animOut: 'fade' } },
+  speedBadge: { name: 'Speed badge', x: 700, y: -420, text: { content: '⏩ 6×', size: 54, weight: 800, font: 'Inter', color: '#111111', bg: '#ffd400', bgOpacity: 100, animIn: 'pop', animOut: 'fade' } },
+};

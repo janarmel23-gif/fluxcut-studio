@@ -1,0 +1,180 @@
+# FluxCut Studio
+
+**A hybrid AI + manual non-linear video editor and photo studio that runs entirely in your browser.**
+
+FluxCut combines one-click AI auto-editing (templates, beat-synced montages, captions, silence removal) with a pro multi-track timeline: keyframes, Bézier graph editor, color grading, audio mixing and a layered image editor. Every AI action produces ordinary, editable clips, keyframes and effects. Nothing is baked in, and you can undo or adjust any of it.
+
+No build step, no server, no uploads. Your media stays on your machine.
+
+---
+
+## Features
+
+### AI auto-edit
+- **Prompt + presets**: TikTok / Reels, Cinematic, Tutorial, Promo, Beat montage. Plain-language prompts such as *"30s energetic vertical promo with captions"* set aspect, length, pacing and look.
+- **Smart tools**: silence removal, filler-word removal ("um", "uh", "you know"), beat detection with snap markers, snap cuts to beats, auto-reframe with subject tracking (9:16 / 1:1 / 4:5), auto-ducking, stem split (vocals / music), background removal.
+- **Animated captions**: Whisper speech-to-text with word timestamps, rendered as word-highlight, karaoke, pop or boxed styles.
+- **Suggestions**: B-roll, transitions, music and caption recommendations you can apply with one click.
+
+### 🎬 Smart Director
+- One click from raw recording to a finished, editable video: picks what to keep, orders it, and writes the **title, hook, description, tags, chapters, thumbnail time and Shorts ideas**.
+- Formats: YouTube long-form, tutorial / walkthrough, gaming highlight reel, Short / TikTok / Reel.
+- Three "brains": **built-in rules** (offline, instant), a **local LLM on your GPU** (WebLLM / WebGPU, ~2 GB one-time download, nothing leaves your machine), or **Claude** with your own Anthropic API key (see [AI models & privacy](#ai-models--privacy)).
+- Publish kit with copy buttons, plus a **thumbnail maker** (best-frame finder, bold outlined text, colour pop, vignette, stickers, arrows).
+
+### 🎮 Gaming highlights
+- Background, **resumable** analysis of multi-hour recordings (Web Worker + WebCodecs). Pause, close the tab, and resume later.
+- Hype score fused from loudness, impacts/explosions, your voice, laughter, on-screen action, flashes, scene changes, **HUD regions** (kill feed, score, banners, or your own box), **chat-replay spikes** (Twitch/YouTube logs) and **spoken keywords** ("clip that", "let's go"…). Markers you drop boost nearby moments.
+- Presets per game type (FPS, battle royale, MOBA, horror/reactions, racing, just chatting).
+- Review cards: preview, keep/reject, nudge in/out, rename, plus a score curve over the whole recording.
+- **Highlight reel** builder (chronological / best-first / countdown, transitions, slow-mo on the peak, zoom punch, shake, impact/whoosh SFX, title card).
+- **Shorts generator**: facecam auto-detection (or draw it), stacked / bubble / blurred-fill / gameplay-only layouts, action-following pan, hook text. **Batch export** every Short straight into a folder, loudness-normalized.
+
+### 🎓 Tutorials & screen recordings
+- **Auto-zoom** into clicks, typing and UI changes, following the cursor (editable scale/position keyframes), with click ripples and optional click sounds.
+- **Speed up dead time**: installs, loading and silent typing are fast-forwarded with a ⏩ badge.
+- **Edit by transcript**: delete words in the transcript to cut the video; find & cut every "um".
+- **Auto chapters & step titles**, with a YouTube-ready chapter list.
+- **Keystroke overlays**, typed or imported from a key-logger file.
+- **Blur sensitive info**: on-device OCR finds emails, API keys, card numbers, phones, IPs and password fields (dark-mode terminals included) and adds time-ranged pixelate/blur regions you can edit.
+- **Voice presets** (natural, tutorial, gaming mic, podcast): rumble filter, de-esser, warmth/presence EQ, leveler, and **loudness normalization** to −14 / −16 / −23 LUFS (ITU-R BS.1770 gated).
+
+### Long recordings
+- Files over ~350 MB or 20 minutes stream in 10-second audio segments instead of being decoded whole, so hour-long VODs stay responsive.
+- Big files are **linked** from disk (File System Access) instead of being copied into browser storage, with offline detection and **Reconnect / Relink**.
+- One-click **edit proxies** for smooth scrubbing (export always uses the originals).
+
+### Pro timeline
+- Unlimited video, text and audio tracks, with lock, hide, mute, solo and per-track gain.
+- Tools: select (V), razor (C), ripple (B), roll (N), slip (Y), hand (H). Snapping, ripple delete, link/unlink, group, copy/paste attributes.
+- J-K-L shuttle, frame stepping, in/out points, markers, safe zones and social-UI overlays, preview resolution scaling.
+- Unlimited undo/redo with a visual history panel.
+
+### Keyframes & effects
+- Every property is keyframeable. The graph editor offers Bézier handles and ease presets.
+- Speed ramps (keyframed time remapping), reverse, frame blending.
+- Effect stack (drag to reorder): color correction, color wheels, HSL, LUTs (built-in looks + `.cube` import), chroma key, blurs, sharpen, vignette, grain, glitch, masks, camera shake, zoom punch.
+- Adjustment layers, blend modes, transitions (dissolve, wipes, pushes, slides, iris, whip pan, blur…), titles, lower-thirds, stickers and shapes.
+- GPU-accelerated (WebGL) color pipeline, plus a Color workspace with waveform, RGB parade, vectorscope and histogram.
+
+### Audio
+- Detach audio from video, waveforms, fade handles, rubber-band volume envelopes, constant-power crossfades.
+- dB gain and pan, mixer with peak and LUFS (momentary / short-term / integrated) meters.
+- Noise reduction, stem isolation, auto-ducking under dialogue.
+
+### Image Studio
+- Layered photo editor for JPG / PNG / WebP / SVG: crop with aspect presets, rotate/flip, text, stickers, shapes, blend modes.
+- AI background removal and a cleanup brush (inpainting), added as separate, removable layers.
+- Adjustments, sharpen / blur / vignette, LUT filters, Ken Burns, freeze-frame from video.
+- Export PNG / JPG, or send the result back to the timeline.
+
+### Export & projects
+- MP4 (H.264 + AAC) or WebM (VP9/VP8 + Opus) via WebCodecs, with resolution, FPS, bitrate and aspect controls. Falls back to real-time recording where WebCodecs is unavailable.
+- Still-frame export to PNG / JPG.
+- **Presets**: YouTube 1080p30/60, 1440p, 4K, Shorts/TikTok/Reels 1080×1920 (30/60), Twitch VOD, Instagram 4:5, quick share. Optional loudness normalization on export.
+- **Brand kit**: watermark/logo, intro, outro, brand fonts and colours, applied to any project in one click.
+- Autosave to IndexedDB, multiple projects (generated reels and Shorts are saved as their own projects), and portable `.fluxcut` project files with embedded media.
+
+---
+
+## Quick start
+
+Requires [Node.js](https://nodejs.org/) 18+ (only for the tiny local dev server; the app itself has no dependencies).
+
+```bash
+git clone https://github.com/<your-username>/fluxcut-studio.git
+cd fluxcut-studio
+npm start
+```
+
+Open **http://localhost:5173** and click **✨ Demo** in the Media panel to generate sample media, then try **AI → Generate edit**.
+
+> Any static file server works too, e.g. `python -m http.server 5173`. Opening `index.html` directly via `file://` will **not** work, because ES modules and IndexedDB need an `http(s)` origin.
+
+## Deploy to GitHub Pages
+
+The repository includes a ready-made workflow at [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
+
+1. Push the repository to GitHub (branch `main`).
+2. In the repo go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
+3. Every push to `main` runs a syntax check, then publishes the site to
+   `https://<your-username>.github.io/<repo-name>/`.
+
+All paths in the app are relative, so it works from a project sub-path without configuration.
+
+## Browser support
+
+| Browser | Status |
+|---|---|
+| Chrome / Edge 110+ | ✅ Recommended (WebCodecs fast export, WebGL, FaceDetector) |
+| Firefox 130+ | ✅ Works; export uses WebCodecs where available, otherwise real-time |
+| Safari 17+ | ⚠️ Mostly works; MP4 export depends on WebCodecs support |
+
+## AI models & privacy
+
+All processing happens **locally in your browser**:
+
+- **Analysis** (silence, beats, shots, motion, saliency, reframing, ducking) is pure JavaScript DSP. It runs offline and needs no download.
+- **Speech-to-text** uses [Whisper](https://huggingface.co/Xenova/whisper-tiny.en) and **background removal** uses [MODNet](https://huggingface.co/Xenova/modnet), both via [Transformers.js](https://github.com/huggingface/transformers.js). Model weights (~40 MB and ~25 MB) are downloaded from the Hugging Face CDN on first use and cached by the browser. Your media is never uploaded.
+- If a model can't be loaded (offline, blocked CDN), FluxCut falls back to heuristics: placeholder captions on detected speech regions, and a color-based matte.
+- MP4/WebM muxers are loaded from jsDelivr on first export. If unavailable, export falls back to real-time recording.
+- **Highlight, screen and loudness analysis** run locally (Web Worker + WebCodecs), and results are cached in IndexedDB.
+- **OCR** for sensitive-info blurring uses [Tesseract.js](https://github.com/naptha/tesseract.js), downloaded from jsDelivr on first use and run locally.
+- **Smart Director** brains:
+  - *Built-in rules*: fully offline.
+  - *Local AI*: [WebLLM](https://github.com/mlc-ai/web-llm) runs a small model on your GPU (WebGPU). It is downloaded once (~2 GB), and nothing leaves your computer.
+  - *Claude* (optional): uses **your own** [Anthropic API key](https://console.anthropic.com/). The key is stored only in this browser's `localStorage` and sent directly to `api.anthropic.com`, and usage is billed to your account. Only text is sent: timestamps, highlight tags and transcript. Your video and audio are never sent. Use **Forget** in the Director panel to remove the key.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| `Space` | Play / pause |
+| `J` / `K` / `L` | Shuttle reverse / stop / forward (repeat to speed up) |
+| `←` / `→` | Step one frame (`Shift` = 10) |
+| `↑` / `↓` | Previous / next edit point |
+| `V` `C` `B` `N` `Y` `H` | Select · Razor · Ripple · Roll · Slip · Hand |
+| `Ctrl+K` | Split at playhead (`Shift` = all tracks) |
+| `Del` / `Shift+Del` | Delete / ripple delete |
+| `Ctrl+C` / `X` / `V` | Copy / cut / paste |
+| `Ctrl+Alt+V` | Paste attributes |
+| `Ctrl+D` | Duplicate |
+| `Ctrl+Shift+D` | Detach audio |
+| `Ctrl+L` | Link / unlink |
+| `Ctrl+G` / `Ctrl+Shift+G` | Group / ungroup |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo |
+| `M` · `I` · `O` | Marker · In point · Out point |
+| `T` · `F` | Add title · Freeze frame |
+| `S` | Toggle snapping |
+| `+` / `−` / `\` | Zoom timeline in / out / fit |
+| `Ctrl+S` · `Ctrl+E` · `Ctrl+I` | Save · Export · Import |
+| `?` | Show all shortcuts |
+
+## Project structure
+
+```
+index.html            App shell
+css/app.css           Styles (dark theme, layout)
+js/main.js            Boot
+js/core/              Data model, keyframes, undo/redo store, edit operations, IndexedDB storage
+js/engine/            Compositor (Canvas 2D + WebGL), transitions, Web Audio engine, playback, export, media decoding
+js/ai/                Analysis worker + features, highlights, tutorial tools, OCR, director, auto-edit, captions, ML wrappers
+js/ui/                Timeline, viewer, inspector, media bin, AI / Director / Highlights / Tutorial panels, thumbnail maker, brand kit, mixer, Image Studio
+docs/ARCHITECTURE.md  Design: UI layout, non-destructive data model, render/audio/export pipelines
+scripts/              Dev server and syntax check
+```
+
+Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the non-destructive timeline, rendering and audio pipelines fit together.
+
+## Development
+
+```bash
+npm start        # dev server on http://localhost:5173 (PORT=xxxx to change)
+npm run check    # syntax-check every JS module (also runs in CI)
+```
+
+The codebase is plain ES modules: no bundler, no framework, no transpiler. Edit a file and refresh the page.
+
+## License
+
+[MIT](LICENSE)

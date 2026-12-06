@@ -1,0 +1,144 @@
+// Media bin: import (picker / drag & drop), thumbnails, drag to timeline, asset actions.
+import { h, fmtSec } from '../core/util.js';
+import { store } from '../core/store.js';
+import { importFile, runtime, mediaEvents, ensureRuntime, reconnectMedia, setUseProxies, proxiesOn } from '../engine/media.js';
+import { makeProxy } from '../engine/longmedia.js';
+import * as ops from '../core/ops.js';
+import { toast, contextMenu, promptDlg, confirmDlg } from './common.js';
+
+let grid, filter = 'all', fileInput;
+
+export async function importFiles(files) {
+  const ids = [];
+  for (const f of files) {
+    try {
+      toast(`Importing ${f.name}…`);
+      const a = await importFile(f, { handle: f._handle || null, onProgress: f.size > 200e6 ? (x) => toast(`Storing ${f.name} ${Math.round(x * 100)}%`) : undefined });
+      store.commit(`Import ${a.name}`, (p) => (p.assets[a.id] = a));
+      ids.push(a.id);
+    } catch (e) { console.error(e); toast(`${f.name}: ${e.message}`, 'err', 5000); }
+  }
+  if (ids.length) toast(`Imported ${ids.length} file(s)`, 'ok');
+  return ids;
+}
+/** Prefer the File System Access picker: big recordings get *linked* (no copy) instead of duplicated in browser storage. */
+export async function openImportDialog() {
+  if (!window.showOpenFilePicker) { fileInput.click(); return; }
+  try {
+    const hs = await showOpenFilePicker({ multiple: true, types: [{ description: 'Media', accept: { 'video/*': ['.mp4', '.mov', '.mkv', '.webm', '.m4v'], 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg'], 'audio/*': ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.opus'] } }] });
+    const files = await Promise.all(hs.map(async (hd) => { const f = await hd.getFile(); f._handle = hd; return f; }));
+    await importFiles(files);
+  } catch (e) { if (e.name !== 'AbortError') fileInput.click(); }
+}
+async function filesFromDrop(dt) {
+  const items = [...(dt.items || [])].filter((i) => i.kind === 'file');
+  if (items.length && items[0].getAsFileSystemHandle) {
+    const out = [];
+    for (const hd of await Promise.all(items.map((i) => i.getAsFileSystemHandle()))) if (hd?.kind === 'file') { const f = await hd.getFile(); f._handle = hd; out.push(f); }
+    if (out.length) return out;
+  }
+  return [...dt.files];
+}
+
+export function initMediaBin(el) {
+  fileInput = h('input', { type: 'file', multiple: true, accept: 'video/*,image/*,audio/*,.svg', style: { display: 'none' }, onchange: async (e) => { await importFiles([...e.target.files]); e.target.value = ''; } });
+  const drop = h('div.bin-drop', { onclick: () => openImportDialog() }, h('div', { style: { fontSize: '20px' } }, '⬆'), h('div', h('b', 'Import media'), ' — click or drop files'), h('div.small.faint', 'MP4 · WebM · MOV · JPG · PNG · WebP · SVG · MP3 · WAV'));
+  const filters = h('div.row', { style: { padding: '0 10px 8px', gap: '4px' } }, ['all', 'video', 'image', 'audio'].map((f) => h('button.btn.small' + (filter === f ? '.on' : ''), { onclick: (e) => { filter = f; [...e.target.parentNode.children].forEach((b) => b.classList.toggle('on', b === e.target)); render(); } }, f[0].toUpperCase() + f.slice(1))),
+    h('span', { style: { flex: 1 } }), h('button.btn.small' + (proxiesOn() ? '.on' : ''), { title: 'Play back with low-res proxies when available (export always uses originals)', onclick: (e) => { setUseProxies(!proxiesOn()); e.currentTarget.classList.toggle('on', proxiesOn()); toast(proxiesOn() ? 'Proxy playback on' : 'Proxy playback off — full-res originals'); } }, 'Proxy'), h('button.btn.small', { title: 'Generate demo clips, photos and music', onclick: () => document.dispatchEvent(new CustomEvent('fc:demo')) }, '✨ Demo'));
+  grid = h('div.bin-grid');
+  el.append(fileInput, drop, filters, grid);
+  // global drop
+  for (const target of [drop, document.body]) {
+    target.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); drop.classList.add('over'); } });
+    target.addEventListener('dragleave', () => drop.classList.remove('over'));
+    target.addEventListener('drop', async (e) => { if (!e.dataTransfer.files.length || e.defaultPrevented) return; e.preventDefault(); drop.classList.remove('over'); await importFiles(await filesFromDrop(e.dataTransfer)); });
+  }
+  store.on('project', () => render());
+  mediaEvents.on('updated', () => render());
+  document.addEventListener('fc:import', () => openImportDialog());
+  render();
+}
+
+let renderQueued = false;
+function render() {
+  if (renderQueued) return; renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    const assets = Object.values(store.project.assets).filter((a) => !a.internal && (filter === 'all' || a.kind === filter)).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    grid.innerHTML = '';
+    if (!assets.length) grid.appendChild(h('div.small.faint', { style: { gridColumn: '1/-1', padding: '6px 2px' } }, 'No media yet.'));
+    for (const a of assets) grid.appendChild(card(a));
+  });
+}
+
+function card(a) {
+  const r = runtime(a.id);
+  if (!r) ensureRuntime(a);
+  const th = h('div.th', a.kind === 'audio' ? '🎵' : '');
+  if (r?.poster) { const c = r.poster; const img = document.createElement('canvas'); img.width = c.width; img.height = c.height; img.getContext('2d').drawImage(c, 0, 0); th.appendChild(img); }
+  else if (a.kind === 'audio' && r?.peaks) th.appendChild(waveThumb(r.peaks));
+  else if (r?.missing) th.textContent = '⚠';
+  const el = h('div.asset', { draggable: true, title: `${a.name}\n${a.width ? a.width + '×' + a.height : ''} ${a.kind}` },
+    th, h('span.badge', { video: '🎬', image: '🖼', audio: '🎵' }[a.kind]),
+    isFinite(a.duration) && a.duration ? h('span.dur', fmtSec(a.duration)) : null,
+    h('span.flags', r?.missing ? h('b.off', { title: 'Offline — right-click → Reconnect / Relink' }, 'OFFLINE') : null, a.linked ? h('i', { title: 'Linked to the file on disk (not copied)' }, '🔗') : null, a.large ? h('i', { title: 'Long recording — streamed in segments' }, '📼') : null, a.proxyId ? h('i', { title: 'Has an edit proxy' }, 'P') : null, a.highlights?.length ? h('i', { title: `${a.highlights.length} highlights` }, '🎮') : null),
+    h('button.ibtn.more', { onclick: (e) => { e.stopPropagation(); menu(e, a); } }, '⋯'),
+    h('div.nm', a.name));
+  el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('fc/asset', a.id); e.dataTransfer.effectAllowed = 'copy'; });
+  el.addEventListener('dblclick', () => addToTimeline(a));
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(e, a); });
+  return el;
+}
+function waveThumb(peaks) {
+  const c = document.createElement('canvas'); c.width = 160; c.height = 80; const x = c.getContext('2d');
+  x.fillStyle = '#0d3d2e'; x.fillRect(0, 0, 160, 80); x.fillStyle = '#5ce0b0';
+  const n = peaks.max.length;
+  for (let i = 0; i < 160; i++) { let m = 0; const s = Math.floor((i * n) / 160), e = Math.floor(((i + 1) * n) / 160); for (let j = s; j < e; j++) m = Math.max(m, peaks.max[j], -peaks.min[j]); x.fillRect(i, 40 - m * 36, 1, m * 72 + 1); }
+  return c;
+}
+
+function addToTimeline(a, at) {
+  const p = store.project;
+  const main = p.tracks.filter((t) => (a.kind === 'audio' ? t.kind === 'audio' : t.kind === 'video'));
+  const tr = a.kind === 'audio' ? main[0] : main[main.length - 1];
+  let t = at ?? 0;
+  if (at == null && tr) for (const c of Object.values(p.clips)) if (c.trackId === tr.id) t = Math.max(t, c.start + c.duration);
+  ops.addAssetClip(a.id, tr?.id, t);
+}
+
+function menu(e, a) {
+  contextMenu(e.clientX, e.clientY, [
+    { label: 'Append to timeline', action: () => addToTimeline(a) },
+    { label: 'Insert at playhead', action: () => ops.addAssetClip(a.id, null, store.ui.time) },
+    a.kind === 'image' ? { label: 'Edit in Image Studio', action: () => document.dispatchEvent(new CustomEvent('fc:editimage', { detail: a.id })) } : null,
+    a.kind === 'video' && a.hasAudio ? { label: 'Add audio only', action: () => { const ids = ops.addAssetClip(a.id, null, store.ui.time); if (ids[0]) { store.select(ids); ops.detachAudio(ids); store.commit('Remove video part', (p) => { delete p.clips[ids[0]]; }); } } } : null,
+    a.kind === 'video' ? { label: '🎮 Find highlights…', action: () => { store.setUI({ hlAsset: a.id }); document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'highlights' })); } } : null,
+    a.kind === 'video' ? { label: a.proxyId ? 'Rebuild edit proxy' : 'Create edit proxy (smooth playback)', action: () => proxy(a) } : null,
+    runtime(a.id)?.missing ? { label: '🔌 Reconnect (grant file access)', action: async () => toast((await reconnectMedia(a)) ? 'Reconnected' : 'Still offline — use Relink', (runtime(a.id)?.missing ? 'err' : 'ok')) } : null,
+    a.kind !== 'image' || runtime(a.id)?.missing ? { label: 'Relink to file…', action: () => relink(a) } : null,
+    '-',
+    { label: 'Rename…', action: async () => { const n = await promptDlg('Asset name', a.name); if (n) store.commit('Rename asset', (p) => (p.assets[a.id].name = n)); } },
+    { label: 'Remove from project', action: async () => {
+      const used = Object.values(store.project.clips).filter((c) => c.assetId === a.id).length;
+      if (used && !(await confirmDlg('Remove asset', `${used} clip(s) use this asset and will be removed too.`, 'Remove'))) return;
+      store.commit('Remove asset', (p) => { for (const c of Object.values(p.clips)) if (c.assetId === a.id) delete p.clips[c.id]; delete p.assets[a.id]; });
+    } },
+  ].filter(Boolean));
+}
+
+async function proxy(a) {
+  try {
+    const res = await makeProxy(a, { onProgress: (f, m) => toast(m, '', 1200) });
+    store.commit('Create proxy', (p) => { if (p.assets[a.id]) p.assets[a.id].proxyId = res.proxyId; });
+    if (proxiesOn()) setUseProxies(true);
+    toast(`Proxy ready (${res.width}×${res.height})`, 'ok');
+  } catch (e) { toast(e.message, 'err', 5000); }
+}
+async function relink(a) {
+  let f = null;
+  if (window.showOpenFilePicker) { try { const [hd] = await showOpenFilePicker(); f = await hd.getFile(); f._handle = hd; } catch { return; } }
+  else f = await new Promise((res) => { const i = h('input', { type: 'file', onchange: () => res(i.files[0] || null) }); i.click(); });
+  if (!f) return;
+  if (a.size && Math.abs(f.size - a.size) / a.size > 0.02 && !(await confirmDlg('Different file?', `“${f.name}” is ${(f.size / 1e6).toFixed(0)} MB but the original was ${(a.size / 1e6).toFixed(0)} MB. Relink anyway?`, 'Relink'))) return;
+  toast((await reconnectMedia(a, f)) ? 'Relinked' : 'Relink failed', 'ok');
+}
