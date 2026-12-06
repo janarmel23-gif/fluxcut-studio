@@ -83,6 +83,7 @@ function card(a) {
     isFinite(a.duration) && a.duration ? h('span.dur', fmtSec(a.duration)) : null,
     h('span.flags', r?.missing ? h('b.off', { title: 'Offline — right-click → Reconnect / Relink' }, 'OFFLINE') : null, a.linked ? h('i', { title: 'Linked to the file on disk (not copied)' }, '🔗') : null, a.large ? h('i', { title: 'Long recording — streamed in segments' }, '📼') : null, a.proxyId ? h('i', { title: 'Has an edit proxy' }, 'P') : null, a.highlights?.length ? h('i', { title: `${a.highlights.length} highlights` }, '🎮') : null),
     h('button.ibtn.more', { onclick: (e) => { e.stopPropagation(); menu(e, a); } }, '⋯'),
+    h('button.ibtn.add-tl', { title: 'Add to the end of the timeline', onclick: (e) => { e.stopPropagation(); addToTimeline(a); toast(`Added “${a.name}” to the timeline`, 'ok', 1800); } }, '+'),
     h('div.nm', a.name));
   el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('fc/asset', a.id); e.dataTransfer.effectAllowed = 'copy'; });
   el.addEventListener('dblclick', () => addToTimeline(a));

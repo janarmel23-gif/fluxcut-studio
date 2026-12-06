@@ -6,6 +6,8 @@ FluxCut combines one-click AI auto-editing (templates, beat-synced montages, cap
 
 No build step, no server, no uploads. Your media stays on your machine.
 
+**▶ Open it: https://janarmel23-gif.github.io/fluxcut-studio/**. It works on desktop, tablet and phone, and you can install it as an app.
+
 ---
 
 ## Features
@@ -77,12 +79,31 @@ No build step, no server, no uploads. Your media stays on your machine.
 
 ---
 
+## Install as an app (PC, Mac, Android, iPhone/iPad)
+
+FluxCut is a Progressive Web App. Installed, it gets its own window and icon, starts offline, and on desktop you can right-click a video and choose **Open with → FluxCut Studio**.
+
+| Device | How to install |
+|---|---|
+| **Windows / macOS / Linux / ChromeOS** (Chrome, Edge, Brave, Arc) | Click **⤓ Install app** in the top bar, or the install icon at the right of the address bar. |
+| **Android** (Chrome, Edge, Samsung Internet) | Tap **⤓ Install app**, or the browser menu **⋮ → Install app / Add to Home screen**. |
+| **iPhone / iPad** (Safari) | Tap **Share → Add to Home Screen**. |
+
+**File → Install app on this device…** shows the steps for the device you're on.
+
+### Layouts for every screen
+
+- **Desktop**: the full three-column editor.
+- **Tablet / small laptop**: the Inspector becomes a slide-in drawer (**🎛 Inspector** in the top bar).
+- **Phone**: the viewer sits on top with the timeline below and a bottom bar (**Media · AI tools · Effects · Inspector · Export**). Panels slide up as sheets; swipe one down or tap outside it to close it. Drag the grip above the timeline to resize it.
+- **Touch gestures**: pinch the timeline or viewer to zoom. Drag empty timeline space to scroll. Drag clips to move them, and drag their edges (wider on touch) to trim. Long-press a clip for its menu. Tap **+** on a media item to add it to the timeline.
+
 ## Quick start
 
 Requires [Node.js](https://nodejs.org/) 18+ (only for the tiny local dev server; the app itself has no dependencies).
 
 ```bash
-git clone https://github.com/<your-username>/fluxcut-studio.git
+git clone https://github.com/janarmel23-gif/fluxcut-studio.git
 cd fluxcut-studio
 npm start
 ```
@@ -108,7 +129,8 @@ All paths in the app are relative, so it works from a project sub-path without c
 |---|---|
 | Chrome / Edge 110+ | ✅ Recommended (WebCodecs fast export, WebGL, FaceDetector) |
 | Firefox 130+ | ✅ Works; export uses WebCodecs where available, otherwise real-time |
-| Safari 17+ | ⚠️ Mostly works; MP4 export depends on WebCodecs support |
+| Safari 17+ (macOS, iOS, iPadOS) | ⚠️ Mostly works; MP4 export depends on WebCodecs support |
+| Android Chrome / Edge / Samsung Internet | ✅ Works; long recordings and 4K export are limited by phone memory |
 
 ## AI models & privacy
 
@@ -154,6 +176,8 @@ All processing happens **locally in your browser**:
 
 ```
 index.html            App shell
+manifest.webmanifest  PWA manifest (install, icons, file handlers)
+sw.js                 Service worker (offline app shell)
 css/app.css           Styles (dark theme, layout)
 js/main.js            Boot
 js/core/              Data model, keyframes, undo/redo store, edit operations, IndexedDB storage

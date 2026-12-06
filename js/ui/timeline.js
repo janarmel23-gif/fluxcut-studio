@@ -67,6 +67,8 @@ export function initTimeline(el) {
   scroller.addEventListener('scroll', () => { headsInner.style.transform = `translateY(${-scroller.scrollTop}px)`; draw(); });
   scroller.addEventListener('wheel', onWheel, { passive: false });
   cv.addEventListener('pointerdown', onDown);
+  cv.addEventListener('pointermove', touchMove);
+  cv.addEventListener('pointerup', touchUp); cv.addEventListener('pointercancel', touchUp);
   cv.addEventListener('pointermove', onHover);
   cv.addEventListener('pointerleave', () => { razorX = null; hover = null; draw(); });
   cv.addEventListener('dblclick', onDbl);
@@ -388,7 +390,8 @@ function hitClip(info) {
   for (const c of cs) if (c.transitionIn) { const d = c.transitionIn.duration * pps(), x0 = tx(c.start) - d / 2; if (info.x >= x0 && info.x <= x0 + d && info.y <= y + 24) return { clip: c, zone: 'trans' }; }
   for (const c of cs) {
     const x0 = tx(c.start), x1 = tx(clipEnd(c));
-    if (info.x < x0 - 4 || info.x > x1 + 4) continue;
+    const E = coarse() ? 14 : 6, O = coarse() ? 8 : 4; // bigger trim handles for fingers
+    if (info.x < x0 - O || info.x > x1 + O) continue;
     const ar = clipAudioArea(c, y, hh, tr);
     if (ar && store.ui.showEnvelopes) {
       const fi = x0 + c.audio.fadeIn * pps(), fo = x1 - c.audio.fadeOut * pps();
@@ -400,15 +403,16 @@ function hitClip(info) {
         if (Math.abs(info.y - ey) < 5) return { clip: c, zone: 'env', ar };
       }
     }
-    if (info.x <= x0 + 6 && info.x >= x0 - 4) return { clip: c, zone: 'l' };
-    if (info.x >= x1 - 6 && info.x <= x1 + 4) return { clip: c, zone: 'r' };
+    const E2 = Math.min(E, (x1 - x0) / 3);
+    if (info.x <= x0 + E2 && info.x >= x0 - O) return { clip: c, zone: 'l' };
+    if (info.x >= x1 - E2 && info.x <= x1 + O) return { clip: c, zone: 'r' };
     if (info.x >= x0 && info.x <= x1) return { clip: c, zone: 'body' };
   }
   return null;
 }
 function hitMarker(info) {
   if (info.y > RULER) return null;
-  return store.project.markers.find((m) => m.type !== 'beat' && Math.abs(tx(m.time) - info.x) < 6) || null;
+  return store.project.markers.find((m) => m.type !== 'beat' && Math.abs(tx(m.time) - info.x) < (coarse() ? 12 : 6)) || null;
 }
 
 function onHover(e) {
@@ -457,10 +461,52 @@ function snapDelta(edges, dt, exclude) {
   return best ? { dt: dt + best.d, line: best.s } : { dt, line: null };
 }
 
+// ── touch gestures: pinch-zoom, two-finger / empty-area pan, long-press menu ──
+const coarse = () => matchMedia('(pointer: coarse)').matches;
+const touchPts = new Map(); let pinch = null, lpTimer = 0, lpStart = null;
+function touchDown(e) {
+  touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  clearTimeout(lpTimer);
+  if (touchPts.size === 2) {
+    if (drag) { drag = null; snapLine = null; marquee = null; store.cancelGesture(); } // a second finger turns any drag into a pinch
+    const [a, b] = [...touchPts.values()]; const r = cv.getBoundingClientRect();
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, pps: pps(), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, t: xt((a.x + b.x) / 2 - r.left), st: scroller.scrollTop };
+    return true;
+  }
+  if (touchPts.size > 2) return true;
+  lpStart = { x: e.clientX, y: e.clientY };
+  lpTimer = setTimeout(() => { // long press = right-click
+    if (!lpStart || touchPts.size !== 1) return;
+    if (drag && drag.type !== 'scrub') { drag = null; snapLine = null; store.cancelGesture(); } // long press never moves clips
+    navigator.vibrate?.(15);
+    onContext({ preventDefault() {}, clientX: lpStart.x, clientY: lpStart.y }); lpStart = null; draw();
+  }, 550);
+  return false;
+}
+function touchMove(e) {
+  if (e.pointerType !== 'touch' || !touchPts.has(e.pointerId)) return;
+  touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (lpStart && Math.hypot(e.clientX - lpStart.x, e.clientY - lpStart.y) > 9) { clearTimeout(lpTimer); lpStart = null; }
+  if (!pinch || touchPts.size < 2) return;
+  const [a, b] = [...touchPts.values()]; const r = cv.getBoundingClientRect();
+  const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  store.ui.pxPerSec = clamp(pinch.pps * (d / pinch.d), 2, 1200); updateSpacer();
+  scroller.scrollLeft = Math.max(0, pinch.t * pps() - (mx - r.left));
+  scroller.scrollTop = pinch.st - (my - pinch.my);
+  draw();
+}
+function touchUp(e) {
+  if (e.pointerType !== 'touch') return;
+  touchPts.delete(e.pointerId); clearTimeout(lpTimer); lpStart = null;
+  if (touchPts.size < 2) pinch = null;
+}
+
 // ── pointer interactions ─────────────────────────────────────────────
 function onDown(e) {
   if (e.button === 2) return;
-  cv.setPointerCapture(e.pointerId);
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  const touch = e.pointerType === 'touch';
+  if (touch && touchDown(e)) return;
   const info = posInfo(e), p = store.project, tool = store.ui.tool;
   if (tool === 'hand' || e.button === 1) { drag = { type: 'pan', x: e.clientX, y: e.clientY, sl: scroller.scrollLeft, st: scroller.scrollTop }; return bindDrag(); }
   if (info.y < RULER) {
@@ -474,6 +520,9 @@ function onDown(e) {
   if (tool === 'razor') {
     if (hit && !locked) { const t = snapX(info.t, null).t; if (e.shiftKey) ops.splitAt(t, true); else { store.select([hit.clip.id]); ops.splitAt(t); } }
     return;
+  }
+  if (!hit && touch) { // fingers pan on empty space (marquee needs a mouse)
+    store.clearSelection(); drag = { type: 'pan', x: e.clientX, y: e.clientY, sl: scroller.scrollLeft, st: scroller.scrollTop }; return bindDrag();
   }
   if (!hit) {
     if (!e.shiftKey && !e.ctrlKey) store.clearSelection();

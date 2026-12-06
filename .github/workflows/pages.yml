@@ -37,7 +37,7 @@ jobs:
       - name: Prepare site
         run: |
           mkdir -p _site
-          cp -r index.html css js assets .nojekyll _site/ 2>/dev/null || true
+          cp -r index.html manifest.webmanifest sw.js css js assets .nojekyll _site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

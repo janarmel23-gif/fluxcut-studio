@@ -53,7 +53,10 @@ export function initViewer(el) {
   el.append(stage, bar);
   new ResizeObserver(() => layout()).observe(stage);
   stage.addEventListener('wheel', (e) => { e.preventDefault(); const z = store.ui.viewerZoom || disp.s / (store.ui.previewScale); store.ui.viewerZoom = clamp(z * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 0.05, 8); zoomSel.value = ''; layout(); }, { passive: false });
-  stage.addEventListener('pointerdown', onDown);
+  stage.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && pinchDown(e)) return; onDown(e); });
+  stage.addEventListener('pointermove', pinchMove);
+  for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, (e) => { vTouches.delete(e.pointerId); if (vTouches.size < 2) vPinch = null; });
+  stage.style.touchAction = 'none';
   stage.addEventListener('pointermove', onHover);
   stage.addEventListener('dblclick', () => { store.ui.viewerZoom = 0; pan = { x: 0, y: 0 }; zoomSel.value = 'z0'; layout(); });
 
@@ -184,11 +187,32 @@ function onHover(e) {
   stage.style.cursor = !hit ? 'default' : hit.mode === 'move' ? 'move' : hit.mode === 'rotate' ? 'grab' : 'nwse-resize';
 }
 
+// two-finger pinch zoom + pan on touch screens
+const vTouches = new Map(); let vPinch = null;
+function pinchDown(e) {
+  vTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (vTouches.size < 2) return false;
+  if (store.inGesture) store.cancelGesture();
+  const [a, b] = [...vTouches.values()];
+  vPinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: store.ui.viewerZoom || disp.s, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, pan: { ...pan } };
+  return true;
+}
+function pinchMove(e) {
+  if (!vTouches.has(e.pointerId)) return;
+  vTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!vPinch || vTouches.size < 2) return;
+  const [a, b] = [...vTouches.values()];
+  const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+  store.ui.viewerZoom = clamp(vPinch.z * (d / vPinch.d), 0.05, 8);
+  pan = { x: vPinch.pan.x + (a.x + b.x) / 2 - vPinch.mx, y: vPinch.pan.y + (a.y + b.y) / 2 - vPinch.my };
+  layout();
+}
+
 function onDown(e) {
   const r = stage.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top;
   if (e.button === 1 || e.altKey && e.button === 0 && !hitGizmo(sx, sy)) {
     const p0 = { ...pan }, x0 = e.clientX, y0 = e.clientY;
-    const mv = (ev) => { pan = { x: p0.x + ev.clientX - x0, y: p0.y + ev.clientY - y0 }; layout(); };
+    const mv = (ev) => { if (vPinch) return; pan = { x: p0.x + ev.clientX - x0, y: p0.y + ev.clientY - y0 }; layout(); };
     const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
     addEventListener('pointermove', mv); addEventListener('pointerup', up); return;
   }
@@ -204,6 +228,7 @@ function onDown(e) {
   store.beginGesture(hit.mode === 'move' ? 'Move' : hit.mode === 'rotate' ? 'Rotate' : 'Scale');
   gizmoDrag = true;
   const mv = (ev) => {
+    if (vPinch) return;
     const [px, py] = toProj(ev.clientX - r.left, ev.clientY - r.top);
     store.commit('Transform', (p) => {
       const cl = p.clips[c.id]; const lt = store.ui.time - cl.start;

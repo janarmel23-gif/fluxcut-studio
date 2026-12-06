@@ -12,6 +12,8 @@ import { audio } from '../engine/audio.js';
 import { exportVideo, exportStill, canWebCodecs } from '../engine/export.js';
 import { generateDemoMedia } from '../engine/demo.js';
 import { initMediaBin, importFiles, openImportDialog } from './mediaBin.js';
+import { initResponsive } from './mobile.js';
+import { initPWA, installButton, installApp } from './pwa.js';
 import { initTimeline, zoom, zoomFit } from './timeline.js';
 import { initViewer, captureFrame } from './viewer.js';
 import { initInspector } from './inspector.js';
@@ -40,6 +42,8 @@ export function initApp() {
   initResizers();
   initShortcuts();
   initPersistence();
+  initResponsive({ showLeft, exportDialog });
+  initPWA({ onFiles: (files) => importFiles(files) });
   document.addEventListener('fc:tab', (e) => showLeft(e.detail));
   document.addEventListener('fc:workspace', (e) => setWorkspace(e.detail));
   document.addEventListener('fc:demo', loadDemo);
@@ -77,6 +81,7 @@ function buildTopbar() {
       { label: 'Apply brand kit to this project', action: () => applyBrandKit() },
       { label: 'Thumbnail maker…', action: () => openThumbnailMaker() },
       '-', { label: 'Export video / image…', key: 'Ctrl+E', action: exportDialog },
+      '-', { label: 'Install app on this device…', action: installApp },
     ]),
     menu('Edit', [
       { label: 'Undo', key: 'Ctrl+Z', action: () => store.undo() }, { label: 'Redo', key: 'Ctrl+Shift+Z', action: () => store.redo() },
@@ -98,8 +103,8 @@ function buildTopbar() {
       { label: 'Toggle safe zones', key: "'", action: () => store.setUI({ safeZones: !store.ui.safeZones }) },
       '-', { label: 'Keyboard shortcuts', key: '?', action: shortcutsDialog }, { label: 'About FluxCut', action: aboutDialog },
     ]),
-    ws, nameEl, saveEl,
-    h('button.btn.primary', { onclick: exportDialog, title: 'Export (Ctrl+E)' }, '⬇ Export'));
+    ws, nameEl, saveEl, installButton(),
+    h('button.btn.primary.export-btn', { onclick: exportDialog, title: 'Export (Ctrl+E)' }, '⬇ Export'));
   store.on('project', (e) => { if (e?.reset) nameEl.value = store.project.name; });
 }
 
