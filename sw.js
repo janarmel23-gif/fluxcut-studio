@@ -57,8 +57,10 @@ async function networkFirst(req) {
 async function cacheFirst(req) {
   const cache = await caches.open(CDN_CACHE);
   const hit = await cache.match(req);
-  if (hit) return hit;
-  const res = await fetch(req);
+  // an opaque copy (saved from a <link>) can't answer a CORS request such as fetch(): get a readable one
+  if (hit && !(req.mode === 'cors' && hit.type === 'opaque')) return hit;
+  let res;
+  try { res = await fetch(req); } catch (err) { if (hit) return hit; throw err; }
   const len = Number(res.headers.get('content-length') || 0);
   if ((res.ok || res.type === 'opaque') && len < MAX_CDN_BYTES) cache.put(req, res.clone()).catch(() => {});
   return res;

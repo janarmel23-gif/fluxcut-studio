@@ -99,9 +99,16 @@ export async function cacheLibraries(onStatus = () => {}) {
 /** Load every @font-face (all weights and scripts) so titles render the same with no internet. */
 export async function cacheFonts() {
   if (!document.fonts) return 0;
-  // on the very first visit the font stylesheet loads before the service worker controls the page,
-  // so fetch it once more through it: without the stylesheet, saved font files are never used offline
-  await Promise.all([...document.querySelectorAll('link[rel="stylesheet"][href*="fonts.googleapis.com"]')].map((l) => fetch(l.href, { mode: 'no-cors' }).catch(() => {})));
+  // On a first visit the font stylesheet, and the faces the screen shows first, load before the
+  // service worker controls the page, so they would never be saved. Fetch the stylesheet and every
+  // font file it lists through the service worker, which keeps them for offline use.
+  for (const l of document.querySelectorAll('link[rel="stylesheet"][href*="fonts.googleapis.com"]')) {
+    try {
+      const css = await (await fetch(l.href, { mode: 'cors' })).text();
+      const urls = [...new Set([...css.matchAll(/url\(\s*['"]?([^'")\s]+)['"]?\s*\)/g)].map((m) => m[1]))];
+      await Promise.all(urls.map((u) => fetch(u, { mode: 'cors' }).then((r) => r.arrayBuffer()).catch(() => {})));
+    } catch { await fetch(l.href, { mode: 'no-cors' }).catch(() => {}); }
+  }
   await document.fonts.ready;
   const faces = [...document.fonts];
   await Promise.all(faces.map((f) => (f.status === 'loaded' ? null : f.load().catch(() => {}))));
