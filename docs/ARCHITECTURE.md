@@ -180,6 +180,23 @@ Every AI feature runs on the device. `ai/offline.js` keeps the list of always-av
 usage and `navigator.storage.persist()`. **Offline-only mode** (`fluxcut.offlineOnly`, on unless set
 to `'0'`) makes `director.makePlan` refuse the Claude provider, so no cloud call can happen.
 
+**Online and offline.** `runOfflinePack` (`ai/offline.js`) saves everything once: editor libraries
+and fonts (`cacheLibraries`: export muxers, the transformers.js runtime, every `document.fonts` face),
+then each model of the chosen pack (`PACKS.standard` ≈280 MB, `PACKS.full` ≈910 MB, optional WebLLM).
+It is resumable (saved parts finish in seconds), reports bytes through `reportDownload`, frees only
+the sessions it loaded, and stores its state in `fluxcut.offlinePack`. `ui/offlineSetup.js` runs it
+by itself in the installed PC app (`isPCInstall`: standalone display mode, not a phone or tablet),
+asks first on metered connections, holds a Web Lock so only one window downloads, and shares progress
+over a BroadcastChannel. It follows the connection: brief drops are ignored, `fc:connection` fires on
+a real change, a pack interrupted by a drop pauses (without counting as paused by you) and resumes
+when the internet is back, and the top-bar indicator shows Online / Offline plus readiness. When a
+small model is missing offline, the bigger saved one stands in (M2M100 for Opus-MT, multilingual
+Whisper for the English one), and the Director falls back from Claude to the built-in rules.
+
+`sw.js` precaches every app file listed in `precache.json` (written at deploy time by
+`scripts/precache.mjs`) and keeps pinned CDN libraries and fonts cache-first in `fluxcut-cdn`, which
+app updates keep; on activate, CDN entries from older `fluxcut-*` caches move there.
+
 ```
 ✨ Ask AI (ui/commandBar.js, Ctrl+J or /)
   → ai/command.js: split into clauses ("then", ";", "and"+verb, "tapos" …), match ~60 ordered

@@ -3,6 +3,7 @@
 //  • Background matting for photo cutouts
 // Every caller has a non-ML fallback so the editor keeps working offline.
 import { canvas, clamp } from '../core/util.js';
+import { reportDownload, repoCached } from './offline.js';
 
 const TRANSFORMERS = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
 let tf = null; const pipes = {};
@@ -12,10 +13,18 @@ export async function getPipeline(task, model, { dtype = 'q8', onStatus = () => 
   const { pipeline } = await lib(); const key = task + ':' + model;
   if (!pipes[key]) {
     onStatus(`Downloading ${model.split('/').pop()} (first run only)…`);
-    pipes[key] = pipeline(task, model, { dtype, progress_callback: (p) => { if (p.status === 'progress' && p.total) onStatus(`Downloading ${p.file}: ${Math.round((p.loaded / p.total) * 100)}%`); } })
+    pipes[key] = pipeline(task, model, { dtype, progress_callback: (p) => { reportDownload(p); if (p.status === 'progress' && p.total) onStatus(`Downloading ${p.file}: ${Math.round((p.loaded / p.total) * 100)}%`); } })
       .catch((e) => { delete pipes[key]; throw e; });
   }
   return pipes[key];
+}
+
+/** Load the AI runtime (transformers.js) without a model, e.g. to cache it for offline use. */
+export const loadRuntime = () => lib();
+export const pipelineKeys = () => Object.keys(pipes);
+/** Free model sessions (default: all). They reload from the browser cache on next use. */
+export async function releasePipelines(keys = Object.keys(pipes)) {
+  for (const k of keys) { const p = pipes[k]; delete pipes[k]; try { const v = await p; await v?.dispose?.(); } catch {} }
 }
 
 async function lib() {
@@ -37,12 +46,14 @@ export async function toMono16k(buffer, from = 0, to = buffer.duration) {
 /** Whisper transcription → [{text, start, end}] (seconds relative to `from`). */
 export async function transcribe(buffer, { from = 0, to, model = 'Xenova/whisper-tiny.en', language, task, onStatus = () => {} } = {}) {
   const { pipeline } = await lib();
+  // English-only model not saved but the 99-language one is (e.g. offline): use that one in English
+  if (model.endsWith('.en') && !pipes['asr:' + model] && !(await repoCached(model)) && (await repoCached(model.slice(0, -3)))) { model = model.slice(0, -3); language ||= 'en'; }
   const key = 'asr:' + model;
   if (!pipes[key]) {
     onStatus('Downloading Whisper model (first run only)…');
     pipes[key] = await pipeline('automatic-speech-recognition', model, {
       dtype: 'q8',
-      progress_callback: (p) => { if (p.status === 'progress' && p.total) onStatus(`Downloading ${p.file}: ${Math.round((p.loaded / p.total) * 100)}%`); },
+      progress_callback: (p) => { reportDownload(p); if (p.status === 'progress' && p.total) onStatus(`Downloading ${p.file}: ${Math.round((p.loaded / p.total) * 100)}%`); },
     });
   }
   const asr = pipes[key];
@@ -69,7 +80,7 @@ export async function transcribe(buffer, { from = 0, to, model = 'Xenova/whisper
 export async function removeBackground(img, { onStatus = () => {} } = {}) {
   try {
     const { pipeline, RawImage } = await lib();
-    if (!pipes.bg) { onStatus('Downloading matting model (first run only)…'); pipes.bg = await pipeline('background-removal', 'Xenova/modnet', { dtype: 'fp32', progress_callback: (p) => { if (p.status === 'progress' && p.total) onStatus(`Downloading ${p.file}: ${Math.round((p.loaded / p.total) * 100)}%`); } }); }
+    if (!pipes.bg) { onStatus('Downloading matting model (first run only)…'); pipes.bg = await pipeline('background-removal', 'Xenova/modnet', { dtype: 'fp32', progress_callback: (p) => { reportDownload(p); if (p.status === 'progress' && p.total) onStatus(`Downloading ${p.file}: ${Math.round((p.loaded / p.total) * 100)}%`); } }); }
     onStatus('Segmenting subject…');
     const src = canvas(img.naturalWidth || img.width, img.naturalHeight || img.height); src.getContext('2d').drawImage(img, 0, 0);
     const raw = RawImage.fromCanvas ? await RawImage.fromCanvas(src) : await RawImage.fromURL(src.toDataURL());

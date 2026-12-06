@@ -1,7 +1,11 @@
 // On-screen text recognition (Tesseract.js, lazy-loaded from CDN on first use, runs locally)
 // + detectors for sensitive strings (emails, API keys/tokens, card numbers, phones, IPs, passwords).
+import { reportDownload } from './offline.js';
+
 const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.esm.min.js';
 let worker = null, loading = null;
+export const ocrLoaded = () => !!worker;
+export async function releaseOCR() { const w = worker; worker = null; loading = null; try { await w?.terminate(); } catch {} }
 
 async function getWorker(onStatus = () => {}) {
   if (worker) return worker;
@@ -9,7 +13,7 @@ async function getWorker(onStatus = () => {}) {
     onStatus('Downloading OCR engine (first run only)…');
     const T = await import(/* @vite-ignore */ TESS);
     const createWorker = T.createWorker || T.default?.createWorker;
-    worker = await createWorker('eng', 1, { logger: (m) => { if (m.status && m.progress != null && /load|download/i.test(m.status)) onStatus(`${m.status} ${Math.round(m.progress * 100)}%`); } });
+    worker = await createWorker('eng', 1, { logger: (m) => { if (m.status && m.progress != null && /load|download/i.test(m.status)) { onStatus(`${m.status} ${Math.round(m.progress * 100)}%`); const sz = /traineddata/.test(m.status) ? 11e6 : 4e6; reportDownload({ status: 'progress', file: 'ocr:' + m.status, loaded: m.progress * sz, total: sz }); } } });
     return worker;
   })();
   return loading;

@@ -6,7 +6,7 @@ FluxCut combines one-click AI auto-editing (templates, beat-synced montages, cap
 
 No build step, no server, no uploads, no subscription. Your media stays on your machine, and all the AI is built in: it runs on your own device, so it keeps working without internet or any paid AI plan.
 
-**▶ Open it: https://janarmel23-gif.github.io/fluxcut-studio/**. It works on desktop, tablet and phone, and you can install it as an app.
+**▶ Open it: https://janarmel23-gif.github.io/fluxcut-studio/**. It works on desktop, tablet and phone, and you can install it as an app. Installed on a PC, it saves everything it needs once and then works **online and offline**, switching by itself when the connection changes.
 
 ---
 
@@ -25,7 +25,7 @@ Every AI feature runs **on your device**. Most are built-in algorithms that work
 - **Captions & languages**: captions in 99 spoken languages; caption translation into 36 languages, including **Filipino / Tagalog, Cebuano and Ilocano**; speech in any language to English subtitles; SRT / VTT import and export.
 - **Vision**: **object tracking** (draw a box; text follows it, or blur / pixelate / spotlight it, or keep the camera on it), stabilization, auto color, shot-to-shot color match, scene detection and smart slow motion.
 - **Creator tools**: meme mode (zoom punch, shake, impact, meme text), **kill counter** with DOUBLE / TRIPLE / QUAD KILL / ACE banners, click spotlight and magnifier lens for tutorials, and a screen recorder with webcam picture-in-picture.
-- **✨ AI › Built-in AI** shows which models are saved for offline use, how much space they take, and a one-click **Download essentials (≈220 MB)**:
+- **✨ AI › Built-in AI** shows which models are saved for offline use and how much space they take. One click saves everything for offline use: **≈910 MB** with the 100-language translator, or **Essentials ≈280 MB**. The installed PC app does this by itself (see [Works online and offline](#works-online-and-offline-pc-app)):
 
 | Model (free, runs locally) | Size, once | Used for |
 |---|---|---|
@@ -117,7 +117,15 @@ FluxCut is a Progressive Web App. Installed, it gets its own window and icon, st
 
 **File → Install app on this device…** shows the steps for the device you're on.
 
-**Use it with no internet.** Install the app, open it once while online, and click **✨ AI › Built-in AI › Download essentials**. After that, the editor and every built-in AI tool work offline. Click **📌 Keep models** so the browser doesn't clear them when disk space runs low.
+### Works online and offline (PC app)
+
+The installed PC app (Windows, macOS, Linux, ChromeOS) sets itself up for offline use:
+
+1. **The first time it opens while online, it saves everything once** in the background (≈910 MB): the editor libraries, the export engine, the fonts and every built-in AI model. You can keep editing meanwhile. Progress shows in the top bar and in **✨ AI › 💻 Online & offline mode…**, where you can pause it or pick **Essentials (≈280 MB)** instead. On a metered or data-saver connection it asks first, and if the disk is short on space it saves a smaller pack.
+2. **After that it works the same with or without internet.** The top-bar indicator shows **● Online** or **✈ Offline** and whether everything is saved. If the internet drops, nothing stops. If a download was interrupted, it carries on by itself when the connection is back.
+3. **Cloud AI is never needed.** If you want Claude while online, tick **Use cloud AI when online** in the Online & offline card (or turn off offline-only mode in **✨ AI › Built-in AI**) and add your own key in 🎬 Director. When the internet drops, the Director switches to the built-in rules by itself.
+
+In a browser tab or on a phone, the same setup runs only when you ask: **✨ AI › Built-in AI › 💻 Make everything work offline**. Click **📌 Keep models** so the browser doesn't clear them when disk space runs low. App updates keep everything that was saved.
 
 ### Layouts for every screen
 
@@ -167,7 +175,7 @@ All processing happens **locally in your browser**, and **offline-only mode** (o
 - **Analysis** (silence, beats, shots, motion, saliency, reframing, ducking) is pure JavaScript DSP. It runs offline and needs no download.
 - **Speech-to-text** uses [Whisper](https://huggingface.co/Xenova/whisper-tiny.en) and **background removal** uses [MODNet](https://huggingface.co/Xenova/modnet), both via [Transformers.js](https://github.com/huggingface/transformers.js). Model weights (~40 MB and ~25 MB) are downloaded from the Hugging Face CDN on first use and cached by the browser. Your media is never uploaded.
 - If a model can't be loaded (offline, blocked CDN), FluxCut falls back to heuristics: placeholder captions on detected speech regions, and a color-based matte.
-- MP4/WebM muxers are loaded from jsDelivr on first export. If unavailable, export falls back to real-time recording.
+- MP4/WebM muxers are loaded from jsDelivr on first export (or by the offline setup) and kept in a cache that app updates don't clear. If unavailable, export falls back to real-time recording.
 - **Highlight, screen and loudness analysis** run locally (Web Worker + WebCodecs), and results are cached in IndexedDB.
 - **OCR** for sensitive-info blurring uses [Tesseract.js](https://github.com/naptha/tesseract.js), downloaded from jsDelivr on first use and run locally.
 - **AI voice** uses [Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) via [kokoro-js](https://github.com/hexgrad/kokoro). **Translation** uses [Opus-MT](https://huggingface.co/Xenova/opus-mt-en-es) (one small model per language) or [M2M100](https://huggingface.co/Xenova/m2m100_418M) (100 languages). Both run through Transformers.js and are cached after the first download.
@@ -176,7 +184,7 @@ All processing happens **locally in your browser**, and **offline-only mode** (o
 - **Smart Director** brains:
   - *Built-in rules*: fully offline.
   - *Local AI*: [WebLLM](https://github.com/mlc-ai/web-llm) runs a small model on your GPU (WebGPU). It is downloaded once (~2 GB), and nothing leaves your computer.
-  - *Claude* (optional): uses **your own** [Anthropic API key](https://console.anthropic.com/). The key is stored only in this browser's `localStorage` and sent directly to `api.anthropic.com`, and usage is billed to your account. Only text is sent: timestamps, highlight tags and transcript. Your video and audio are never sent. Use **Forget** in the Director panel to remove the key.
+  - *Claude* (optional): uses **your own** [Anthropic API key](https://console.anthropic.com/). The key is stored only in this browser's `localStorage` and sent directly to `api.anthropic.com`, and usage is billed to your account. Only text is sent: timestamps, highlight tags and transcript. Your video and audio are never sent. Use **Forget** in the Director panel to remove the key. With no internet, the Director uses the built-in rules instead.
 
 ## Keyboard shortcuts
 
@@ -209,7 +217,7 @@ All processing happens **locally in your browser**, and **offline-only mode** (o
 ```
 index.html            App shell
 manifest.webmanifest  PWA manifest (install, icons, file handlers)
-sw.js                 Service worker (offline app shell)
+sw.js                 Service worker (whole app offline + persistent library/font cache)
 css/app.css           Styles (dark theme, layout)
 js/main.js            Boot
 js/core/              Data model, keyframes, undo/redo store, edit operations, IndexedDB storage

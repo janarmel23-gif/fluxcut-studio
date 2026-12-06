@@ -7,7 +7,7 @@ import { store } from '../core/store.js';
 import { newClip, newTrack, trackClips, clipEnd, srcSpan, clipHasAudio } from '../core/model.js';
 import { downloadBlob, sleep } from '../core/util.js';
 import { getPipeline, transcribe } from './models.js';
-import { markReady } from './offline.js';
+import { markReady, repoCached } from './offline.js';
 
 export const LANGS = {
   en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese', nl: 'Dutch', ru: 'Russian', uk: 'Ukrainian',
@@ -30,7 +30,9 @@ export function translationRoute(to, from = 'en') {
 export async function getTranslator(to, opts = {}) {
   const o = typeof opts === 'function' ? { onStatus: opts } : opts; const { from = 'en', onStatus = () => {} } = o;
   if (from === to) return async (texts) => texts.slice();
-  const r = translationRoute(to, from);
+  let r = translationRoute(to, from);
+  // small per-language model not saved but the 100-language one is (e.g. offline) → use that
+  if (r.small && !(await repoCached(r.model)) && (await repoCached(M2M_MODEL))) r = { model: M2M_MODEL, m2m: true, mb: 630 };
   if (r.m2m) onStatus(`Loading the 100-language translator (≈${r.mb} MB the first time, then offline)…`);
   const pipe = await getPipeline('translation', r.model, { onStatus });
   markReady(r.m2m ? 'translateAll' : 'translate');

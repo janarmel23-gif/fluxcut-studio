@@ -7,7 +7,7 @@ import { clamp, sleep } from '../core/util.js';
 import { newClip, newTrack, srcSpan, trackClips, clipEnd } from '../core/model.js';
 import { importFile, ensureRuntime } from '../engine/media.js';
 import { wavFromBuffer } from './sfx.js';
-import { markReady } from './offline.js';
+import { markReady, reportDownload } from './offline.js';
 
 // ── helpers ──────────────────────────────────────────────────────────
 function audioTrack(p, name) {
@@ -226,18 +226,20 @@ export async function loadVoiceModel(onStatus = () => {}) {
   const { KokoroTTS } = await import(/* @vite-ignore */ KOKORO);
   tts = await KokoroTTS.from_pretrained(KOKORO_MODEL, {
     dtype: 'q8', device: 'wasm',
-    progress_callback: (p) => { if (p.status === 'progress' && p.total) onStatus(`Downloading AI voice (first time only): ${p.file} ${Math.round((p.loaded / p.total) * 100)}%`); },
+    progress_callback: (p) => { reportDownload(p); if (p.status === 'progress' && p.total) onStatus(`Downloading AI voice (first time only): ${p.file} ${Math.round((p.loaded / p.total) * 100)}%`); },
   }).catch((e) => { tts = null; throw new Error('AI voice could not load (needs internet the first time): ' + e.message); });
   markReady('tts');
   return tts;
 }
+export const voiceModelLoaded = () => !!tts;
+export function releaseVoiceModel() { const t = tts; tts = null; try { t?.model?.dispose?.(); } catch {} }
 /** Save every voice into kokoro-js's own voice cache (same URLs it uses) so all voices work offline. */
 export async function prefetchVoices(onStatus = () => {}) {
   let c; try { c = await caches.open('kokoro-voices'); } catch { return 0; }
   const ids = Object.keys(VOICES); let n = 0;
   for (const id of ids) {
     const url = `https://huggingface.co/${KOKORO_MODEL}/resolve/main/voices/${id}.bin`;
-    if (!(await c.match(url))) { const r = await fetch(url); if (!r.ok) throw new Error(`Voice ${id}: HTTP ${r.status}`); await c.put(url, new Response(await r.arrayBuffer(), { headers: r.headers })); }
+    if (!(await c.match(url))) { const r = await fetch(url); if (!r.ok) throw new Error(`Voice ${id}: HTTP ${r.status}`); const buf = await r.arrayBuffer(); await c.put(url, new Response(buf, { headers: r.headers })); reportDownload({ status: 'progress', file: 'voice:' + id, loaded: buf.byteLength, total: buf.byteLength }); }
     onStatus(`Saving voices ${++n}/${ids.length} (${Math.round((n / ids.length) * 100)}%)`);
   }
   return n;

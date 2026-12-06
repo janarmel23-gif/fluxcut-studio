@@ -5,7 +5,8 @@ import { h } from '../core/util.js';
 import { store } from '../core/store.js';
 import { clipHasAudio, projectDuration } from '../core/model.js';
 import { section, toast, selectEl, checkbox, confirmDlg } from './common.js';
-import { offlineOnly, setOfflineOnly, LOCAL_MODELS, BUILTIN_FEATURES, modelReady, prefetchModel, storageUsage, fmtMB, persistStorage } from '../ai/offline.js';
+import { offlineOnly, setOfflineOnly, LOCAL_MODELS, BUILTIN_FEATURES, modelReady, prefetchModel, storageUsage, fmtMB, persistStorage, packMB, packStatus, packComplete } from '../ai/offline.js';
+import { startOfflinePack, openOfflineCard, isPCInstall } from './offlineSetup.js';
 import { LANGS, translationRoute, captionTracks, whisperLang } from '../ai/translate.js';
 import { VOICES } from '../ai/voice.js';
 import { MOODS } from '../ai/audiotools.js';
@@ -65,26 +66,29 @@ function modelManager() {
     } catch (e) { console.error(e); r.set('', 'failed — retry'); toast(`${m.name}: ${e.message}`, 'err', 7000); return false; }
     finally { dlBusy = false; r.btn.disabled = false; r.check(); showUsage(); }
   }
-  const ESSENTIALS = ['whisper', 'whisperMulti', 'tts', 'ocr', 'matting'];
-  const essMB = ESSENTIALS.reduce((a, k) => a + LOCAL_MODELS[k].mb, 0);
-  const essBtn = h('button.btn.ai', { style: { width: '100%' }, onclick: async () => {
-    const todo = []; for (const k of ESSENTIALS) if (!(await modelReady(k))) todo.push(k);
-    if (!todo.length) { toast('The essential models are already saved for offline use', 'ok'); return; }
-    const mb = todo.reduce((a, k) => a + LOCAL_MODELS[k].mb, 0);
-    if (!(await confirmDlg('Download essential models?', `Speech-to-text (English + 99 languages), AI voice, text recognition and background removal: about ${fmtMB(mb * 1e6)} in total. They download once, are stored in this browser and then work without internet or any subscription.`, 'Download'))) return;
-    persistStorage(); let ok = 0;
-    for (const k of todo) if (await download(k, { quiet: true })) ok++;
-    toast(ok === todo.length ? 'Essential models saved — the built-in AI now works offline' : `${ok}/${todo.length} models saved — retry the failed ones`, ok === todo.length ? 'ok' : 'err', 6000);
-  } }, `⬇ Download essentials for offline use (≈${fmtMB(essMB * 1e6)})`);
-  const refresh = () => { Object.values(rows).forEach((r) => r.check()); showUsage(); };
+  // one click saves everything (the installed PC app does this by itself)
+  const packLine = h('div.small', { style: { margin: '2px 0 6px' } });
+  const showPack = () => {
+    const s = packStatus();
+    packLine.textContent = packComplete() ? `✓ Offline pack saved (${s.level === 'full' ? 'everything' : 'essentials'}): FluxCut works with no internet on this device`
+      : isPCInstall() ? 'This PC app saves everything for offline use by itself. Click below to see the progress.'
+        : 'Tip: install FluxCut on your PC (⤓ Install app) and it saves everything for offline use by itself.';
+    packLine.className = 'small' + (packComplete() ? ' ok-text' : ' muted');
+  };
+  const fullBtn = h('button.btn.ai', { style: { width: '100%' }, onclick: () => (packComplete('full') ? openOfflineCard() : startOfflinePack('full')) }, `💻 Make everything work offline (≈${fmtMB(packMB('full') * 1e6)})`);
+  const essBtn = h('button.btn.small', { onclick: () => startOfflinePack('standard') }, `Essentials only (≈${fmtMB(packMB('standard') * 1e6)})`);
+  document.addEventListener('fc:offline-pack', () => { showPack(); refresh(); });
+  const refresh = () => { Object.values(rows).forEach((r) => r.check()); showUsage(); showPack(); };
+  const offChk = checkbox('Offline-only mode — never use cloud AI, even when online', offlineOnly(), (v) => { setOfflineOnly(v); document.dispatchEvent(new CustomEvent('fc:offline', { detail: v })); toast(v ? 'Offline-only mode on: everything runs on this device' : 'Offline-only mode off: while online, Claude can be used with your own API key in 🎬 Director. Offline, the built-in AI takes over.'); });
+  document.addEventListener('fc:offline', (e) => { offChk.querySelector('input').checked = !!e.detail; }); // switched in the 💻 Online & offline card
   refresh();
   return { refresh, el: h('div',
     h('div.bi-card', h('h4', '🔒 Works without a subscription'),
       h('div.small.muted', 'Every tool in this panel runs on your device. Most are built-in algorithms that work instantly and offline. A few use free AI models that download once, stay in this browser, and then work offline too. No account, API key or subscription needed.'),
-      h('div', { style: { marginTop: '6px' } }, checkbox('Offline-only mode — never use cloud AI', offlineOnly(), (v) => { setOfflineOnly(v); document.dispatchEvent(new CustomEvent('fc:offline', { detail: v })); toast(v ? 'Offline-only mode on: everything runs on this device' : 'Offline-only mode off: Claude can be used with your own API key in 🎬 Director'); })),
+      h('div', { style: { marginTop: '6px' } }, offChk),
       h('div.chips', h('span.small.muted', { style: { width: '100%' } }, 'Always available, no download:'), BUILTIN_FEATURES.map((f) => h('span.chip', f)))),
-    essBtn,
-    h('div.row', { style: { margin: '8px 0 2px' } }, usage, h('span.grow'),
+    fullBtn, packLine,
+    h('div.row', { style: { margin: '4px 0 2px' } }, usage, h('span.grow'), essBtn,
       h('button.btn.small', { title: 'Ask the browser never to clear the downloaded models', onclick: async () => toast((await persistStorage()) ? 'Models will be kept even when disk space runs low' : 'The browser decides. Installing the app usually keeps them', 'ok') }, '📌 Keep models'),
       h('button.btn.small', { onclick: refresh, title: 'Re-check' }, '↻')),
     list) };

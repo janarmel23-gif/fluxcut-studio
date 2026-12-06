@@ -30,6 +30,7 @@ import { initImageStudio, freezeFrame, showImageStudio } from './imageStudio.js'
 import { toast, modal, confirmDlg, selectEl, section } from './common.js';
 import { initCommandBar, openCommandBar } from './commandBar.js';
 import { recordVoiceDialog, screenRecordDialog, trackerDialog } from './aiDialogs.js';
+import { initOfflineSetup, openOfflineCard } from './offlineSetup.js';
 import { ASPECTS } from '../core/defs.js';
 
 let saveEl, nameEl, leftTabs = {}, rightPanes = {}, wsBtns = {};
@@ -46,6 +47,7 @@ export function initApp() {
   initPersistence();
   initResponsive({ showLeft, exportDialog });
   initPWA({ onFiles: (files) => importFiles(files) });
+  initOfflineSetup(); // installed PC app: saves everything once so it works with no internet
   document.addEventListener('fc:tab', (e) => showLeft(e.detail));
   document.addEventListener('fc:workspace', (e) => setWorkspace(e.detail));
   document.addEventListener('fc:demo', loadDemo);
@@ -112,6 +114,7 @@ function buildTopbar() {
     ]),
     menu('AI', [
       { label: '✨ Ask AI (type what you want)…', key: 'Ctrl+J', action: () => openCommandBar() },
+      { label: '💻 Online & offline mode…', action: () => openOfflineCard() },
       { label: '🧠 Built-in AI & offline models…', action: () => { document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' })); document.dispatchEvent(new CustomEvent('fc:builtin-ai')); } },
       '-', { label: '🎙 Record voiceover…', action: () => recordVoiceDialog() }, { label: '🖥 Record screen…', action: () => screenRecordDialog() },
       { label: '🎯 Track an object…', action: () => trackerDialog() },

@@ -7,7 +7,7 @@
 //   local  – a small LLM running on your GPU via WebLLM (WebGPU; ~2 GB one-time download)
 //   claude – Claude via the Anthropic API with YOUR OWN key (stored only in this browser).
 //            Only text is sent (timestamps, highlight tags, transcript) — never media.
-import { offlineOnly } from './offline.js';
+import { offlineOnly, modelReady } from './offline.js';
 import { store } from '../core/store.js';
 import { clamp, uid } from '../core/util.js';
 import { newProject, newClip, newTrack } from '../core/model.js';
@@ -140,7 +140,7 @@ Respond with JSON only.`;
 async function claudePlan(ctx, opts) {
   const key = claudeKey.get(); if (!key) throw new Error('Add your Anthropic API key in the Director settings first');
   const model = opts.model || claudeKey.model();
-  const { default: Anthropic } = await import(/* @vite-ignore */ 'https://esm.sh/@anthropic-ai/sdk');
+  const { default: Anthropic } = await import(/* @vite-ignore */ 'https://esm.sh/@anthropic-ai/sdk').catch(() => { throw Object.assign(new Error('Could not load the Claude library (no internet?)'), { offline: true }); });
   const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
   const req = {
     model, max_tokens: 16000, system: SYSTEM,
@@ -155,6 +155,7 @@ async function claudePlan(ctx, opts) {
   catch (e) {
     if (e instanceof Anthropic.AuthenticationError) throw new Error('Anthropic API key was rejected — check it in Director settings');
     if (e instanceof Anthropic.RateLimitError) throw new Error('Anthropic rate limit hit — wait a moment and try again');
+    if (e instanceof Anthropic.APIConnectionError) throw Object.assign(new Error('Could not reach Claude: ' + e.message), { offline: true });
     if (e instanceof Anthropic.APIError) throw new Error(`Anthropic API error ${e.status ?? ''}: ${e.message}`);
     throw e;
   }
@@ -175,6 +176,7 @@ export async function localEngine(onProgress = () => {}) {
   return webllm;
 }
 export const localEngineLoaded = () => !!webllm;
+export async function releaseLocalEngine() { const e = webllm; webllm = null; try { await e?.unload?.(); } catch {} }
 async function localPlan(ctx, opts) {
   await localEngine(opts.onProgress);
   opts.log?.('Thinking on your GPU…');
@@ -191,9 +193,13 @@ export async function makePlan(ctx, opts = {}) {
   const o = { style: 'youtube', provider: 'rules', ...opts }; o.target ||= STYLES[o.style].target;
   let raw;
   if (o.provider === 'claude' && offlineOnly()) throw new Error('Offline-only mode is on — turn it off in ✨ AI → Built-in AI to use Claude, or pick the built-in rules');
-  if (o.provider === 'claude') raw = await claudePlan(ctx, o);
+  // online/offline: with no internet the built-in rules take over instead of failing
+  const fallBack = (why) => { o.log?.(`✈ ${why}: using the built-in rules instead`); o.provider = 'rules'; };
+  if (!navigator.onLine && o.provider === 'claude') fallBack('No internet, so Claude cannot be reached');
+  if (!navigator.onLine && o.provider === 'local' && !localEngineLoaded() && !(await modelReady('llm'))) fallBack('No internet and the local AI model is not saved on this device');
+  if (o.provider === 'claude') { try { raw = await claudePlan(ctx, o); } catch (e) { if (!e.offline) throw e; console.warn(e); fallBack('Claude could not be reached (is the internet down?)'); } }
   else if (o.provider === 'local') raw = await localPlan(ctx, o);
-  else raw = rulesPlan(ctx, o);
+  if (o.provider !== 'claude' && o.provider !== 'local') raw = rulesPlan(ctx, o);
   const plan = sanitize(raw, ctx); plan.provider = o.provider; plan.style = o.style;
   return plan;
 }

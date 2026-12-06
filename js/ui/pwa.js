@@ -41,7 +41,7 @@ export function initPWA({ onFiles } = {}) {
     addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker not registered:', e)));
   }
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; refresh(); });
-  addEventListener('appinstalled', () => { deferred = null; refresh(); toast('FluxCut installed — find it on your home screen / desktop', 'ok', 5000); });
+  addEventListener('appinstalled', () => { deferred = null; refresh(); toast(isIOS || isAndroid ? 'FluxCut installed — find it on your home screen' : 'FluxCut installed. Open it from your desktop or Start menu: it saves everything once, then works online and offline.', 'ok', 8000); });
   matchMedia('(display-mode: standalone)').addEventListener?.('change', refresh);
   document.documentElement.classList.toggle('standalone', isStandalone());
   // "Open with FluxCut" from the OS file manager (installed desktop app)

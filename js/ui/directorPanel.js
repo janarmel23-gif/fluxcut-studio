@@ -29,7 +29,9 @@ export function initDirectorPanel(el) {
   const keyState = h('span.small.muted', DIR.claudeKey.get() ? 'key saved in this browser' : 'no key');
   const offNote = h('div.small.warn' + (offlineOnly() ? '' : '.hidden'), '🔒 Offline-only mode is on, so Claude is blocked and nothing leaves this device. Built-in rules and Local AI still work. To use your own Claude key, turn it off in ✨ AI › Built-in AI.');
   document.addEventListener('fc:offline', (e) => offNote.classList.toggle('hidden', !e.detail));
-  const claudeBox = h('div.claude-box.hidden', offNote,
+  const netNote = h('div.small.warn' + (navigator.onLine ? '.hidden' : ''), '✈ You are offline, so Claude cannot be reached. Plans use the built-in rules until the internet is back, then Claude is used again.');
+  document.addEventListener('fc:connection', (e) => netNote.classList.toggle('hidden', e.detail.online));
+  const claudeBox = h('div.claude-box.hidden', offNote, netNote,
     h('div.row', keyIn, h('button.btn.small', { onclick: () => { const v = keyIn.value.trim(); if (!v || v.startsWith('•')) return; DIR.claudeKey.set(v); keyIn.value = '••••••••••••'; keyState.textContent = 'key saved in this browser'; toast('API key saved locally', 'ok'); } }, 'Save'),
       h('button.btn.small', { onclick: () => { DIR.claudeKey.set(''); keyIn.value = ''; keyState.textContent = 'no key'; toast('API key removed'); } }, 'Forget')),
     h('div.row', selectEl(DIR.CLAUDE_MODELS, O.model, (v) => { O.model = v; DIR.claudeKey.setModel(v); }), keyState),

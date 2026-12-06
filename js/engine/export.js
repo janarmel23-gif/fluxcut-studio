@@ -10,6 +10,7 @@ import { transport } from './playback.js';
 
 const MP4_MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/+esm';
 const WEBM_MUXER = 'https://cdn.jsdelivr.net/npm/webm-muxer@5.1.4/+esm';
+export const MUXERS = { mp4: MP4_MUXER, webm: WEBM_MUXER };
 
 export const canWebCodecs = () => typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined';
 

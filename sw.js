@@ -1,11 +1,13 @@
 // FluxCut Studio service worker: makes the app installable and usable offline.
 // App files are network-first (always fresh when online, cached copy when offline);
-// pinned CDN libraries and fonts are cache-first. Media never goes through here —
-// it lives in IndexedDB / OPFS / linked files.
-const CACHE = 'fluxcut-v3';
+// pinned CDN libraries and fonts are cache-first in their own cache, which app updates keep,
+// so the installed app stays fully offline-capable after updating. Media never goes through
+// here — it lives in IndexedDB / OPFS / linked files. AI model weights keep their own caches.
+const CACHE = 'fluxcut-v4';
+const CDN_CACHE = 'fluxcut-cdn';
 const CORE = ['./', 'index.html', 'css/app.css', 'js/main.js', 'manifest.webmanifest', 'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png'];
 const CDN = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net', 'esm.sh', 'esm.run', 'unpkg.com'];
-const MAX_CDN_BYTES = 64e6; // AI runtimes (~22 MB wasm) are cached for offline use; model weights keep their own caches
+const MAX_CDN_BYTES = 64e6; // AI runtimes (~22 MB wasm) are cached for offline use
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
@@ -18,7 +20,16 @@ self.addEventListener('install', (e) => {
   })());
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('fluxcut-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    const cdn = await caches.open(CDN_CACHE);
+    for (const k of await caches.keys()) {
+      if (!k.startsWith('fluxcut-') || k === CACHE || k === CDN_CACHE) continue;
+      // older versions kept CDN files in the app cache: move them over instead of losing them
+      try { const old = await caches.open(k); for (const req of await old.keys()) if (new URL(req.url).origin !== self.location.origin && !(await cdn.match(req))) { const r = await old.match(req); if (r) await cdn.put(req, r); } } catch {}
+      await caches.delete(k);
+    }
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('fetch', (e) => {
@@ -38,13 +49,13 @@ async function networkFirst(req) {
   } catch (err) {
     const hit = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
     if (hit) return hit;
-    if (req.mode === 'navigate') { const shell = await cache.match('index.html'); if (shell) return shell; }
+    if (req.mode === 'navigate') { const shell = (await cache.match('index.html')) || (await cache.match('./')); if (shell) return shell; }
     throw err;
   }
 }
 
 async function cacheFirst(req) {
-  const cache = await caches.open(CACHE);
+  const cache = await caches.open(CDN_CACHE);
   const hit = await cache.match(req);
   if (hit) return hit;
   const res = await fetch(req);
