@@ -13,7 +13,7 @@ export function kindOf(file) {
   const t = file.type || '';
   const n = (file.name || '').toLowerCase();
   if (t.startsWith('video/') || /\.(mp4|webm|mov|m4v|mkv|ogv|3gp)$/.test(n)) return 'video';
-  if (t.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg|bmp|avif|heic|heif)$/.test(n)) return 'image';
+  if (t.startsWith('image/') || /\.(png|jpe?g|jfif|pjpe?g?|webp|gif|svg|bmp|ico|avif|heic|heif|tiff?)$/.test(n)) return 'image';
   if (t.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|opus)$/.test(n)) return 'audio';
   return null;
 }
@@ -21,26 +21,78 @@ export function kindOf(file) {
 export const runtime = (id) => rt.get(id);
 
 /** Import a File/Blob → asset metadata (blob stored in IndexedDB). */
-const isHeic = (f) => /image\/hei[cf]/i.test(f.type || '') || /\.(heic|heif)$/i.test(f.name || '');
+const isHeicName = (f) => /image\/hei[cf]/i.test(f.type || '') || /\.(heic|heif)$/i.test(f.name || '');
+/** Look inside the file: phone transfers and chat apps often save HEIC photos with a .jpg name. */
+async function isHeic(f) {
+  if (isHeicName(f)) return true;
+  if (!(f.type || '').startsWith('image/') && !/\.(jpe?g|png|jfif)$/i.test(f.name || '')) return false;
+  try {
+    const b = new Uint8Array(await f.slice(0, 32).arrayBuffer());
+    const tag = String.fromCharCode(...b.subarray(4, 12));
+    return tag.startsWith('ftyp') && /^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)$/.test(tag.slice(4));
+  } catch { return false; }
+}
+/** Load an image element; never hangs: rejects on a broken file or after a timeout. */
+export function loadImage(url, ms = 20000) {
+  return new Promise((res, rej) => {
+    const img = new Image(); img.decoding = 'async';
+    const done = (ok) => { clearTimeout(tm); img.onload = img.onerror = null; ok ? res(img) : rej(new Error('cannot read this picture')); };
+    const tm = setTimeout(() => done(false), ms);
+    img.onload = () => (img.decode ? img.decode().catch(() => {}) : Promise.resolve()).then(() => done(img.naturalWidth > 0 || img.width > 0 || /svg/i.test(url)));
+    img.onerror = () => done(false);
+    img.src = url;
+  });
+}
+/** iPhone Safari can't hold canvases bigger than ~16.7 MP, and huge photos slow down playback. */
+const MAX_PX = 16e6, MAX_EDGE = 8192;
+const fitScale = (w, h) => Math.min(1, Math.sqrt(MAX_PX / (w * h)), MAX_EDGE / Math.max(w, h));
+async function toBlobFrom(src, w, h, type) {
+  const k = fitScale(w, h), c = canvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+  const g = c.getContext('2d'); if (type === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
+  g.drawImage(src, 0, 0, c.width, c.height);
+  return new Promise((r) => c.toBlob(r, type, 0.92));
+}
+/** Very large photos (48 MP iPhone, panoramas): keep a copy that every device can play smoothly. */
+async function shrinkIfHuge(file) {
+  if (/svg|gif/i.test(file.type) || /\.(svg|gif)$/i.test(file.name || '')) return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await loadImage(url);
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (fitScale(w, h) >= 1) return file;
+    const type = /png|webp/i.test(file.type) ? 'image/png' : 'image/jpeg';
+    const blob = await toBlobFrom(img, w, h, type);
+    if (!blob) return file;
+    return new File([blob], (file.name || 'photo').replace(/\.[^.]+$/, '') + (type === 'image/png' ? '.png' : '.jpg'), { type, lastModified: file.lastModified });
+  } finally { URL.revokeObjectURL(url); }
+}
+const RAW = /\.(dng|cr2|cr3|nef|arw|orf|rw2|raf|psd|tiff?)$/i;
 export const HEIC_LIB = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/+esm';
 /** iPhone photos (HEIC/HEIF) → JPEG, so they work in every browser and in the export. */
 export async function heicToJpeg(file) {
   let blob = null;
   try { // Safari / iPhone decode HEIC natively
-    const bmp = await createImageBitmap(file); const c = canvas(bmp.width, bmp.height); c.getContext('2d').drawImage(bmp, 0, 0); bmp.close?.();
-    blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.93));
+    const bmp = await createImageBitmap(file);
+    blob = await toBlobFrom(bmp, bmp.width, bmp.height, 'image/jpeg'); bmp.close?.();
   } catch {}
   if (!blob) { // Chrome / Edge / Firefox: free on-device decoder (saved for offline use by the offline setup)
     const { default: heic2any } = await import(/* @vite-ignore */ HEIC_LIB).catch(() => { throw new Error('iPhone photo (HEIC): the decoder needs internet the first time'); });
-    const out = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.93 }); blob = Array.isArray(out) ? out[0] : out;
+    try { const out = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.93 }); blob = Array.isArray(out) ? out[0] : out; }
+    catch (e) { throw new Error('this iPhone photo (HEIC) could not be converted. On the iPhone, share it as JPG or set Camera › Formats › Most Compatible'); }
   }
   return new File([blob], (file.name || 'photo').replace(/\.(heic|heif)$/i, '') + '.jpg', { type: 'image/jpeg', lastModified: file.lastModified });
 }
 
 export async function importFile(file, extra = {}) {
-  if (isHeic(file)) { file = await heicToJpeg(file); extra = { ...extra, handle: null }; }
+  if (!extra.kind && await isHeic(file)) { file = await heicToJpeg(file); extra = { ...extra, handle: null }; }
   const kind = extra.kind || kindOf(file);
-  if (!kind) throw new Error(`Unsupported file: ${file.name}`);
+  if (!kind) throw new Error(RAW.test(file.name || '') ? 'RAW/TIFF/PSD photos cannot be opened in a browser. Save it as JPG or PNG first' : `this file type isn't supported (${file.name})`);
+  if (kind === 'image' && !extra.internal) {
+    const before = file;
+    try { file = await shrinkIfHuge(file); }
+    catch { throw new Error(RAW.test(file.name || '') ? 'TIFF photos cannot be opened in this browser. Save it as JPG or PNG first' : 'this picture is damaged or in a format this browser cannot read. Open it and save it again as JPG'); }
+    if (file !== before) extra = { ...extra, handle: null };
+  }
   const id = extra.id || uid('ast');
   const asset = { id, name: file.name || `${kind}-${id.slice(-4)}`, kind, mime: file.type, size: file.size, duration: kind === 'image' ? Infinity : 0, width: 0, height: 0, hasAudio: false, internal: !!extra.internal, createdAt: Date.now(), ...extra.meta };
   const link = extra.handle && file.size > LINK_BYTES;
@@ -62,8 +114,8 @@ export function ensureRuntime(asset, blobHint) {
     if (!(blob instanceof Blob)) { r.missing = true; r.offline = blob || { missing: true }; mediaEvents.emit('updated', asset.id); return r; }
     r.blob = blob; r.url = URL.createObjectURL(blob);
     if (asset.kind === 'image') {
-      const img = new Image(); img.decoding = 'async'; img.src = r.url;
-      await img.decode().catch(() => new Promise((res) => (img.onload = res)));
+      const img = await loadImage(r.url).catch(() => null);
+      if (!img) { r.missing = true; r.offline = { broken: true }; mediaEvents.emit('updated', asset.id); return r; }
       r.img = img;
       r.meta = { width: img.naturalWidth || 1024, height: img.naturalHeight || 1024, duration: Infinity };
       makeImageThumb(r);
