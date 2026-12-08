@@ -8,8 +8,9 @@ import { toast, contextMenu, promptDlg, confirmDlg } from './common.js';
 
 let grid, filter = 'all', fileInput;
 
-export async function importFiles(files) {
+export async function importFiles(files, { autoPlace = false } = {}) {
   const ids = [];
+  const wasEmpty = !Object.keys(store.project.clips).length;
   for (const f of files) {
     try {
       toast(`Importing ${f.name}…`);
@@ -18,8 +19,22 @@ export async function importFiles(files) {
       ids.push(a.id);
     } catch (e) { console.error(e); toast(`${f.name}: ${e.message}`, 'err', 5000); }
   }
-  if (ids.length) toast(`Imported ${ids.length} file(s)`, 'ok');
+  if (ids.length && autoPlace && wasEmpty) { placeOnTimeline(ids); toast(`Imported ${ids.length} file(s) and put them on the timeline`, 'ok', 4000); }
+  else if (ids.length) { toast(`Imported ${ids.length} file(s). They're in Media; drag them onto the timeline`, 'ok', 4000); document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'media' })); }
   return ids;
+}
+/** First import into an empty project: lay photos/videos end to end (in the order picked) and music underneath. */
+function placeOnTimeline(ids) {
+  store.commit('Add imported media to timeline', (p) => {
+    let t = 0, at = 0;
+    for (const id of ids) {
+      const a = p.assets[id]; if (!a) continue;
+      if (a.kind === 'audio') { ops._addAssetClip(p, a, null, at); at += a.duration || 0; continue; }
+      const d = a.kind === 'image' ? 4 : a.duration;
+      ops._addAssetClip(p, a, null, t, { duration: d }); t += d;
+    }
+  });
+  store.setUI?.({ time: 0 });
 }
 /** Prefer the File System Access picker: big recordings get *linked* (no copy) instead of duplicated in browser storage. */
 export async function openImportDialog() {
@@ -27,7 +42,7 @@ export async function openImportDialog() {
   try {
     const hs = await showOpenFilePicker({ multiple: true, types: [{ description: 'Media', accept: { 'video/*': ['.mp4', '.mov', '.mkv', '.webm', '.m4v', '.3gp'], 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg', '.heic', '.heif', '.avif'], 'audio/*': ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.opus'] } }] });
     const files = await Promise.all(hs.map(async (hd) => { const f = await hd.getFile(); f._handle = hd; return f; }));
-    await importFiles(files);
+    await importFiles(files, { autoPlace: true });
   } catch (e) { if (e.name !== 'AbortError') fileInput.click(); }
 }
 async function filesFromDrop(dt) {
@@ -41,7 +56,7 @@ async function filesFromDrop(dt) {
 }
 
 export function initMediaBin(el) {
-  fileInput = h('input', { type: 'file', multiple: true, accept: 'video/*,image/*,audio/*,.svg,.heic,.heif,.mov', style: { display: 'none' }, onchange: async (e) => { await importFiles([...e.target.files]); e.target.value = ''; } });
+  fileInput = h('input', { type: 'file', multiple: true, accept: 'video/*,image/*,audio/*,.svg,.heic,.heif,.mov', style: { display: 'none' }, onchange: async (e) => { await importFiles([...e.target.files], { autoPlace: true }); e.target.value = ''; } });
   const drop = h('div.bin-drop', { onclick: () => openImportDialog() }, h('div', { style: { fontSize: '20px' } }, '⬆'), h('div', h('b', 'Import media'), ' — click or drop files'), h('div.small.faint', 'MP4 · WebM · MOV · JPG · PNG · WebP · SVG · MP3 · WAV'));
   const filters = h('div.row', { style: { padding: '0 10px 8px', gap: '4px' } }, ['all', 'video', 'image', 'audio'].map((f) => h('button.btn.small' + (filter === f ? '.on' : ''), { onclick: (e) => { filter = f; [...e.target.parentNode.children].forEach((b) => b.classList.toggle('on', b === e.target)); render(); } }, f[0].toUpperCase() + f.slice(1))),
     h('span', { style: { flex: 1 } }), h('button.btn.small' + (proxiesOn() ? '.on' : ''), { title: 'Play back with low-res proxies when available (export always uses originals)', onclick: (e) => { setUseProxies(!proxiesOn()); e.currentTarget.classList.toggle('on', proxiesOn()); toast(proxiesOn() ? 'Proxy playback on' : 'Proxy playback off — full-res originals'); } }, 'Proxy'), h('button.btn.small', { title: 'Generate demo clips, photos and music', onclick: () => document.dispatchEvent(new CustomEvent('fc:demo')) }, '✨ Demo'));
@@ -51,7 +66,7 @@ export function initMediaBin(el) {
   for (const target of [drop, document.body]) {
     target.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); drop.classList.add('over'); } });
     target.addEventListener('dragleave', () => drop.classList.remove('over'));
-    target.addEventListener('drop', async (e) => { if (!e.dataTransfer.files.length || e.defaultPrevented) return; e.preventDefault(); drop.classList.remove('over'); await importFiles(await filesFromDrop(e.dataTransfer)); });
+    target.addEventListener('drop', async (e) => { if (!e.dataTransfer.files.length || e.defaultPrevented) return; e.preventDefault(); drop.classList.remove('over'); await importFiles(await filesFromDrop(e.dataTransfer), { autoPlace: true }); });
   }
   store.on('project', () => render());
   mediaEvents.on('updated', () => render());
