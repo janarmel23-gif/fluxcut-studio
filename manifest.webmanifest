@@ -2,7 +2,7 @@
   "id": "./",
   "name": "FluxCut Studio",
   "short_name": "FluxCut",
-  "description": "AI video editor and photo studio for tutorials and gaming: highlights, Shorts, auto-zoom, transcript editing and a Smart Director.",
+  "description": "AI video editor and photo studio for tutorials and gaming: highlights, Shorts, auto-zoom, transcript editing and a Smart Director. Created by: Jan Armel J. Ajeno.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

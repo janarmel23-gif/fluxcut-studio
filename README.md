@@ -1,4 +1,5 @@
 # FluxCut Studio
+*Created by: Jan Armel J. Ajeno*
 
 **A hybrid AI + manual non-linear video editor and photo studio that runs entirely in your browser.**
 
@@ -26,6 +27,7 @@ Every AI feature runs **on your device**. Most are built-in algorithms that work
 - **Vision**: **object tracking** (draw a box; text follows it, or blur / pixelate / spotlight it, or keep the camera on it), stabilization, auto color, shot-to-shot color match, scene detection and smart slow motion.
 - **Mosaic & moving titles**: presets *Mosaic title*, *Mosaic pop-in*, *Bubble tiles*, *Block tiles* and *Mosaic subtitle*: letters filled with colorful geometric tiles (4 color sets, 🎲 shuffle). **Moving letters** (wave, bounce, swing, pop in one by one) and **moving tiles** (drift, shuffle, color shift) with a speed control, plus Mosaic banner / background tiles in Library › Stickers & Shapes. 10 extra display fonts: Fredoka, Baloo 2, Lilita One, Luckiest Guy, Titan One, Paytone One, Bungee, Righteous, Chewy, Bangers, Pacifico.
 - **iPhone photos and videos**: HEIC/HEIF photos are converted to JPEG on import (on-device), and iPhone .mov videos import directly. HEVC (High Efficiency) videos need HEVC support on the PC (on Windows: the *HEVC Video Extensions*), or set iPhone › Camera › Formats › *Most Compatible*.
+- **Photo length without trimming**: select a photo and type its length in Inspector › ⏱ Duration (`5`, `5s`, `1:30`, `2m`) or tap 3s / 5s / 10s / 30s / 1 min. Clips after it move along. "All photos" gives every photo that length, "Line up all photos" puts them one after another with no gaps, and "New photos" sets the default length for photos you add.
 - **Creator tools**: meme mode (zoom punch, shake, impact, meme text), **kill counter** with DOUBLE / TRIPLE / QUAD KILL / ACE banners, click spotlight and magnifier lens for tutorials, and a screen recorder with webcam picture-in-picture.
 - **✨ AI › Built-in AI** shows which models are saved for offline use and how much space they take. One click saves everything for offline use: **≈910 MB** with the 100-language translator, or **Essentials ≈280 MB**. The installed PC app does this by itself (see [Works online and offline](#works-online-and-offline-pc-app)):
 

@@ -77,7 +77,7 @@ function buildTopbar() {
   saveEl = h('span.save-state', '');
   const ws = h('div.ws-tabs', [['edit', 'Edit'], ['color', 'Color'], ['audio', 'Audio'], ['image', 'Image']].map(([k, l]) => (wsBtns[k] = h('button', { onclick: () => setWorkspace(k) }, l))));
   tb.append(
-    h('div.logo', h('img', { src: 'assets/icon.svg', alt: '' }), h('span', h('b', 'FluxCut'), ' Studio')),
+    h('div.logo', { title: 'FluxCut Studio · Created by: Jan Armel J. Ajeno' }, h('img', { src: 'assets/icon.svg', alt: '' }), h('span.logo-txt', h('span', h('b', 'FluxCut'), ' Studio'), h('small.credit', 'Created by: Jan Armel J. Ajeno'))),
     menu('File', [
       { label: 'New project', key: 'Ctrl+Alt+N', action: newProj },
       { label: 'Open / recent projects…', key: 'Ctrl+O', action: openProjects },
@@ -455,6 +455,7 @@ function shortcutsDialog() {
 }
 function aboutDialog() {
   modal('About FluxCut Studio', h('div', h('p', 'A hybrid AI + manual non-linear editor and photo studio that runs entirely in your browser. Media never leaves your machine; the built-in AI runs on your device: algorithms work instantly, and free models (Whisper, Kokoro voice, Opus-MT / M2M100 translation, MODNet, Tesseract) download once and then work offline. No account or subscription.'),
+    h('p', h('b', 'Created by: Jan Armel J. Ajeno')),
     h('p.small.muted', 'Rendering: Canvas 2D + WebGL shaders · Audio: Web Audio · Export: WebCodecs + mp4-muxer / webm-muxer · Storage: IndexedDB.')), [{ label: 'Close' }]);
 }
 export { audio, section, ASPECTS, clipEnd };

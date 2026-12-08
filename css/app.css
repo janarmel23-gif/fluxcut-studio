@@ -25,6 +25,8 @@ body.ws-image #timeline, body.ws-image .resizer.h { display: none; } body.ws-ima
 #topbar { display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg2); border-bottom: 1px solid var(--line); }
 .logo { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: .2px; margin-right: 6px; font-size: 14px; }
 .logo img { width: 22px; height: 22px; }
+.logo-txt { display: flex; flex-direction: column; line-height: 1.1; }
+.logo .credit { font-size: 9.5px; font-weight: 600; letter-spacing: .1px; color: var(--muted, #9aa0b4); white-space: nowrap; }
 .logo b { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .menu { position: relative; }
 .menu > button { background: none; border: 0; padding: 6px 9px; border-radius: 6px; cursor: pointer; color: var(--dim); }
