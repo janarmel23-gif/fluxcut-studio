@@ -33,6 +33,7 @@ export function initResponsive({ showLeft, exportDialog }) {
   tb.append(h('button.btn.small.only-compact', { onclick: () => toggleSheet('right'), title: 'Show / hide the Inspector' }, '🎛 Inspector'));
 
   document.addEventListener('fc:tab', () => { if (mode === 'mobile') openSheet('left'); });
+  document.addEventListener('fc:inspector', () => { if (mode !== 'desktop') openSheet('right'); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet) closeSheet(); });
   // swipe a sheet down by its header to close it
   for (const id of ['left', 'right']) {

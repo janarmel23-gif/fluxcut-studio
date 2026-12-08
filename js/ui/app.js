@@ -21,6 +21,8 @@ import { initGraph } from './graph.js';
 import { initMixer } from './mixer.js';
 import { initAIPanel } from './aiPanel.js';
 import { initLibrary } from './library.js';
+import { openTextPicker, insertText } from './textPicker.js';
+document.addEventListener('fc:add-text', () => openTextPicker());
 import { initHighlightsPanel } from './highlightsPanel.js';
 import { initTutorialPanel } from './tutorialPanel.js';
 import { initDirectorPanel } from './directorPanel.js';
@@ -103,7 +105,7 @@ function buildTopbar() {
       { label: 'Split at playhead', key: 'Ctrl+K', action: () => ops.splitAt() }, { label: 'Split all tracks', key: 'Ctrl+Shift+K', action: () => ops.splitAt(store.ui.time, true) },
       { label: 'Detach audio', key: 'Ctrl+Shift+D', action: () => toast(ops.detachAudio() ? 'Audio detached' : 'Select a video clip with audio') },
       { label: 'Link / Unlink', key: 'Ctrl+L', action: ops.toggleLink }, { label: 'Group', key: 'Ctrl+G', action: ops.group }, { label: 'Ungroup', key: 'Ctrl+Shift+G', action: ops.ungroup },
-      '-', { label: 'Add title', key: 'T', action: () => ops.addTextClip('title') }, { label: 'Add adjustment layer', action: () => ops.addGenerated('adjustment') },
+      '-', { label: 'Add text…', key: 'T', action: openTextPicker }, { label: 'Add plain title', action: () => insertText('title') }, { label: 'Add adjustment layer', action: () => ops.addGenerated('adjustment') },
       { label: 'Ken Burns on selection', action: () => ops.kenBurns() }, { label: 'Freeze frame → Image Studio', key: 'F', action: () => freezeFrame(captureFrame) },
       '-', { label: 'Add marker', key: 'M', action: () => ops.addMarker() }, { label: 'Set In', key: 'I', action: () => ops.setInOut('in') }, { label: 'Set Out', key: 'O', action: () => ops.setInOut('out') },
     ]),
@@ -285,7 +287,7 @@ function initShortcuts() {
       case 'm': return run(() => ops.addMarker());
       case 'i': return run(() => ops.setInOut('in'));
       case 'o': return run(() => ops.setInOut('out'));
-      case 't': return run(() => ops.addTextClip('title'));
+      case 't': return run(openTextPicker);
       case 'f': return run(() => freezeFrame(captureFrame));
     }
   });

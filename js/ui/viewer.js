@@ -20,6 +20,7 @@ export function initViewer(el) {
     h('div.muted', 'Drop videos, photos or music anywhere — or let AI build a first cut.'),
     h('div.row', { style: { marginTop: '6px' } },
       h('button.btn.primary', { onclick: () => document.dispatchEvent(new CustomEvent('fc:import')) }, '⬆ Import media'),
+      h('button.btn', { onclick: () => document.dispatchEvent(new CustomEvent('fc:add-text')) }, '𝐓 Add text'),
       h('button.btn', { onclick: () => document.dispatchEvent(new CustomEvent('fc:demo')) }, '✨ Load demo media'),
       h('button.btn.ai', { onclick: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' })) }, '🤖 AI Auto-Edit')));
   stage = h('div.viewer-stage', out, ovl, emptyEl);
