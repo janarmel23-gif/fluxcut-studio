@@ -30,6 +30,8 @@
         "audio/ogg": [".ogg", ".opus"],
         "audio/flac": [".flac"],
         "image/png": [".png"],
+        "image/heic": [".heic"],
+        "image/heif": [".heif"],
         "image/jpeg": [".jpg", ".jpeg"],
         "image/webp": [".webp"],
         "image/gif": [".gif"]

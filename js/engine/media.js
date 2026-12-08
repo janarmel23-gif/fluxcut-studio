@@ -12,8 +12,8 @@ const getDecodeCtx = () => (decodeCtx ||= new OfflineAudioContext(2, 48000, 4800
 export function kindOf(file) {
   const t = file.type || '';
   const n = (file.name || '').toLowerCase();
-  if (t.startsWith('video/') || /\.(mp4|webm|mov|m4v|mkv|ogv)$/.test(n)) return 'video';
-  if (t.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg|bmp|avif)$/.test(n)) return 'image';
+  if (t.startsWith('video/') || /\.(mp4|webm|mov|m4v|mkv|ogv|3gp)$/.test(n)) return 'video';
+  if (t.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg|bmp|avif|heic|heif)$/.test(n)) return 'image';
   if (t.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|opus)$/.test(n)) return 'audio';
   return null;
 }
@@ -21,7 +21,24 @@ export function kindOf(file) {
 export const runtime = (id) => rt.get(id);
 
 /** Import a File/Blob → asset metadata (blob stored in IndexedDB). */
+const isHeic = (f) => /image\/hei[cf]/i.test(f.type || '') || /\.(heic|heif)$/i.test(f.name || '');
+export const HEIC_LIB = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/+esm';
+/** iPhone photos (HEIC/HEIF) → JPEG, so they work in every browser and in the export. */
+export async function heicToJpeg(file) {
+  let blob = null;
+  try { // Safari / iPhone decode HEIC natively
+    const bmp = await createImageBitmap(file); const c = canvas(bmp.width, bmp.height); c.getContext('2d').drawImage(bmp, 0, 0); bmp.close?.();
+    blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.93));
+  } catch {}
+  if (!blob) { // Chrome / Edge / Firefox: free on-device decoder (saved for offline use by the offline setup)
+    const { default: heic2any } = await import(/* @vite-ignore */ HEIC_LIB).catch(() => { throw new Error('iPhone photo (HEIC): the decoder needs internet the first time'); });
+    const out = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.93 }); blob = Array.isArray(out) ? out[0] : out;
+  }
+  return new File([blob], (file.name || 'photo').replace(/\.(heic|heif)$/i, '') + '.jpg', { type: 'image/jpeg', lastModified: file.lastModified });
+}
+
 export async function importFile(file, extra = {}) {
+  if (isHeic(file)) { file = await heicToJpeg(file); extra = { ...extra, handle: null }; }
   const kind = extra.kind || kindOf(file);
   if (!kind) throw new Error(`Unsupported file: ${file.name}`);
   const id = extra.id || uid('ast');
@@ -85,7 +102,7 @@ function loadVideo(url) {
       }
       res(v);
     };
-    v.onerror = () => rej(new Error('Cannot decode video (unsupported codec?)'));
+    v.onerror = () => rej(new Error('Cannot decode this video here. iPhone videos in HEVC (High Efficiency) need HEVC support: on Windows install "HEVC Video Extensions" from the Microsoft Store and use Edge or Chrome, or set iPhone › Settings › Camera › Formats › Most Compatible.'));
   });
 }
 

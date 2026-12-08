@@ -3,7 +3,7 @@
 import { h, clamp, uid } from '../core/util.js';
 import { store } from '../core/store.js';
 import { val } from '../core/keyframes.js';
-import { EFFECT_DEFS, TRANSITIONS, BLEND_MODES, LUT_PRESETS, TEXT_ANIMS, CAPTION_STYLES, FONTS, STEMS } from '../core/defs.js';
+import { EFFECT_DEFS, TRANSITIONS, BLEND_MODES, LUT_PRESETS, TEXT_ANIMS, CAPTION_STYLES, FONTS, LETTER_MOTIONS, TILE_MOTIONS, STEMS } from '../core/defs.js';
 import { newEffect, clipHasAudio, isVisual, maxDuration } from '../core/model.js';
 import * as ops from '../core/ops.js';
 import { section, propRow, field, selectEl, numInput, textInput, colorInput, checkbox, toast, rangeInput } from './common.js';
@@ -252,6 +252,9 @@ function textPanel(c) {
     c.type === 'text' ? field('Fill', h('div.row', selectEl({ solid: 'Solid color', mosaic: '🧩 Mosaic tiles' }, T.fill || 'solid', (v) => ut('Text fill', (t) => (t.fill = v))),
       T.fill === 'mosaic' ? selectEl(MOSAIC_PALETTE_NAMES, T.palette || 'fiesta', (v) => ut('Tile colors', (t) => (t.palette = v))) : null)) : null,
     c.type === 'text' && T.fill === 'mosaic' ? field('Tiles', h('div.row', rangeInput(Math.round((T.tileSize || 1) * 100), 40, 250, 5, (v) => ut('Tile size', (t) => (t.tileSize = v / 100)), 'Tile size'), h('button.btn.small', { title: 'New random tile pattern', onclick: () => ut('Shuffle tiles', (t) => (t.seed = 1 + Math.floor(Math.random() * 99999))) }, '🎲 Shuffle'))) : null,
+    c.type === 'text' ? field('Moving letters', h('div.row', selectEl(LETTER_MOTIONS, T.letters || 'none', (v) => ut('Moving letters', (t) => (t.letters = v))),
+      T.fill === 'mosaic' ? selectEl(TILE_MOTIONS, T.motion || 'none', (v) => ut('Moving tiles', (t) => (t.motion = v))) : null)) : null,
+    c.type === 'text' && ((T.letters && T.letters !== 'none') || (T.fill === 'mosaic' && T.motion && T.motion !== 'none')) ? field('Motion speed', rangeInput(Math.round((T.motionSpeed || 1) * 100), 20, 300, 10, (v) => ut('Motion speed', (t) => (t.motionSpeed = v / 100)), 'Motion speed')) : null,
     field('Stroke', h('div.row', colorInput(T.stroke, (v) => ut('Stroke color', (t) => (t.stroke = v))), numInput(T.strokeWidth, (v) => ut('Stroke width', (t) => (t.strokeWidth = clamp(v, 0, 40))), { step: 0.5 }))),
     field('Background', h('div.row', colorInput(T.bg, (v) => ut('Background', (t) => (t.bg = v))), rangeInput(T.bgOpacity, 0, 100, 1, (v) => ut('Background opacity', (t) => (t.bgOpacity = v)), 'Background opacity'))),
     field('Shadow / glow', h('div.row', colorInput(T.shadowColor || '#000000', (v) => ut('Shadow color', (t) => (t.shadowColor = v))), rangeInput(T.shadow, 0, 80, 1, (v) => ut('Shadow', (t) => (t.shadow = v)), 'Shadow'))),

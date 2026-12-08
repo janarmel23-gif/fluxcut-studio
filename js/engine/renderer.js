@@ -303,12 +303,14 @@ function renderText(clip, local, env) {
     const full = T.content || '';
     lines = (a.chars < 1 ? full.slice(0, Math.round(full.length * a.chars)) : full).split('\n');
   }
-  const key = JSON.stringify([T, lines, active, s, clip.caption?.style, clip.caption?.highlight]);
+  // moving titles: tiles drift / shuffle / change color, letters wave / bounce / swing / pop in one by one
+  const moving = clip.type === 'text' && ((T.motion && T.motion !== 'none') || (T.letters && T.letters !== 'none'));
+  const key = JSON.stringify([T, lines, active, s, clip.caption?.style, clip.caption?.highlight, moving ? Math.round(local * 30) : 0]);
   let ent = textCache.get(clip.id);
   if (ent && ent.key === key) return ent.src;
   const size = T.size * s, ctx0 = scratch('measure', 4, 4)._ctx;
   ctx0.font = fontStr(T, size); if ('letterSpacing' in ctx0) ctx0.letterSpacing = `${T.letterSpacing * s}px`;
-  const lh = size * T.lineHeight, pad = (T.bgOpacity > 0 ? size * 0.35 : size * 0.12) + T.strokeWidth * s + T.shadow * s;
+  const lh = size * T.lineHeight, pad = (T.bgOpacity > 0 ? size * 0.35 : size * 0.12) + T.strokeWidth * s + T.shadow * s + (moving && T.letters && T.letters !== 'none' ? size * 0.3 : 0);
   const widths = lines.map((l) => ctx0.measureText(l).width);
   const tw = Math.max(1, ...widths), th = lh * lines.length;
   const c = ent?.c || canvas(4, 4);
@@ -341,15 +343,39 @@ function renderText(clip, local, env) {
     });
   } else {
     const at = (i) => { const py = pad + lh * (i + 0.5) + size * 0.1; if (T.align === 'left') return ['left', pad, py]; if (T.align === 'right') return ['right', c.width - pad, py]; return ['center', c.width / 2, py]; };
-    lines.forEach((l, i) => { const [al, px, py] = at(i); x.textAlign = al; drawRun(l, px, py, T.color); });
+    const LM = moving ? T.letters : 'none', spd = T.motionSpeed || 1, tt = local * spd;
+    // one line, whole or letter by letter (each letter gets its own little transform)
+    const line = (g, l, i, draw) => {
+      const [al, px, py] = at(i);
+      if (!LM || LM === 'none') { g.textAlign = al; draw(l, px, py); return; }
+      const chars = [...l], cw = chars.map((ch) => g.measureText(ch).width), tot = cw.reduce((a, b) => a + b, 0);
+      let cx = al === 'left' ? px : al === 'right' ? px - tot : px - tot / 2; g.textAlign = 'center';
+      chars.forEach((ch, k) => {
+        const mid = cx + cw[k] / 2, n = k + i * 3; let dy = 0, rot = 0, sc = 1, a = 1;
+        if (LM === 'wave') dy = Math.sin(tt * 4 - n * 0.6) * size * 0.12;
+        else if (LM === 'bounce') dy = -Math.abs(Math.sin(tt * 3 - n * 0.5)) * size * 0.2;
+        else if (LM === 'swing') rot = Math.sin(tt * 3 - n * 0.7) * 0.18;
+        else if (LM === 'popIn') { const u = clamp((local - n * 0.09) / 0.35, 0, 1); sc = u < 1 ? backOut(u) : 1; a = Math.min(1, u * 3); }
+        if (a > 0.01 && sc > 0.01) { g.save(); g.globalAlpha *= a; g.translate(mid, py + dy); g.rotate(rot); g.scale(sc, sc); draw(ch, 0, 0); g.restore(); }
+        cx += cw[k];
+      });
+    };
+    lines.forEach((l, i) => line(x, l, i, (t, px, py) => drawRun(t, px, py, T.color)));
     if (T.fill === 'mosaic') { // letters filled with colorful tiles (white seams between them)
       const m = scratch('mosaicText', c.width, c.height), mx = m._ctx; mx.clearRect(0, 0, c.width, c.height);
       mx.font = x.font; if ('letterSpacing' in mx) mx.letterSpacing = x.letterSpacing; mx.textBaseline = 'middle'; mx.fillStyle = '#000';
-      lines.forEach((l, i) => { const [al, px, py] = at(i); mx.textAlign = al; mx.fillText(l, px, py); });
-      const cell = size * 0.3 * (T.tileSize || 1);
+      lines.forEach((l, i) => line(mx, l, i, (t, px, py) => mx.fillText(t, px, py)));
+      const cell = size * 0.3 * (T.tileSize || 1), TM = moving ? T.motion : 'none';
+      const cols = Math.ceil(c.width / cell) + 1, tw = cols * cell;
+      const tiles = mosaicCanvas(tw, c.height, { cell, gap: Math.max(1, cell * 0.07), gapColor: T.seam || '#ffffff', palette: T.palette || 'fiesta', seed: (T.seed || 7) + (TM === 'shuffle' ? Math.floor(tt * 2.5) : 0) });
       mx.globalCompositeOperation = 'source-in';
-      mx.drawImage(mosaicCanvas(c.width, c.height, { cell, gap: Math.max(1, cell * 0.07), gapColor: T.seam || '#ffffff', palette: T.palette || 'fiesta', seed: T.seed || 7 }), 0, 0);
-      mx.globalCompositeOperation = 'source-over';
+      if (TM === 'colors') mx.filter = `hue-rotate(${Math.round(tt * 90) % 360}deg)`;
+      let src = tiles;
+      if (TM === 'drift') { // two copies side by side, composed first: source-in would wipe the first copy
+        const off = (tt * cell * 0.8) % tw; src = scratch('mosaicDrift', c.width, c.height); src._ctx.drawImage(tiles, -off, 0); src._ctx.drawImage(tiles, tw - off, 0);
+      }
+      mx.drawImage(src, 0, 0);
+      mx.filter = 'none'; mx.globalCompositeOperation = 'source-over';
       x.drawImage(m, 0, 0);
     }
   }

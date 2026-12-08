@@ -25,7 +25,7 @@ export async function importFiles(files) {
 export async function openImportDialog() {
   if (!window.showOpenFilePicker) { fileInput.click(); return; }
   try {
-    const hs = await showOpenFilePicker({ multiple: true, types: [{ description: 'Media', accept: { 'video/*': ['.mp4', '.mov', '.mkv', '.webm', '.m4v'], 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg'], 'audio/*': ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.opus'] } }] });
+    const hs = await showOpenFilePicker({ multiple: true, types: [{ description: 'Media', accept: { 'video/*': ['.mp4', '.mov', '.mkv', '.webm', '.m4v', '.3gp'], 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg', '.heic', '.heif', '.avif'], 'audio/*': ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.opus'] } }] });
     const files = await Promise.all(hs.map(async (hd) => { const f = await hd.getFile(); f._handle = hd; return f; }));
     await importFiles(files);
   } catch (e) { if (e.name !== 'AbortError') fileInput.click(); }
@@ -41,7 +41,7 @@ async function filesFromDrop(dt) {
 }
 
 export function initMediaBin(el) {
-  fileInput = h('input', { type: 'file', multiple: true, accept: 'video/*,image/*,audio/*,.svg', style: { display: 'none' }, onchange: async (e) => { await importFiles([...e.target.files]); e.target.value = ''; } });
+  fileInput = h('input', { type: 'file', multiple: true, accept: 'video/*,image/*,audio/*,.svg,.heic,.heif,.mov', style: { display: 'none' }, onchange: async (e) => { await importFiles([...e.target.files]); e.target.value = ''; } });
   const drop = h('div.bin-drop', { onclick: () => openImportDialog() }, h('div', { style: { fontSize: '20px' } }, '⬆'), h('div', h('b', 'Import media'), ' — click or drop files'), h('div.small.faint', 'MP4 · WebM · MOV · JPG · PNG · WebP · SVG · MP3 · WAV'));
   const filters = h('div.row', { style: { padding: '0 10px 8px', gap: '4px' } }, ['all', 'video', 'image', 'audio'].map((f) => h('button.btn.small' + (filter === f ? '.on' : ''), { onclick: (e) => { filter = f; [...e.target.parentNode.children].forEach((b) => b.classList.toggle('on', b === e.target)); render(); } }, f[0].toUpperCase() + f.slice(1))),
     h('span', { style: { flex: 1 } }), h('button.btn.small' + (proxiesOn() ? '.on' : ''), { title: 'Play back with low-res proxies when available (export always uses originals)', onclick: (e) => { setUseProxies(!proxiesOn()); e.currentTarget.classList.toggle('on', proxiesOn()); toast(proxiesOn() ? 'Proxy playback on' : 'Proxy playback off — full-res originals'); } }, 'Proxy'), h('button.btn.small', { title: 'Generate demo clips, photos and music', onclick: () => document.dispatchEvent(new CustomEvent('fc:demo')) }, '✨ Demo'));

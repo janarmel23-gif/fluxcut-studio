@@ -93,6 +93,7 @@ export function packComplete(level) { const s = packStatus(); return !!s?.comple
 export async function cacheLibraries(onStatus = () => {}) {
   const { MUXERS } = await import('../engine/export.js');
   onStatus('Export engine…'); await Promise.all(Object.values(MUXERS).map((u) => import(/* @vite-ignore */ u)));
+  onStatus('iPhone photo decoder…'); const { HEIC_LIB } = await import('../engine/media.js'); await import(/* @vite-ignore */ HEIC_LIB).catch(() => {});
   onStatus('AI runtime…'); const { loadRuntime } = await import('./models.js'); await loadRuntime();
   onStatus('Fonts…'); return cacheFonts();
 }

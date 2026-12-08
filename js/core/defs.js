@@ -154,15 +154,20 @@ export const LUT_PRESETS = {
 };
 
 export const TEXT_ANIMS = { none: 'None', fade: 'Fade', pop: 'Pop', slideUp: 'Slide Up', slideLeft: 'Slide Left', typewriter: 'Typewriter', zoom: 'Zoom', bounce: 'Bounce', blur: 'Blur In' };
+export const LETTER_MOTIONS = { none: 'Still', wave: '〰 Wave', bounce: '⤒ Bounce', swing: '↻ Swing', popIn: '✦ Pop in one by one' };
+export const TILE_MOTIONS = { none: 'Still', drift: '➜ Drift', shuffle: '🎲 Shuffle', colors: '🌈 Color shift' };
 export const CAPTION_STYLES = { highlight: 'Word Highlight', karaoke: 'Karaoke Fill', pop: 'Word Pop', boxed: 'Boxed Word', plain: 'Plain' };
-export const FONTS = ['Inter', 'Montserrat', 'Bebas Neue', 'Fredoka', 'Poppins', 'Playfair Display', 'Roboto Mono', 'Arial', 'Georgia', 'Impact'];
+export const FONTS = ['Inter', 'Montserrat', 'Bebas Neue', 'Fredoka', 'Baloo 2', 'Lilita One', 'Luckiest Guy', 'Titan One', 'Paytone One', 'Bungee', 'Righteous', 'Chewy', 'Bangers', 'Pacifico', 'Poppins', 'Playfair Display', 'Roboto Mono', 'Arial', 'Georgia', 'Impact'];
 export const STEMS = { full: 'Full mix', vocals: 'Vocals (dialogue)', music: 'Music / Instruments', sfx: 'SFX / Ambience' };
 export const STICKERS = ['🔥', '⭐', '❤️', '😂', '👍', '🎉', '✨', '💥', '👀', '🚀', '✅', '❗', '🎵', '💡', '😎', '📍'];
 
 export const ASPECTS = { '16:9': [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 1080], '4:5': [1080, 1350], '4:3': [1440, 1080], '21:9': [2520, 1080] };
 
 export const TEXT_PRESETS = {
-  mosaic: { name: 'Mosaic title', text: { content: 'LOVE', size: 220, weight: 700, font: 'Fredoka', fill: 'mosaic', palette: 'fiesta', tileSize: 1, seed: 7, color: '#2e3192', stroke: '#ffffff', strokeWidth: 5, shadow: 18, shadowColor: '#00000066', letterSpacing: 4, animIn: 'pop', animOut: 'fade' } },
+  mosaic: { name: 'Mosaic title', text: { content: 'LOVE', size: 220, weight: 700, font: 'Fredoka', fill: 'mosaic', palette: 'fiesta', tileSize: 1, seed: 7, letters: 'wave', motion: 'drift', motionSpeed: 1, color: '#2e3192', stroke: '#ffffff', strokeWidth: 5, shadow: 18, shadowColor: '#00000066', letterSpacing: 4, animIn: 'pop', animOut: 'fade' } },
+  mosaicPop: { name: 'Mosaic pop-in', text: { content: 'MABUHAY', size: 200, weight: 700, font: 'Fredoka', fill: 'mosaic', palette: 'tropical', tileSize: 1, seed: 31, letters: 'popIn', motion: 'shuffle', motionSpeed: 1, color: '#2e3192', stroke: '#ffffff', strokeWidth: 5, shadow: 18, shadowColor: '#00000066', letterSpacing: 4, animIn: 'none', animOut: 'fade' } },
+  mosaicBubble: { name: 'Bubble tiles', text: { content: 'FIESTA!', size: 190, weight: 400, font: 'Luckiest Guy', fill: 'mosaic', palette: 'sunset', tileSize: 1.1, seed: 52, letters: 'bounce', motion: 'colors', motionSpeed: 0.8, color: '#7c2d12', stroke: '#ffffff', strokeWidth: 6, shadow: 16, shadowColor: '#00000066', letterSpacing: 3, animIn: 'pop', animOut: 'fade' } },
+  mosaicBlock: { name: 'Block tiles', text: { content: 'ISLANDS', size: 170, weight: 400, font: 'Bungee', fill: 'mosaic', palette: 'ocean', tileSize: 0.9, seed: 77, letters: 'swing', motion: 'drift', motionSpeed: 1, color: '#0c4a6e', stroke: '#ffffff', strokeWidth: 5, shadow: 14, shadowColor: '#00000066', letterSpacing: 2, animIn: 'zoom', animOut: 'fade' } },
   mosaicSub: { name: 'Mosaic subtitle', y: 190, text: { content: 'OUR PRESENTATION', size: 84, weight: 700, font: 'Fredoka', color: '#2e3192', bg: '#ffffff', bgOpacity: 100, letterSpacing: 2, animIn: 'slideUp', animOut: 'fade' } },
   title: { name: 'Title', text: { content: 'Your Title', size: 120, weight: 800, font: 'Montserrat', color: '#ffffff', stroke: '#000000', strokeWidth: 0, shadow: 12, animIn: 'pop', animOut: 'fade' } },
   subtitle: { name: 'Subtitle', y: 380, text: { content: 'Subtitle text', size: 54, weight: 600, font: 'Inter', color: '#ffffff', bg: '#000000', bgOpacity: 55, animIn: 'fade', animOut: 'fade' } },
