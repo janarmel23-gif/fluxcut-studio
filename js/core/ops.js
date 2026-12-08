@@ -18,7 +18,7 @@ export function addAssetClip(assetId, trackId, start, opts = {}) {
   return ids;
 }
 export function _addAssetClip(p, a, trackId, start, opts = {}) {
-  const dur = opts.duration || (a.kind === 'image' ? 5 : a.duration);
+  const dur = opts.duration || (a.kind === 'image' ? photoDuration(p) : a.duration);
   const kind = a.kind === 'audio' ? 'audio' : 'video';
   let tr = trackId ? getTrack(p, trackId) : null;
   if (!tr || (kind === 'audio') !== (tr.kind === 'audio') || tr.locked) tr = nextFreeTrack(p, kind, start, dur) || addTrackTo(p, kind);
@@ -274,3 +274,83 @@ export function nudge(dx) {
 export function selectAll() { store.select(Object.keys(S().clips)); }
 export function totalDuration() { return projectDuration(S()); }
 export { clamp };
+
+// ── Durations for photos (and titles / shapes): type a length instead of trimming by hand ──
+/** Default length for new photos, in seconds (project setting). */
+export const photoDuration = (p = S()) => p.settings.photoDuration || 5;
+/** "5", "5s", "1:30", "2m", "1m 30s", "0:01:30" → seconds (NaN if unreadable). */
+export function parseDuration(txt) {
+  const t = String(txt ?? '').trim().toLowerCase().replace(',', '.');
+  if (!t) return NaN;
+  if (/^\d+(\.\d+)?$/.test(t)) return Number(t);
+  if (/^\d+(:\d{1,2}(\.\d+)?){1,2}$/.test(t)) return t.split(':').reduce((acc, x) => acc * 60 + Number(x), 0);
+  const m = t.match(/^(?:(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?))?\s*(?:(\d+(?:\.\d+)?)\s*(?:m|min|mins|minutes?))?\s*(?:(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds?))?$/);
+  if (!m || (!m[1] && !m[2] && !m[3])) return NaN;
+  return (Number(m[1]) || 0) * 3600 + (Number(m[2]) || 0) * 60 + (Number(m[3]) || 0);
+}
+/** 90 → "1:30", 5 → "5s", 2.5 → "2.5s" */
+export function fmtDuration(sec) {
+  const r = Math.round(sec * 100) / 100;
+  if (r < 60) return `${r}s`;
+  const m = Math.floor(r / 60), s2 = Math.round((r - m * 60) * 100) / 100;
+  return `${m}:${String(s2).padStart(s2 < 10 ? 2 : 1, '0')}`;
+}
+const STILL = new Set(['image', 'text', 'shape', 'solid']);
+export const isStill = (c) => !!c && STILL.has(c.type);
+/** Change one clip's length in-place: keyframes (Ken Burns, fades) stretch with it. */
+function resizeClip(c, d) {
+  const k = d / c.duration;
+  for (const [key, pr] of Object.entries(c.props)) if (key !== 'speed' && pr?.k?.length) for (const kf of pr.k) kf.t *= k;
+  for (const fx of c.effects || []) for (const pr of Object.values(fx.params || {})) if (pr?.k?.length) for (const kf of pr.k) kf.t *= k;
+  if (c.transitionIn) c.transitionIn.duration = Math.min(c.transitionIn.duration, d / 2);
+  c.duration = d;
+}
+/** Set the length of clips; with ripple, clips after each one on the same track move so nothing overlaps or leaves a gap. */
+export function setDurations(ids, sec, ripple = true) {
+  const d = Math.max(1 / fps(), snapT(sec));
+  const sel = ids.map((id) => S().clips[id]).filter(isStill);
+  if (!sel.length || !isFinite(d)) return 0;
+  store.commit(sel.length > 1 ? `Set ${sel.length} durations to ${fmtDuration(d)}` : `Duration ${fmtDuration(d)}`, (p) => {
+    // per track, left to right, so each shift accounts for the ones before it
+    const byTrack = {};
+    for (const c0 of sel) (byTrack[c0.trackId] ||= []).push(p.clips[c0.id]);
+    for (const [tid, list] of Object.entries(byTrack)) {
+      list.sort((a, b) => a.start - b.start);
+      for (const c of list) {
+        const oldEnd = clipEnd(c), delta = d - c.duration;
+        if (Math.abs(delta) < 1e-6) continue;
+        if (ripple) for (const o of trackClips(p, tid)) if (o.id !== c.id && o.start >= oldEnd - 1e-6) o.start = snapT(o.start + delta);
+        resizeClip(c, d);
+      }
+    }
+  });
+  return sel.length;
+}
+/** Every photo in the project gets the same length. */
+export function setAllPhotoDurations(sec, ripple = true) {
+  return setDurations(Object.values(S().clips).filter((c) => c.type === 'image').map((c) => c.id), sec, ripple);
+}
+/** All photos one after another on one track, in their current order (earliest first), no gaps. Optionally set their length too. */
+export function lineUpPhotos(sec = null) {
+  const p0 = S(); const photos = Object.values(p0.clips).filter((c) => c.type === 'image');
+  if (!photos.length) return 0;
+  const trackIdx = (c) => p0.tracks.findIndex((t) => t.id === c.trackId);
+  photos.sort((a, b) => a.start - b.start || trackIdx(b) - trackIdx(a));
+  const d = sec != null && isFinite(sec) ? Math.max(1 / fps(), snapT(sec)) : null;
+  store.commit('Line up photos', (p) => {
+    const ids = new Set(photos.map((c) => c.id));
+    // main track = the video track holding most photos (ties: the lowest one)
+    const count = {}; for (const c of photos) count[c.trackId] = (count[c.trackId] || 0) + 1;
+    const vids = p.tracks.filter((t) => t.kind === 'video');
+    const main = vids.slice().reverse().sort((a, b) => (count[b.id] || 0) - (count[a.id] || 0))[0] || addTrackTo(p, 'video');
+    let t = Math.min(...photos.map((c) => c.start));
+    for (const c0 of photos) {
+      const c = p.clips[c0.id];
+      if (d) resizeClip(c, d);
+      c.trackId = main.id; c.start = snapT(t); t = clipEnd(c);
+    }
+    // anything else already on that track that now collides goes after the photos
+    for (const o of trackClips(p, main.id)) if (!ids.has(o.id) && o.start < t && clipEnd(o) > Math.min(...photos.map((c) => p.clips[c.id].start))) { o.start = snapT(t); t = clipEnd(o); }
+  });
+  return photos.length;
+}

@@ -47,6 +47,7 @@ export function rebuild() {
     h('b.grow', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.name),
     h('span.faint.small', c.type.toUpperCase()), store.ui.selection.size > 1 ? h('span.faint.small', ` +${store.ui.selection.size - 1}`) : null);
   body.appendChild(hdr);
+  if (ops.isStill(c)) body.appendChild(durationPanel(c));
 
   if (c.type === 'text' || c.type === 'caption') body.appendChild(textPanel(c));
   if (c.type === 'caption') body.appendChild(captionPanel(c));
@@ -90,6 +91,37 @@ export function rebuild() {
   body.appendChild(transitionPanel(c));
 }
 
+/** Type how long a photo (or title) stays on screen instead of trimming it by hand. */
+function durationPanel(c) {
+  const p = store.project;
+  const ids = () => [...store.ui.selection].filter((id) => ops.isStill(store.project.clips[id]));
+  const ripple = () => store.ui.durRipple !== false;
+  const photos = Object.values(p.clips).filter((x) => x.type === 'image').length;
+  const what = c.type === 'image' ? 'photo' : 'clip';
+  const msg = h('div.small.muted', 'Type 5, 5s, 1:30 or 2m');
+  const read = () => { const v = ops.parseDuration(inp.value); if (!(v > 0)) { msg.textContent = '⚠ Type a length like 5, 5s, 1:30 or 2m'; msg.classList.add('warn'); return null; } msg.classList.remove('warn'); msg.textContent = 'Type 5, 5s, 1:30 or 2m'; return v; };
+  const apply = (v) => { if (!(v > 0)) return; const n = ops.setDurations(ids().length ? ids() : [c.id], v, ripple()); if (n > 1) toast(`${n} clips set to ${ops.fmtDuration(v)}`, 'ok'); };
+  const inp = h('input', { type: 'text', value: ops.fmtDuration(c.duration), style: { width: '90px' }, title: 'How long it stays on screen', inputmode: 'decimal' });
+  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { const v = read(); if (v) { apply(v); inp.blur(); } } });
+  inp.addEventListener('change', () => { const v = read(); if (v) apply(v); });
+  refreshers.push(() => { const cl = store.project.clips[c.id]; if (cl && document.activeElement !== inp) inp.value = ops.fmtDuration(cl.duration); });
+  const quick = h('div.row.wrap', { style: { gap: '4px', marginTop: '4px' } }, [['3s', 3], ['5s', 5], ['10s', 10], ['15s', 15], ['30s', 30], ['1 min', 60]].map(([l, v]) =>
+    h('button.btn.small', { onclick: () => { inp.value = ops.fmtDuration(v); apply(v); } }, l)));
+  const sel = ids().length;
+  const newDef = h('input', { type: 'text', value: ops.fmtDuration(ops.photoDuration(p)), style: { width: '70px' }, title: 'Length given to photos you add from now on' });
+  newDef.addEventListener('keydown', (e) => e.stopPropagation());
+  newDef.addEventListener('change', () => { const v = ops.parseDuration(newDef.value); if (v > 0) { store.commit('Default photo length', (pp) => (pp.settings.photoDuration = v)); toast(`New photos will be ${ops.fmtDuration(v)}`, 'ok'); } else newDef.value = ops.fmtDuration(ops.photoDuration(store.project)); });
+  return section('⏱ Duration', [
+    field(sel > 1 ? `Length (${sel} selected)` : 'Length', h('div.row', inp, h('button.btn.small.primary', { onclick: () => { const v = read(); if (v) apply(v); } }, 'Set'))),
+    quick, msg,
+    h('div.row', { style: { margin: '6px 0 2px' } }, checkbox('Move the clips after it (no gaps, no overlaps)', ripple(), (v) => store.setUI({ durRipple: v }))),
+    photos > 1 ? h('div.row.wrap', { style: { gap: '4px', marginTop: '6px' } },
+      h('button.btn.small', { title: 'Every photo in the project gets this length', onclick: () => { const v = read(); if (!v) return; const n = ops.setAllPhotoDurations(v, ripple()); toast(`All ${n} photos set to ${ops.fmtDuration(v)}`, 'ok'); } }, `🖼 All ${photos} photos`),
+      h('button.btn.small', { title: 'Put all photos one after another on one track, earliest first, with this length and no gaps', onclick: () => { const v = read(); if (!v) return; const n = ops.lineUpPhotos(v); toast(`${n} photos lined up, ${ops.fmtDuration(v)} each`, 'ok'); } }, '⇶ Line up all photos')) : null,
+    field('New photos', h('div.row', newDef, h('span.small.muted', 'default length'))),
+  ], { key: 'duration' });
+}
+
 function projectSettings() {
   const p = store.project, s = p.settings;
   const wrap = h('div');
@@ -97,6 +129,7 @@ function projectSettings() {
   wrap.appendChild(section('Sequence Settings', [
     field('Resolution', h('div.row', numInput(s.width, (v) => store.commit('Width', (pp) => (pp.settings.width = clamp(Math.round(v), 16, 7680))), { step: 2 }), '×', numInput(s.height, (v) => store.commit('Height', (pp) => (pp.settings.height = clamp(Math.round(v), 16, 7680))), { step: 2 }))),
     field('Frame rate', selectEl({ 23.976: '23.976', 24: '24', 25: '25', 29.97: '29.97', 30: '30', 50: '50', 60: '60' }, String(s.fps), (v) => store.commit('Frame rate', (pp) => (pp.settings.fps = Number(v))))),
+    field('Photo length', (() => { const i = h('input', { type: 'text', value: ops.fmtDuration(ops.photoDuration(p)), style: { width: '80px' }, title: 'Length given to new photos: 5, 5s, 1:30 or 2m' }); i.addEventListener('keydown', (e) => e.stopPropagation()); i.addEventListener('change', () => { const v = ops.parseDuration(i.value); if (v > 0) store.commit('Default photo length', (pp) => (pp.settings.photoDuration = v)); else i.value = ops.fmtDuration(ops.photoDuration(store.project)); }); return i; })()),
     field('Background', colorInput(s.background, (v) => store.commit('Background', (pp) => (pp.settings.background = v)))),
     field('Master gain', h('div.row', rangeInput(p.master.gainDb, -30, 12, 0.5, (v) => store.commit('Master gain', (pp) => (pp.master.gainDb = v)), 'Master gain'), h('span.small.muted', `${p.master.gainDb} dB`))),
   ], { key: 'seq' }));

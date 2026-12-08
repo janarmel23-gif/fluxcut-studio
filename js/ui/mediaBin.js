@@ -30,7 +30,7 @@ function placeOnTimeline(ids) {
     for (const id of ids) {
       const a = p.assets[id]; if (!a) continue;
       if (a.kind === 'audio') { ops._addAssetClip(p, a, null, at); at += a.duration || 0; continue; }
-      const d = a.kind === 'image' ? 4 : a.duration;
+      const d = a.kind === 'image' ? ops.photoDuration(p) : a.duration;
       ops._addAssetClip(p, a, null, t, { duration: d }); t += d;
     }
   });
