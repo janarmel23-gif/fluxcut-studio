@@ -4,6 +4,7 @@ import { h } from '../core/util.js';
 import { store } from '../core/store.js';
 import { EFFECT_DEFS, TRANSITIONS, TRANSITION_GROUPS, TEXT_PRESETS, LUT_PRESETS, STICKERS } from '../core/defs.js';
 import { transitionCard, effectCard } from './fxPreview.js';
+import { openThemePicker, themeLibraryCards } from './themePicker.js';
 import { newEffect } from '../core/model.js';
 import * as ops from '../core/ops.js';
 import { section, toast } from './common.js';
@@ -23,12 +24,20 @@ export function initLibrary(el) {
     const order = [...new Set([...TEXT_GROUPS.flatMap(([, ks]) => ks), ...Object.keys(TEXT_PRESETS)])].filter((k) => TEXT_PRESETS[k]);
     const tpl = h('div.txt-grid.lib-txt', Object.keys(TEXT_TEMPLATES).map((k) => templateCard(k, { compact: true, onPick: (key) => insertTemplate(key) })));
     const grid = h('div.txt-grid.lib-txt', order.map((k) => { const el = textCard(k, { compact: true, onPick: (key) => insertText(key) }); el.draggable = true; el.addEventListener('dragstart', (e) => e.dataTransfer.setData('fc/text', k)); return el; }));
-    return section('Text & Titles', [h('button.btn.primary.txt-open', { onclick: openTextPicker, title: 'Type your words and see them in every style' }, '𝐓 Add text… (type & preview)'), h('div.small.faint', { style: { margin: '6px 0' } }, 'Click a style to add it at the playhead · hover to see it move · drag onto the timeline'), h('div.txt-gh', '✨ Animated posters'), tpl, h('div.txt-gh', { style: { marginTop: '10px' } }, 'Text styles'), grid], { key: 'lib-text' });
+    return section('Text & Titles', [h('button.btn.primary.txt-open', { onclick: openTextPicker, title: 'Type your words and see them in every style' }, '𝐓 Add text… (type & preview)'), h('div.small.faint', { style: { margin: '6px 0' } }, 'Click a style to add it at the playhead · hover to see it move · drag onto the timeline'), h('div.txt-gh', 'Text styles (no background)'), grid, h('div.txt-gh', { style: { marginTop: '10px' } }, '✨ Animated posters (with background)'), tpl], { key: 'lib-text' });
   };
   let txt = textSect(); body.appendChild(txt);
   store.on('project', () => { const s = store.project.settings; const k = s.width + 'x' + s.height; if (k !== txt._k) { const n = textSect(); n._k = k; txt.replaceWith(n); txt = n; } });
   txt._k = store.project.settings.width + 'x' + store.project.settings.height;
 
+  const themeSect = () => section('🎨 Themes & backgrounds', [
+    h('button.btn.primary.txt-open', { onclick: openThemePicker, title: 'Bigger previews, and type your own title' }, '🎨 Open themes… (type your title)'),
+    h('div.small.faint', { style: { margin: '6px 0' } }, 'Christmas, New Year, birthday, wedding and more. 🖼 Background goes behind your photos, ✨ Overlay adds moving decorations on top, 🎬 Title card adds a 5 s title. Hover to preview.'),
+    h('div.txt-grid.lib-txt.theme-lib', themeLibraryCards()),
+  ], { key: 'lib-themes' });
+  let thm = themeSect(); txt.after(thm);
+  store.on('project', () => { const s = store.project.settings, k = s.width + 'x' + s.height; if (k !== thm._k) { const n = themeSect(); n._k = k; thm.replaceWith(n); thm = n; } });
+  thm._k = store.project.settings.width + 'x' + store.project.settings.height;
   const subhead = (t) => h('div.txt-gh', { style: { margin: '10px 0 6px' } }, t);
   const hint = (t) => h('div.small.faint', { style: { margin: '2px 0 4px' } }, t);
   const addTr = (k) => { if (needSel()) { ops.setTransition(k); toast(`${TRANSITIONS[k]} added to the start of the selected clip`, 'ok'); } };

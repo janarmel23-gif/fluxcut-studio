@@ -10,6 +10,7 @@ import { section, propRow, field, selectEl, numInput, textInput, colorInput, che
 import { parseCube } from '../engine/gl.js';
 import { clearTextCache } from '../engine/renderer.js';
 import { MOSAIC_PALETTE_NAMES } from '../engine/mosaic.js';
+import { THEMES } from '../engine/themes.js';
 import { srcTime } from '../core/model.js';
 import { VOICE_PRESETS } from '../engine/loudness.js';
 
@@ -326,6 +327,11 @@ function captionPanel(c) {
 
 function shapePanel(c) {
   const S = c.shape; const us = (label, fn) => { upd(label, (cl) => fn(cl.shape)); clearTextCache(c.id); };
+  if (S.kind === 'theme') return section('🎨 Theme layer', [
+    field('Theme', selectEl(Object.fromEntries(Object.entries(THEMES).map(([k, t]) => [k, `${t.emoji} ${t.name}`])), S.theme, (v) => us('Theme', (s) => (s.theme = v)))),
+    field('Layer', selectEl({ bg: '🖼 Background (behind)', overlay: '✨ Overlay (decorations on top)' }, S.part, (v) => us('Theme layer', (s) => (s.part = v)))),
+    h('div.small.muted', 'Tip: set its length in ⏱ Duration, or drag its edges on the timeline. Overlays are see-through, so your photos show underneath.'),
+  ], { key: 'shape' });
   return section('Shape / Sticker', [
     field('Kind', selectEl({ rect: 'Rectangle', ellipse: 'Ellipse', triangle: 'Triangle', star: 'Star', arrow: 'Arrow', mosaic: '🧩 Mosaic tiles', sticker: 'Sticker (emoji)' }, S.kind, (v) => us('Shape kind', (s) => (s.kind = v)))),
     S.kind === 'mosaic' ? field('Tiles', h('div.row', selectEl(MOSAIC_PALETTE_NAMES, S.palette || 'fiesta', (v) => us('Tile colors', (s) => (s.palette = v))), numInput(S.tile || 90, (v) => us('Tile size', (s) => (s.tile = clamp(v, 10, 600))), { step: 5 }), h('button.btn.small', { title: 'New random tile pattern', onclick: () => us('Shuffle tiles', (s) => (s.seed = 1 + Math.floor(Math.random() * 99999))) }, '🎲'))) : null,

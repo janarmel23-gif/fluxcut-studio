@@ -9,6 +9,7 @@ import { runtime, videoFor, syncVideo, ensureRuntime } from './media.js';
 import { gpuPass } from './gl.js';
 import { mixTransition, splitRGB } from './transitions.js';
 import { mosaicCanvas } from './mosaic.js';
+import { drawTheme } from './themes.js';
 
 export const evalParams = (fx, local) => { const o = {}; for (const [k, p] of Object.entries(fx.params)) o[k] = val(p, local); return o; };
 
@@ -505,7 +506,7 @@ function renderShape(clip, env, local = 0) {
   const S = clip.shape, s = Math.min(2, env.scale * 1.25);
   // moving mosaic tiles: 'shuffle' re-deals the tiles, 'scroll' slides them sideways
   const mv = S.kind === 'mosaic' && S.motion && S.motion !== 'none' ? S.motion : '';
-  const tstep = mv === 'shuffle' ? Math.floor(local * 2 * (S.speed || 1)) : mv === 'scroll' ? Math.round(local * 30) : 0;
+  const tstep = S.kind === 'theme' ? Math.round(local * 30) : mv === 'shuffle' ? Math.floor(local * 2 * (S.speed || 1)) : mv === 'scroll' ? Math.round(local * 30) : 0;
   const key = JSON.stringify([S, s, tstep]);
   let ent = shapeCache.get(clip.id); if (ent && ent.key === key) return ent.src;
   const c = ent?.c || canvas(4, 4); const pad = (S.strokeWidth || 0) * s + 2;
@@ -522,9 +523,10 @@ function renderShape(clip, env, local = 0) {
     if (mv === 'scroll') { const tw = Math.ceil(w / cell + 1) * cell, tiles = mosaicCanvas(tw, h, opts), off = ((((tstep / 30) * cell * 0.8 * (S.speed || 1)) % tw) + tw) % tw; x.drawImage(tiles, -off, 0); x.drawImage(tiles, tw - off, 0); }
     else x.drawImage(mosaicCanvas(w, h, opts), 0, 0);
     x.restore(); }
+  else if (S.kind === 'theme') { x.save(); x.beginPath(); x.rect(0, 0, w, h); x.clip(); drawTheme(x, S.theme, S.part, w, h, tstep / 30); x.restore(); }
   else if (S.kind === 'sticker') { x.font = `${Math.min(w, h) * 0.9}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(S.emoji || '⭐', w / 2, h / 2 + h * 0.04); }
   else x.roundRect ? x.roundRect(0, 0, w, h, (S.radius || 0) * s) : x.rect(0, 0, w, h);
-  if (S.kind !== 'sticker' && S.kind !== 'ring' && S.kind !== 'mosaic') { x.fill(); if (S.strokeWidth > 0) x.stroke(); }
+  if (S.kind !== 'sticker' && S.kind !== 'ring' && S.kind !== 'mosaic' && S.kind !== 'theme') { x.fill(); if (S.strokeWidth > 0) x.stroke(); }
   const src = { img: c, w: c.width / s, h: c.height / s };
   shapeCache.set(clip.id, { key, c, src }); return src;
 }

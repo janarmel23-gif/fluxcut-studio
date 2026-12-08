@@ -14,6 +14,7 @@ import { generateDemoMedia } from '../engine/demo.js';
 import { initMediaBin, importFiles, openImportDialog } from './mediaBin.js';
 import { initResponsive } from './mobile.js';
 import { initPWA, installButton, installApp } from './pwa.js';
+import { initUpdates, checkForUpdates, currentVersion, fmtVersion } from './updates.js';
 import { initTimeline, zoom, zoomFit } from './timeline.js';
 import { initViewer, captureFrame } from './viewer.js';
 import { initInspector } from './inspector.js';
@@ -22,6 +23,7 @@ import { initMixer } from './mixer.js';
 import { initAIPanel } from './aiPanel.js';
 import { initLibrary } from './library.js';
 import { openTextPicker, insertText } from './textPicker.js';
+import { openThemePicker } from './themePicker.js';
 document.addEventListener('fc:add-text', () => openTextPicker());
 import { initHighlightsPanel } from './highlightsPanel.js';
 import { initTutorialPanel } from './tutorialPanel.js';
@@ -49,6 +51,8 @@ export function initApp() {
   initPersistence();
   initResponsive({ showLeft, exportDialog });
   initPWA({ onFiles: (files) => importFiles(files) });
+  initUpdates();
+  document.addEventListener('fc:save-now', async (e) => { try { await save(false); } finally { e.detail?.done?.(); } });
   initOfflineSetup(); // installed PC app: saves everything once so it works with no internet
   document.addEventListener('fc:tab', (e) => showLeft(e.detail));
   document.addEventListener('fc:workspace', (e) => setWorkspace(e.detail));
@@ -105,14 +109,14 @@ function buildTopbar() {
       { label: 'Split at playhead', key: 'Ctrl+K', action: () => ops.splitAt() }, { label: 'Split all tracks', key: 'Ctrl+Shift+K', action: () => ops.splitAt(store.ui.time, true) },
       { label: 'Detach audio', key: 'Ctrl+Shift+D', action: () => toast(ops.detachAudio() ? 'Audio detached' : 'Select a video clip with audio') },
       { label: 'Link / Unlink', key: 'Ctrl+L', action: ops.toggleLink }, { label: 'Group', key: 'Ctrl+G', action: ops.group }, { label: 'Ungroup', key: 'Ctrl+Shift+G', action: ops.ungroup },
-      '-', { label: 'Add text…', key: 'T', action: openTextPicker }, { label: 'Add plain title', action: () => insertText('title') }, { label: 'Add adjustment layer', action: () => ops.addGenerated('adjustment') },
+      '-', { label: 'Add text…', key: 'T', action: openTextPicker }, { label: 'Themes & backgrounds…', action: openThemePicker }, { label: 'Add plain title', action: () => insertText('title') }, { label: 'Add adjustment layer', action: () => ops.addGenerated('adjustment') },
       { label: 'Ken Burns on selection', action: () => ops.kenBurns() }, { label: 'Freeze frame → Image Studio', key: 'F', action: () => freezeFrame(captureFrame) },
       '-', { label: 'Add marker', key: 'M', action: () => ops.addMarker() }, { label: 'Set In', key: 'I', action: () => ops.setInOut('in') }, { label: 'Set Out', key: 'O', action: () => ops.setInOut('out') },
     ]),
     menu('View', [
       { label: 'Zoom timeline in', key: '+', action: () => zoom(1.4) }, { label: 'Zoom timeline out', key: '-', action: () => zoom(1 / 1.4) }, { label: 'Zoom to fit', key: '\\', action: zoomFit },
       { label: 'Toggle safe zones', key: "'", action: () => store.setUI({ safeZones: !store.ui.safeZones }) },
-      '-', { label: 'Keyboard shortcuts', key: '?', action: shortcutsDialog }, { label: 'About FluxCut', action: aboutDialog },
+      '-', { label: 'Keyboard shortcuts', key: '?', action: shortcutsDialog }, { label: 'Check for updates…', action: () => checkForUpdates(true) }, { label: 'About FluxCut', action: aboutDialog },
     ]),
     menu('AI', [
       { label: '✨ Ask AI (type what you want)…', key: 'Ctrl+J', action: () => openCommandBar() },
@@ -458,6 +462,7 @@ function shortcutsDialog() {
 function aboutDialog() {
   modal('About FluxCut Studio', h('div', h('p', 'A hybrid AI + manual non-linear editor and photo studio that runs entirely in your browser. Media never leaves your machine; the built-in AI runs on your device: algorithms work instantly, and free models (Whisper, Kokoro voice, Opus-MT / M2M100 translation, MODNet, Tesseract) download once and then work offline. No account or subscription.'),
     h('p', h('b', 'Created by: Jan Armel J. Ajeno')),
+    h('p.small', `Version: ${fmtVersion(currentVersion())}`),
     h('p.small.muted', 'Rendering: Canvas 2D + WebGL shaders · Audio: Web Audio · Export: WebCodecs + mp4-muxer / webm-muxer · Storage: IndexedDB.')), [{ label: 'Close' }]);
 }
 export { audio, section, ASPECTS, clipEnd };

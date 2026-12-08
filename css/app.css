@@ -497,3 +497,19 @@ body.mobile .offline-chip .oc-extra, body.compact .offline-chip .oc-extra { disp
 .ok-text { color: #86efac; }
 .small.warn, .warn.small { color: var(--warn); }
 body.mobile .offline-card { bottom: calc(70px + env(safe-area-inset-bottom)); right: 8px; width: calc(100vw - 16px); }
+
+/* update available bar */
+.update-bar { position: fixed; left: 50%; top: 52px; transform: translateX(-50%); z-index: 900; display: flex; align-items: center; gap: 10px; max-width: min(760px, 94vw); padding: 8px 10px 8px 14px; border-radius: 12px; background: var(--panel2, #22222e); border: 1px solid var(--accent, #7c5cff); box-shadow: 0 10px 30px #0008; font-size: 13px; }
+.update-bar.hidden { display: none; }
+.update-bar .upd-ic { font-size: 18px; }
+.update-bar .upd-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.update-bar .upd-msg { color: var(--muted, #9aa0b4); font-size: 12px; }
+
+/* themes */
+.theme-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.theme-lib { grid-template-columns: 1fr; }
+.theme-card { cursor: default; }
+.theme-btns { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 8px; }
+.theme-btns .btn { flex: 1 1 auto; font-size: 11px; padding: 3px 6px; }
+.theme-card.compact .theme-btns .btn { font-size: 10.5px; }
+.add-theme-btn { margin-right: 6px; }

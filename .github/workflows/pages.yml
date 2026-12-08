@@ -42,6 +42,9 @@ jobs:
           mkdir -p _site
           cp -r index.html manifest.webmanifest sw.js css js assets .nojekyll _site/
           node scripts/precache.mjs _site
+          node -e "const fs=require('fs');fs.writeFileSync('_site/version.json',JSON.stringify({version:process.env.GITHUB_SHA.slice(0,7),date:new Date().toISOString(),message:(process.env.MSG||'').split('\n')[0].slice(0,120)}))"
+        env:
+          MSG: ${{ github.event.head_commit.message }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

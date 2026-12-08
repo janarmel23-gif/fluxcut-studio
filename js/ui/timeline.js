@@ -6,6 +6,7 @@ import { val, addKey } from '../core/keyframes.js';
 import { trackClips, clipEnd, projectDuration, srcTime, maxDuration, clipHasAudio, getTrack, isVisual, srcSpan } from '../core/model.js';
 import * as ops from '../core/ops.js';
 import { openTextPicker } from './textPicker.js';
+import { openThemePicker } from './themePicker.js';
 import { runtime, thumbAt, mediaEvents } from '../engine/media.js';
 import { clipGainAt, audio } from '../engine/audio.js';
 import { transport } from '../engine/playback.js';
@@ -47,6 +48,7 @@ export function initTimeline(el) {
       (toggles.showEnvelopes = h('button.ibtn', { title: 'Show volume envelopes / keyframes', onclick: () => store.setUI({ showEnvelopes: !store.ui.showEnvelopes }) }, '〰'))),
     h('div.grp',
       h('button.btn.small.primary.add-text-btn', { title: 'Add text: see every style before you insert it (T)', onclick: openTextPicker }, '𝐓 Add text'),
+      h('button.btn.small.add-theme-btn', { title: 'Themes & backgrounds: Christmas, birthday, wedding and more, as a background, overlay or title card', onclick: openThemePicker }, '🎨 Themes'),
       h('button.ibtn', { title: 'Add video track', onclick: () => ops.addTrack('video') }, '+V'),
       h('button.ibtn', { title: 'Add an empty text track (a new row). To add words, use 𝐓 Add text', onclick: () => ops.addTrack('text') }, '+T'),
       h('button.ibtn', { title: 'Add adjustment track', onclick: () => ops.addTrack('adjustment') }, '+FX'),

@@ -3,7 +3,7 @@
 // pinned CDN libraries and fonts are cache-first in their own cache, which app updates keep,
 // so the installed app stays fully offline-capable after updating. Media never goes through
 // here — it lives in IndexedDB / OPFS / linked files. AI model weights keep their own caches.
-const CACHE = 'fluxcut-v4';
+const CACHE = 'fluxcut-v5';
 const CDN_CACHE = 'fluxcut-cdn';
 const CORE = ['./', 'index.html', 'css/app.css', 'js/main.js', 'manifest.webmanifest', 'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png'];
 const CDN = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net', 'esm.sh', 'esm.run', 'unpkg.com'];
@@ -43,11 +43,14 @@ self.addEventListener('fetch', (e) => {
 async function networkFirst(req) {
   const cache = await caches.open(CACHE);
   try {
-    const res = await fetch(req);
-    if (res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {});
+    // no-cache: always ask the server (cheap 304 when unchanged), so a new version shows up
+    // on the next launch instead of after the browser's 10-minute HTTP cache
+    const res = req.mode === 'navigate' ? await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : await fetch(req, { cache: req.cache === 'no-store' ? 'no-store' : 'no-cache' });
+    if (res.ok && res.type === 'basic' && !req.url.includes('version.json')) cache.put(req, res.clone()).catch(() => {});
+    else if (res.ok && req.url.includes('version.json')) cache.put(new URL('version.json', self.location).href, res.clone()).catch(() => {});
     return res;
   } catch (err) {
-    const hit = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
+    const hit = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true })) || (req.url.includes('version.json') ? await cache.match(new URL('version.json', self.location).href) : null);
     if (hit) return hit;
     if (req.mode === 'navigate') { const shell = (await cache.match('index.html')) || (await cache.match('./')); if (shell) return shell; }
     throw err;

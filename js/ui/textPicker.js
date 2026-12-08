@@ -9,9 +9,9 @@ import { renderFrame, clearTextCache } from '../engine/renderer.js';
 import { modal, toast } from './common.js';
 
 export const TEXT_GROUPS = [
+  ['🧩 LOVE-style mosaic font (no background, goes on your photo)', ['loveFont', 'loveFontPop', 'loveFontBounce', 'loveSub', 'mosaic', 'mosaicPop', 'mosaicBubble', 'mosaicBlock']],
   ['Titles', ['title', 'neon', 'typewriter', 'hook']],
-  ['Moving mosaic titles', ['mosaic', 'mosaicPop', 'mosaicBubble', 'mosaicBlock', 'mosaicSub']],
-  ['Subtitles & labels', ['subtitle', 'lowerThird', 'callout', 'step', 'keys', 'speedBadge']],
+  ['Subtitles & labels', ['subtitle', 'mosaicSub', 'lowerThird', 'callout', 'step', 'keys', 'speedBadge']],
 ];
 const grouped = () => {
   const seen = new Set(TEXT_GROUPS.flatMap(([, ks]) => ks));
@@ -169,20 +169,22 @@ export function insertText(key, words = '') {
 /** The big picker: type your words, see them in every style, click one to add it. */
 export function openTextPicker() {
   const inp = h('input.txt-words', { type: 'text', placeholder: 'Type your text here (optional), e.g. OUR JOURNEY', maxlength: 200 });
-  const inp2 = h('input.txt-words.second', { type: 'text', placeholder: 'Second line, for posters (optional), e.g. THE PHILIPPINES', maxlength: 200 });
+  const inp2 = h('input.txt-words.second', { type: 'text', placeholder: 'Second line (optional): used by subtitles and posters, e.g. THE PHILIPPINES', maxlength: 200 });
   for (const i of [inp, inp2]) i.addEventListener('keydown', (e) => e.stopPropagation());
   const at = h('div.small.muted', `Goes on the timeline at ${fmtTC(store.ui.time, store.project.settings.fps).slice(0, 8)} (the red playhead) for 4 seconds. Hover a style to see it move.`);
   let close = () => {};
-  const pick = (key) => { const words = inp.value; forget(body); close(); insertText(key, words); };
+  const SUBS = new Set(['loveSub', 'mosaicSub', 'subtitle']);
+  const wordsFor = (k) => (SUBS.has(k) && inp2.value.trim() ? inp2.value : inp.value);
+  const pick = (key) => { const words = wordsFor(key); forget(body); close(); insertText(key, words); };
   const pickTpl = (key) => { const words = [inp.value, inp2.value]; forget(body); close(); insertTemplate(key, words); };
   const all = [];
   const tplGroup = h('div.txt-group', h('div.txt-gh', '✨ Animated posters (several layers)'),
     h('div.txt-grid', Object.keys(TEXT_TEMPLATES).map((k) => { const el = templateCard(k, { getWords: () => [inp.value, inp2.value], onPick: pickTpl }); all.push(el); return el; })));
   const groups = grouped().map(([name, keys]) => h('div.txt-group', h('div.txt-gh', name),
-    h('div.txt-grid', keys.map((k) => { const el = textCard(k, { getText: () => inp.value, onPick: pick }); all.push(el); return el; }))));
+    h('div.txt-grid', keys.map((k) => { const el = textCard(k, { getText: () => wordsFor(k), onPick: pick }); all.push(el); return el; }))));
   let tm = 0;
   for (const i of [inp, inp2]) i.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => all.forEach((el) => el._card.refresh()), 120); });
-  const body = h('div.txt-picker', inp, inp2, at, tplGroup, groups);
+  const body = h('div.txt-picker', inp, inp2, at, groups[0], tplGroup, groups.slice(1));
   modal('𝐓 Add text', body, [{ label: 'Cancel' }], {
     width: 'min(960px, 96vw)',
     onOpen: (bg, c) => { close = c; setTimeout(() => inp.focus(), 30); },
