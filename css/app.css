@@ -513,3 +513,34 @@ body.mobile .offline-card { bottom: calc(70px + env(safe-area-inset-bottom)); ri
 .theme-btns .btn { flex: 1 1 auto; font-size: 11px; padding: 3px 6px; }
 .theme-card.compact .theme-btns .btn { font-size: 10.5px; }
 .add-theme-btn { margin-right: 6px; }
+/* Animation panel (In / Out / Combo) */
+.anim-tabs { display: flex; gap: 4px; }
+.anim-tabs .btn { flex: 1; }
+.txt-grid.lib-txt.anim-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.anim-grid .txt-nm .txt-add { display: none; }
+.txt-card.on { outline: 2px solid var(--accent, #22d3ee); outline-offset: -2px; }
+/* Stickers */
+.stk-motions { gap: 4px; margin: 4px 0 2px; }
+.stk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 4px; }
+.stk-grid.big { grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); }
+.stk { font-size: 24px; line-height: 1; padding: 6px 0; border-radius: 10px; border: 1px solid var(--line, #333); background: var(--bg2, #1c1c24); cursor: pointer; font-family: "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif; }
+.stk-grid.big .stk { font-size: 34px; padding: 8px 0; }
+.stk:hover { border-color: var(--accent, #22d3ee); }
+.stk-picker[data-motion="bounce"] .stk:hover { animation: stkBounce .7s ease-in-out infinite; }
+.stk-picker[data-motion="heartbeat"] .stk:hover { animation: stkBeat .8s ease-in-out infinite; }
+.stk-picker[data-motion="swing"] .stk:hover { animation: stkSwing 1.2s ease-in-out infinite; }
+.stk-picker[data-motion="spin"] .stk:hover { animation: stkSpin 2s linear infinite; }
+.stk-picker[data-motion="float"] .stk:hover { animation: stkFloat 2s ease-in-out infinite; }
+.stk-picker[data-motion="jelly"] .stk:hover { animation: stkJelly .6s ease-in-out infinite; }
+.stk-picker[data-motion="shake"] .stk:hover { animation: stkShake .25s linear infinite; }
+.stk-picker[data-motion="flip"] .stk:hover { animation: stkFlip 2s linear infinite; }
+.stk-picker[data-motion="pop"] .stk:hover { animation: stkPop .5s ease-out 1; }
+@keyframes stkBounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+@keyframes stkBeat { 0%,60%,100% { transform: scale(1); } 20% { transform: scale(1.18); } 40% { transform: scale(1.05); } }
+@keyframes stkSwing { 0%,100% { transform: rotate(-14deg); } 50% { transform: rotate(14deg); } }
+@keyframes stkSpin { to { transform: rotate(360deg); } }
+@keyframes stkFloat { 0%,100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-6px) rotate(4deg); } }
+@keyframes stkJelly { 0%,100% { transform: scale(1,1); } 30% { transform: scale(1.15,.85); } 60% { transform: scale(.9,1.1); } }
+@keyframes stkShake { 0%,100% { transform: translate(0,0); } 25% { transform: translate(-2px,1px); } 50% { transform: translate(2px,-1px); } 75% { transform: translate(-1px,-2px); } }
+@keyframes stkFlip { 0%,100% { transform: scaleX(1); } 50% { transform: scaleX(-1); } }
+@keyframes stkPop { 0% { transform: scale(.2); } 70% { transform: scale(1.2); } 100% { transform: scale(1); } }

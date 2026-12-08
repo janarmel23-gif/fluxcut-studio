@@ -1,10 +1,10 @@
 // Live preview cards for transitions and effects: drawn with the real engine on two sample
 // pictures, so you can see each one before adding it. Hover a card to play it.
 import { h } from '../core/util.js';
-import { EFFECT_DEFS, TRANSITIONS } from '../core/defs.js';
+import { EFFECT_DEFS, TRANSITIONS, ANIM_LABELS, COMBO_LABELS, FILTERS } from '../core/defs.js';
 import { newEffect } from '../core/model.js';
 import { mixTransition } from '../engine/transitions.js';
-import { applyEffects, motionMods } from '../engine/renderer.js';
+import { applyEffects, motionMods, applyAnimPx } from '../engine/renderer.js';
 
 const W = 240, H = 135;
 const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; c._ctx = c.getContext('2d'); return c; };
@@ -56,6 +56,28 @@ export function transitionCard(key, onPick) {
 }
 
 /** Effect card: the effect on picture A (motion effects move it; time effects play on hover). */
+/** Draw picture `img` moved by motion mods `m` (preview space is 1/8 of 1080p). */
+function drawMoved(ctx, img, m, t, work) {
+  ctx.fillStyle = '#16161d'; ctx.fillRect(0, 0, W, H);
+  let src = img;
+  if (m.px) { work._ctx.setTransform(1, 0, 0, 1, 0, 0); work._ctx.globalCompositeOperation = 'copy'; work._ctx.drawImage(img, 0, 0); work._ctx.globalCompositeOperation = 'source-over'; applyAnimPx(work, m.px, t); src = work; }
+  ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, m.alpha)); if (m.blur > 0.3) ctx.filter = `blur(${m.blur / 8}px)`;
+  ctx.translate(W / 2 + m.dx / 8, H / 2 + m.dy / 8); ctx.rotate((m.drot * Math.PI) / 180); ctx.scale(m.s * 0.8 * m.kx, m.s * 0.8 * m.ky); ctx.drawImage(src, -W / 2, -H / 2); ctx.restore();
+}
+
+/** Animation card for the Animation panel: kind = animIn | animOut | combo. */
+export function animCard(kind, style, onPick, { on = false } = {}) {
+  const { a } = sample(); const fx = newEffect(kind); fx.data.style = style;
+  const dur = kind === 'combo' ? 3 : 1.6;
+  const fake = { type: 'image', start: 0, duration: dur, effects: [fx] };
+  const env = { W: 1920, H: 1080, beats: [], scale: W / 1920 }, work = mk();
+  const name = (kind === 'combo' ? COMBO_LABELS : ANIM_LABELS)[style] || style;
+  const el = card(name, (ctx, t) => drawMoved(ctx, a, motionMods(fake, kind === 'animOut' ? Math.min(dur, t + dur - 1.2) : t, env), t, work),
+    { onPick, loop: kind === 'combo' ? 3 : 1.6, still: kind === 'animIn' ? 0.25 : kind === 'animOut' ? 0.95 : 0.6, title: `${name}: click to use · hover to preview` });
+  if (on) el.classList.add('on');
+  return el;
+}
+
 export function effectCard(key, onPick) {
   const def = EFFECT_DEFS[key]; const { a } = sample();
   const fx = newEffect(key);
@@ -66,14 +88,22 @@ export function effectCard(key, onPick) {
   const work = mk();
   return card(def.name, (ctx, t) => {
     if (def.motion) {
-      const m = motionMods(fake, t, env);
-      ctx.fillStyle = '#16161d'; ctx.fillRect(0, 0, W, H);
-      ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, m.alpha)); if (m.blur > 0.3) ctx.filter = `blur(${m.blur / 8}px)`;
-      ctx.translate(W / 2 + m.dx / 8, H / 2 + m.dy / 8); ctx.rotate((m.drot * Math.PI) / 180); ctx.scale(m.s * 0.8, m.s * 0.8); ctx.drawImage(a, -W / 2, -H / 2); ctx.restore();
-      return;
+      drawMoved(ctx, a, motionMods(fake, t, env), t, work); return;
     }
     work._ctx.setTransform(1, 0, 0, 1, 0, 0); work._ctx.globalCompositeOperation = 'copy'; work._ctx.drawImage(a, 0, 0); work._ctx.globalCompositeOperation = 'source-over';
     applyEffects(work, [fx], t, env, W / 1920, fake);
     ctx.drawImage(work, 0, 0);
   }, { onPick, drag: ['fc/effect', key], loop: def.motion ? clipDur : 3, still: def.motion ? (key === 'animOut' ? clipDur - 0.25 : key === 'animIn' ? 0.25 : 0.9) : 0.9 });
+}
+
+/** Filter card: the look on picture A, with a before/after split while hovering. */
+export function filterCard(look, onPick) {
+  const { a } = sample(); const fx = newEffect('filter'); fx.data.look = look;
+  const env = { W: 1920, H: 1080, beats: [], scale: W / 1920 }, work = mk();
+  const fake = { type: 'image', start: 0, duration: 3, effects: [fx] };
+  work._ctx.drawImage(a, 0, 0); applyEffects(work, [fx], 0, env, W / 1920, fake);
+  return card(FILTERS[look].name, (ctx, t) => {
+    ctx.drawImage(work, 0, 0);
+    if (t !== 0.5) { const x = W * (0.5 + 0.45 * Math.sin(t * Math.PI)); ctx.save(); ctx.beginPath(); ctx.rect(x, 0, W - x, H); ctx.clip(); ctx.drawImage(a, 0, 0); ctx.restore(); ctx.fillStyle = '#fff'; ctx.fillRect(x - 1, 0, 2, H); }
+  }, { onPick, drag: ['fc/filter', look], loop: 2, still: 0.5, title: `${FILTERS[look].name}: click to use · hover to compare with the original` });
 }

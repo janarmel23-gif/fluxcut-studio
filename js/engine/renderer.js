@@ -3,13 +3,14 @@
 // keyframed transforms, motion effects, blend modes and transitions.
 import { val } from '../core/keyframes.js';
 import { scratch, clamp, noise1, deg2rad, canvas, hexToRgb, hash } from '../core/util.js';
-import { BLEND_MODES, EFFECT_DEFS } from '../core/defs.js';
+import { BLEND_MODES, EFFECT_DEFS, FILTERS } from '../core/defs.js';
 import { srcTime, trackClips, clipEnd, prevAdjacent, fitScale } from '../core/model.js';
 import { runtime, videoFor, syncVideo, ensureRuntime } from './media.js';
 import { gpuPass } from './gl.js';
 import { mixTransition, splitRGB } from './transitions.js';
 import { mosaicCanvas } from './mosaic.js';
 import { drawTheme } from './themes.js';
+import { EXTRA_FX, applyExtra } from './fxExtra.js';
 
 export const evalParams = (fx, local) => { const o = {}; for (const [k, p] of Object.entries(fx.params)) o[k] = val(p, local); return o; };
 
@@ -124,13 +125,13 @@ export function clipGeometry(clip, local, env) {
   return {
     w, h, cw, ch, cx: (cr.l - cr.r) / 200 * w, cy: (cr.t - cr.b) / 200 * h,
     x: val(P.x, local) + m.dx, y: val(P.y, local) + m.dy, rot: val(P.rotation, local) + m.drot,
-    sx: fit[0] * su * m.s, sy: fit[1] * sv * m.s, ax: val(P.anchorX, local), ay: val(P.anchorY, local),
+    sx: fit[0] * su * m.s * m.kx, sy: fit[1] * sv * m.s * m.ky, px: m.px, ax: val(P.anchorX, local), ay: val(P.anchorY, local),
     opacity: clamp(val(P.opacity, local) / 100, 0, 1) * m.alpha, blur: m.blur,
   };
 }
 
 export function motionMods(clip, local, env) {
-  const m = { dx: 0, dy: 0, drot: 0, s: 1, alpha: 1, blur: 0 };
+  const m = { dx: 0, dy: 0, drot: 0, s: 1, alpha: 1, blur: 0, kx: 1, ky: 1, px: null };
   for (const fx of clip.effects) {
     if (!fx.enabled || !EFFECT_DEFS[fx.type]?.motion) continue;
     const p = evalParams(fx, local);
@@ -156,6 +157,8 @@ export function motionMods(clip, local, env) {
       m.dy += p.distance * Math.sin(2 * Math.PI * p.speed * local); m.dx += p.distance * 0.3 * Math.cos(2 * Math.PI * p.speed * 0.5 * local);
     } else if (fx.type === 'spinFx') {
       m.drot += 360 * p.speed * local;
+    } else if (fx.type === 'combo') {
+      comboAnim(m, fx.data.style || 'pendulum', local, clip.duration, p.speed ?? 1, (p.amount ?? 100) / 100, env);
     }
   }
   if (clip.type === 'text' || clip.type === 'caption') {
@@ -166,6 +169,57 @@ export function motionMods(clip, local, env) {
 
 const easeOut3 = (x) => 1 - Math.pow(1 - x, 3);
 const bounceOut = (x) => { const n = 7.5625, d = 2.75; if (x < 1 / d) return n * x * x; if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75; if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375; return n * (x -= 2.625 / d) * x + 0.984375; };
+const px = (m) => (m.px ||= { flash: 0, glitch: 0, wipe: null });
+/** Combo (loop) animation that runs for the whole clip. u = 0 → 1 over the clip. */
+function comboAnim(m, style, t, dur, sp, a, env) {
+  const u = clamp(t / Math.max(0.1, dur), 0, 1), k = env.H / 1080, TAU = Math.PI * 2;
+  switch (style) {
+    case 'pendulum': m.drot += 12 * a * Math.sin(TAU * 0.8 * sp * t); break;
+    case 'swingDrop': { const s1 = Math.sin(TAU * 0.6 * sp * t); m.drot += 18 * a * s1; m.dy += Math.abs(s1) * 24 * a * k; break; }
+    case 'bounce': m.dy -= Math.abs(Math.sin(Math.PI * 1.2 * sp * t)) * 60 * a * k; break;
+    case 'zoomBeat': m.s *= 1 + 0.08 * a * (0.5 - 0.5 * Math.cos(TAU * sp * t)); break;
+    case 'pushIn': m.s *= 1 + 0.25 * a * u; break;
+    case 'smaller': m.s *= 1 - 0.3 * a * u; break;
+    case 'spinFall': m.drot += 35 * a * u * u; m.dy += 120 * a * k * u * u; m.s *= 1 - 0.15 * a * u; break;
+    case 'fallRight': m.dx += 160 * a * k * u * u; m.drot += 12 * a * u; break;
+    case 'rock': m.drot += 6 * a * Math.sin(TAU * 1.5 * sp * t); m.dx += 20 * a * k * Math.sin(TAU * 0.75 * sp * t); break;
+    case 'jellyLoop': { const w = 0.08 * a * Math.sin(TAU * 2 * sp * t); m.kx *= 1 + w; m.ky *= 1 - w; break; }
+    case 'stretch': m.ky *= 1 + 0.12 * a * (0.5 - 0.5 * Math.cos(TAU * sp * t)); break;
+    case 'flipLoop': { const c = Math.cos(TAU * 0.5 * sp * t); m.kx *= Math.abs(c) < 0.01 ? (c < 0 ? -0.01 : 0.01) : c; break; }
+    case 'heartbeat': m.s *= 1 + 0.1 * a * Math.pow(Math.max(0, Math.sin(TAU * 1.3 * sp * t)), 8); break;
+    case 'camPan': m.s *= 1 + 0.12 * a; m.dx += (0.5 - u) * 160 * a * k; break;
+    case 'camOrbit': m.s *= 1 + 0.1 * a; m.dx += 60 * a * k * Math.cos(TAU * 0.3 * sp * t); m.dy += 40 * a * k * Math.sin(TAU * 0.3 * sp * t); break;
+    case 'shakeLoop': m.dx += noise1(t * 8 * sp) * 30 * a * k; m.dy += noise1(t * 8 * sp + 50) * 30 * a * k; break;
+    case 'floatSpin': m.dy += 30 * a * k * Math.sin(TAU * 0.5 * sp * t); m.drot += 8 * a * Math.sin(TAU * 0.25 * sp * t); break;
+  }
+}
+/** Pixel part of clip animations (flash, glitch, mask wipes), run on the clip's own canvas. */
+export function applyAnimPx(c, P, time) {
+  if (!P) return;
+  const ctx = c._ctx || c.getContext('2d'), w = c.width, hh = c.height;
+  if (P.glitch > 0.01) {
+    const o = scratch('animPx', w, hh); o._ctx.clearRect(0, 0, w, hh);
+    splitRGB(o._ctx, c, Math.max(1, w * 0.025 * P.glitch), w, hh);
+    const f = Math.floor(time * 30);
+    for (let i = 0; i < 5; i++) if (hash(f * 2.3 + i) < 0.8 * P.glitch) { const y = hash(f + i * 7.7) * hh, bh = hh * (0.02 + 0.08 * hash(f * 1.7 + i)); o._ctx.drawImage(o, 0, y, w, bh, (hash(f * 5.1 + i) - 0.5) * w * 0.15 * P.glitch, y, w, bh); }
+    o._ctx.globalCompositeOperation = 'destination-in'; o._ctx.drawImage(c, 0, 0); o._ctx.globalCompositeOperation = 'source-over';
+    copyBack(c, o);
+  }
+  if (P.flash > 0.01) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = P.flash; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, hh); ctx.restore(); }
+  if (P.wipe && P.wipe.u < 0.999) {
+    const u = Math.max(0, P.wipe.u);
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'destination-in'; ctx.fillStyle = '#fff'; ctx.beginPath();
+    switch (P.wipe.dir) {
+      case 'wipeLeft': ctx.rect(0, 0, w * u, hh); break;
+      case 'wipeRight': ctx.rect(w * (1 - u), 0, w * u, hh); break;
+      case 'wipeUp': ctx.rect(0, hh * (1 - u), w, hh * u); break;
+      case 'wipeDown': ctx.rect(0, 0, w, hh * u); break;
+      case 'diamondOpen': { const r = u * (w + hh) / 2; ctx.moveTo(w / 2, hh / 2 - r); ctx.lineTo(w / 2 + r, hh / 2); ctx.lineTo(w / 2, hh / 2 + r); ctx.lineTo(w / 2 - r, hh / 2); ctx.closePath(); break; }
+      default: ctx.arc(w / 2, hh / 2, Math.max(0.1, u * Math.hypot(w, hh) / 2), 0, Math.PI * 2);
+    }
+    ctx.fill(); ctx.restore();
+  }
+}
 /** Clip intro/outro animation. lin: 0 = start of the animation (hidden side), 1 = fully in place. */
 function clipAnim(m, style, lin, env) {
   const q = easeOut3(lin), r = 1 - q, fadeIn = Math.min(1, lin * 3);
@@ -182,6 +236,19 @@ function clipAnim(m, style, lin, env) {
     case 'blur': m.blur += 28 * r; m.alpha *= q; break;
     case 'pop': m.s *= Math.max(0.01, backOut(lin)); m.alpha *= Math.min(1, lin * 4); break;
     case 'swing': m.drot += 35 * Math.exp(-4 * lin) * Math.cos(lin * 12) * r * 1.6; m.alpha *= fadeIn; break;
+    case 'rise': m.dy += env.H * 0.11 * r; m.alpha *= q; break;
+    case 'drop': m.dy -= env.H * 0.11 * r; m.alpha *= q; break;
+    case 'twist': m.drot += 90 * r; m.s *= 1 + 0.8 * r; m.alpha *= q; break;
+    case 'flash': px(m).flash = Math.max(px(m).flash, r); m.alpha *= Math.min(1, lin * 6); break;
+    case 'dazzle': px(m).flash = Math.max(px(m).flash, r * 0.85); m.blur += 14 * r; m.s *= 1 + 0.15 * r; m.alpha *= fadeIn; break;
+    case 'glitch': px(m).glitch = Math.max(px(m).glitch, r); m.dx += (hash(Math.floor(lin * 24)) - 0.5) * env.H * 0.08 * r; m.alpha *= Math.min(1, lin * 8); break;
+    case 'shakeIn': m.dx += Math.sin(lin * 60) * env.H * 0.04 * r; m.dy += Math.cos(lin * 47) * env.H * 0.025 * r; m.alpha *= fadeIn; break;
+    case 'jelly': { const w = Math.sin(lin * 22) * 0.35 * r; m.kx *= 1 + w; m.ky *= 1 - w; m.alpha *= fadeIn; break; }
+    case 'wipeLeft': case 'wipeRight': case 'wipeUp': case 'wipeDown': case 'circleOpen': case 'diamondOpen': {
+      const P = px(m); if (!P.wipe || q < P.wipe.u) P.wipe = { u: q, dir: style }; break; }
+    case 'flipX': m.kx *= Math.max(0.01, Math.sin(q * Math.PI / 2)); m.alpha *= fadeIn; break;
+    case 'flipY': m.ky *= Math.max(0.01, Math.sin(q * Math.PI / 2)); m.alpha *= fadeIn; break;
+    case 'turn3d': m.kx *= Math.max(0.01, Math.sin(q * Math.PI / 2)); m.drot += 25 * r; m.s *= 0.7 + 0.3 * q; m.alpha *= fadeIn; break;
     default: m.alpha *= q;
   }
 }
@@ -202,12 +269,13 @@ export function drawClip(ctx, clip, t, env, isolated = false) {
 
   let img = src.img, ix = sx0, iy = sy0, iW = sw, iH = sh;
   const pix = clip.effects.filter((f) => f.enabled && !EFFECT_DEFS[f.type]?.motion);
-  if (pix.length) {
+  if (pix.length || g.px) {
     // process at roughly the on-screen resolution (never upsample beyond source)
-    const k = clamp(Math.abs(g.sx * env.scale * g.w / iw), 0.05, 1);
+    const k = clamp(Math.max(Math.abs(g.sx), Math.abs(g.sy)) * env.scale * g.w / iw, 0.05, 1);
     const pc = scratch('proc', sw * k, sh * k);
     pc._ctx.drawImage(img, sx0, sy0, sw, sh, 0, 0, pc.width, pc.height);
-    applyEffects(pc, pix, local, env, k * (iw / (g.w || iw)), clip);
+    if (pix.length) applyEffects(pc, pix, local, env, k * (iw / (g.w || iw)), clip);
+    if (g.px) applyAnimPx(pc, g.px, clip.start + local);
     img = pc; ix = 0; iy = 0; iW = pc.width; iH = pc.height;
   }
 
@@ -245,6 +313,7 @@ export function applyEffects(c, effects, local, env, pxScale = 1, clip) {
     const def = EFFECT_DEFS[fx.type]; if (!def) continue;
     const p = evalParams(fx, local);
     if (def.gpu) { gpuPass(fx.type, c, p, fx.data, time); continue; }
+    if (EXTRA_FX.has(fx.type)) { applyExtra(c, fx, p, time, pxScale); continue; }
     const ctx = c._ctx || c.getContext('2d');
     if (fx.type === 'gaussianBlur') {
       if (p.radius <= 0) continue;
@@ -279,6 +348,10 @@ export function applyEffects(c, effects, local, env, pxScale = 1, clip) {
         else { const px = Math.max(2, p.size * pxScale); const sw2 = Math.max(1, Math.round(w / px)), sh2 = Math.max(1, Math.round(hh / px)); const tmp = scratch('redactS', sw2, sh2); tmp._ctx.imageSmoothingEnabled = true; tmp._ctx.drawImage(c, x0, y0, w, hh, 0, 0, sw2, sh2); ctx.imageSmoothingEnabled = false; ctx.drawImage(tmp, 0, 0, sw2, sh2, x0, y0, w, hh); ctx.imageSmoothingEnabled = true; }
         ctx.restore();
       }
+    } else if (fx.type === 'filter') {
+      const L = FILTERS[fx.data.look], amt = (p.amount ?? 100) / 100; if (!L || amt <= 0) continue;
+      filterPass(c, L.f, amt, L.tint, L.tintA);
+      if (L.vig) { const W2 = c.width, H2 = c.height, g = ctx.createRadialGradient(W2 / 2, H2 / 2, Math.min(W2, H2) * 0.3, W2 / 2, H2 / 2, Math.hypot(W2, H2) / 2); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${L.vig * amt * 0.85})`); ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = g; ctx.fillRect(0, 0, W2, H2); ctx.restore(); }
     } else if (FILTER_LOOKS[fx.type]) {
       const L = FILTER_LOOKS[fx.type], amt = (p.amount ?? 100) / 100; if (amt <= 0) continue;
       filterPass(c, typeof L.f === 'function' ? L.f(p, time) : L.f, amt, L.tint, L.tintA);
@@ -425,7 +498,7 @@ function renderText(clip, local, env) {
   if (ent && ent.key === key) return ent.src;
   const size = T.size * s, ctx0 = scratch('measure', 4, 4)._ctx;
   ctx0.font = fontStr(T, size); if ('letterSpacing' in ctx0) ctx0.letterSpacing = `${T.letterSpacing * s}px`;
-  const lh = size * T.lineHeight, pad = (T.bgOpacity > 0 ? size * 0.35 : size * 0.12) + T.strokeWidth * s + T.shadow * s + (moving && T.letters && T.letters !== 'none' ? size * 0.3 : 0);
+  const lh = size * T.lineHeight, pad = (T.bgOpacity > 0 ? size * 0.35 : size * 0.12) + T.strokeWidth * s + T.shadow * s + ((T.stroke2Width || 0) + (T.extrude || 0)) * s + (T.glow ? size * 0.3 : 0) + (moving && T.letters && T.letters !== 'none' ? size * 0.3 : 0);
   const widths = lines.map((l) => ctx0.measureText(l).width);
   const tw = Math.max(1, ...widths), th = lh * lines.length;
   const c = ent?.c || canvas(4, 4);
@@ -437,10 +510,21 @@ function renderText(clip, local, env) {
     x.globalAlpha = T.bgOpacity / 100; x.fillStyle = T.bg;
     roundRect(x, pad * 0.25, pad * 0.25, c.width - pad * 0.5, c.height - pad * 0.5, size * 0.25); x.fill(); x.globalAlpha = 1;
   }
+  // word art (text effects): 3D extrude, second outline, gradient fill, neon glow
+  const outer = (T.strokeWidth || 0) + (T.stroke2Width || 0);
   const drawRun = (txt, px, py, color) => {
+    const ex = (T.extrude || 0) * s;
+    if (ex > 0) {
+      const n = Math.max(1, Math.ceil(ex / Math.max(1, s))); x.fillStyle = T.extrudeColor || '#000000'; x.strokeStyle = T.extrudeColor || '#000000'; x.lineWidth = outer * 2 * s;
+      for (let k = n; k >= 1; k--) { const d = (k * ex) / n; if (outer > 0) x.strokeText(txt, px + d, py + d); x.fillText(txt, px + d, py + d); }
+    }
     if (T.shadow > 0) { x.shadowColor = T.shadowColor || '#000'; x.shadowBlur = T.shadow * s; }
+    if (T.stroke2Width > 0) { x.strokeStyle = T.stroke2 || '#000000'; x.lineWidth = outer * 2 * s; x.strokeText(txt, px, py); x.shadowBlur = 0; }
     if (T.strokeWidth > 0) { x.strokeStyle = T.stroke; x.lineWidth = T.strokeWidth * 2 * s; x.strokeText(txt, px, py); }
-    x.fillStyle = color; x.fillText(txt, px, py); x.shadowBlur = 0;
+    let fill = color;
+    if (T.grad && color === T.color) { const g = x.createLinearGradient(0, py - size * 0.5, 0, py + size * 0.5); T.grad.forEach((gc, i) => g.addColorStop(i / Math.max(1, T.grad.length - 1), gc)); fill = g; }
+    x.fillStyle = fill; x.fillText(txt, px, py); x.shadowBlur = 0;
+    if (T.glow) { x.save(); x.shadowColor = T.glowColor || color; for (const b of [0.6, 0.25]) { x.shadowBlur = size * b; x.fillStyle = fill; x.fillText(txt, px, py); } x.restore(); }
   };
   if (words) {
     const style = clip.caption.style, hl = clip.caption.highlight, spaceW = x.measureText(' ').width;

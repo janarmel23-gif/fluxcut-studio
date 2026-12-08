@@ -38,7 +38,8 @@ export function loadImage(url, ms = 20000) {
     const img = new Image(); img.decoding = 'async';
     const done = (ok) => { clearTimeout(tm); img.onload = img.onerror = null; ok ? res(img) : rej(new Error('cannot read this picture')); };
     const tm = setTimeout(() => done(false), ms);
-    img.onload = () => (img.decode ? img.decode().catch(() => {}) : Promise.resolve()).then(() => done(img.naturalWidth > 0 || img.width > 0 || /svg/i.test(url)));
+    // don't wait on img.decode(): it can stall while the window is minimized or in a background tab
+    img.onload = () => { const ok = img.naturalWidth > 0 || img.width > 0 || /svg/i.test(url); if (ok || !img.decode) return done(ok); Promise.race([img.decode().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]).then(() => done(img.naturalWidth > 0 || img.width > 0)); };
     img.onerror = () => done(false);
     img.src = url;
   });

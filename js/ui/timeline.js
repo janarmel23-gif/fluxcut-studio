@@ -7,6 +7,7 @@ import { trackClips, clipEnd, projectDuration, srcTime, maxDuration, clipHasAudi
 import * as ops from '../core/ops.js';
 import { openTextPicker } from './textPicker.js';
 import { openThemePicker } from './themePicker.js';
+import { openStickerPicker } from './stickerPicker.js';
 import { runtime, thumbAt, mediaEvents } from '../engine/media.js';
 import { clipGainAt, audio } from '../engine/audio.js';
 import { transport } from '../engine/playback.js';
@@ -48,6 +49,7 @@ export function initTimeline(el) {
       (toggles.showEnvelopes = h('button.ibtn', { title: 'Show volume envelopes / keyframes', onclick: () => store.setUI({ showEnvelopes: !store.ui.showEnvelopes }) }, '〰'))),
     h('div.grp',
       h('button.btn.small.primary.add-text-btn', { title: 'Add text: see every style before you insert it (T)', onclick: openTextPicker }, '𝐓 Add text'),
+      h('button.btn.small.add-sticker-btn', { title: 'Stickers: hundreds of moving emoji stickers in groups (Christmas, love, celebrate, reactions…)', onclick: openStickerPicker }, '😊 Stickers'),
       h('button.btn.small.add-theme-btn', { title: 'Themes & backgrounds: Christmas, birthday, wedding and more, as a background, overlay or title card', onclick: openThemePicker }, '🎨 Themes'),
       h('button.ibtn', { title: 'Add video track', onclick: () => ops.addTrack('video') }, '+V'),
       h('button.ibtn', { title: 'Add an empty text track (a new row). To add words, use 𝐓 Add text', onclick: () => ops.addTrack('text') }, '+T'),
@@ -780,7 +782,7 @@ function onContext(e) {
 async function onDrop(e) {
   e.preventDefault(); dropHint = null;
   const info = posInfo(e); const dt = e.dataTransfer;
-  const assetId = dt.getData('fc/asset'), fx = dt.getData('fc/effect'), tr = dt.getData('fc/transition'), txt = dt.getData('fc/text'), gen = dt.getData('fc/gen');
+  const assetId = dt.getData('fc/asset'), fx = dt.getData('fc/effect'), tr = dt.getData('fc/transition'), txt = dt.getData('fc/text'), gen = dt.getData('fc/gen'), flt = dt.getData('fc/filter');
   const hit = hitClip(info);
   if (assetId) {
     let trackId = info.row?.t.id;
@@ -788,6 +790,7 @@ async function onDrop(e) {
     ops.addAssetClip(assetId, trackId, snapX(info.t, null).t);
   } else if (fx && hit) { store.select([hit.clip.id]); ops.addEffect(fx, [hit.clip.id]); toast('Effect added'); }
   else if (tr && hit) { ops.setTransition(tr, 0.6, [hit.clip.id]); }
+  else if (flt) { if (hit) { store.select([hit.clip.id]); ops.applyFilter(flt, [hit.clip.id]); toast('Filter added'); } else { store.setTime(snapX(info.t, null).t); ops.applyFilter(flt, []); toast('Filter layer added'); } }
   else if (txt) ops.addTextClip(txt, snapX(info.t, null).t);
   else if (gen) { const g = JSON.parse(gen); ops.addGenerated(g.type, g.opts || {}, snapX(info.t, null).t); }
   else if (e.dataTransfer.files?.length) { const { importFiles } = await import('./mediaBin.js'); const ids = await importFiles([...e.dataTransfer.files]); let t = info.t; for (const id of ids) { ops.addAssetClip(id, info.row?.t.id, t); t += (store.project.assets[id]?.kind === 'image' ? 5 : store.project.assets[id]?.duration || 5); } }

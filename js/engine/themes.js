@@ -286,3 +286,36 @@ export function drawTheme(g, key, part, w, h, t) {
   const T = THEMES[key] || THEMES.christmas;
   (part === 'bg' ? T.bg : T.overlay)(g, w, h, t);
 }
+
+/** Moving decorations used by the video effects (Decor / Sparkle / Celebrate). amt scales how many. */
+export function decor(g, kind, w, h, t, amt = 1, emoji = '❤️') {
+  const N = (n) => Math.max(1, Math.round(n * amt)), u = Math.min(w, h);
+  switch (kind) {
+    case 'hearts': particles(g, w, h, t, N(26), { speed: 0.08, size: 0.03, dir: -1, sway: 0.03, seed: 31 }, (g2, x, y, s, i) => heart(g2, x, y, s, ['#ff4d6d', '#ff8fab', '#ffffff', '#e64980'][i % 4], 0.9)); break;
+    case 'snow': particles(g, w, h, t, N(70), { speed: 0.1, size: 0.012, seed: 2 }, snowflake); break;
+    case 'petals': particles(g, w, h, t, N(34), { speed: 0.06, size: 0.024, sway: 0.05, seed: 9 }, petal('#f8a5c2')); break;
+    case 'bubbles': bubbles(g, w, h, t, N(26)); break;
+    case 'confetti': particles(g, w, h, t, N(80), { speed: 0.16, size: 0.013, seed: 5 }, confettiPiece(['#ff6b6b', '#ffd43b', '#51cf66', '#339af0', '#cc5de8', '#ff922b'])); break;
+    case 'fireworks': fireworks(g, w, h, t, ['#ffd43b', '#ff6b6b', '#74c0fc', '#b197fc', '#63e6be'], Math.max(2, Math.round(5 * amt))); break;
+    case 'stars': twinkles(g, w, h, t, N(40), '#ffffff', 0.018, 4); break;
+    case 'emoji': g.textAlign = 'center'; g.textBaseline = 'middle';
+      particles(g, w, h, t, N(22), { speed: 0.12, size: 0.05, sway: 0.02, seed: 17 }, (g2, x, y, s, i) => { g2.save(); g2.translate(x, y); g2.rotate(Math.sin(t * 2 + i) * 0.35); g2.font = `${s}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g2.fillText(emoji, 0, 0); g2.restore(); }); break;
+    case 'bokeh': {
+      const cols = ['255,214,102', '255,146,180', '130,200,255', '255,255,255'];
+      g.save(); g.globalCompositeOperation = 'screen';
+      for (let i = 0; i < N(22); i++) {
+        const r = u * (0.03 + 0.06 * rnd(i, 41)), x = (rnd(i, 42) * w + t * u * 0.02 * (rnd(i, 43) - 0.5) * 4 + w) % w, y = (rnd(i, 44) * h - t * u * 0.015 * (0.5 + rnd(i, 45)) + h * 4) % h;
+        const a = 0.25 + 0.25 * Math.sin(t * (0.8 + rnd(i, 46)) + i), gr = g.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, `rgba(${cols[i % 4]},${a})`); gr.addColorStop(0.7, `rgba(${cols[i % 4]},${a * 0.6})`); gr.addColorStop(1, `rgba(${cols[i % 4]},0)`);
+        g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+      }
+      g.restore(); break;
+    }
+    case 'goldDust': particles(g, w, h, t, N(90), { speed: 0.05, size: 0.005, dir: -1, sway: 0.02, seed: 61 }, (g2, x, y, s, i) => { g2.globalAlpha = 0.5 + 0.5 * Math.sin(t * 3 + i); g2.fillStyle = i % 3 ? '#ffd43b' : '#fff3bf'; g2.beginPath(); g2.arc(x, y, s, 0, TAU); g2.fill(); g2.globalAlpha = 1; }); break;
+    case 'rain': {
+      g.save(); g.strokeStyle = 'rgba(200,220,255,0.55)'; g.lineCap = 'round';
+      for (let i = 0; i < N(120); i++) { const len = u * (0.03 + 0.03 * rnd(i, 71)), sp = h * (1.6 + rnd(i, 72)), y = (rnd(i, 73) * (h + len) + t * sp) % (h + len) - len, x = (rnd(i, 74) * (w + h * 0.2) - y * 0.15); g.lineWidth = Math.max(1, u * 0.0015 * (1 + rnd(i, 75))); g.beginPath(); g.moveTo(x, y); g.lineTo(x - len * 0.15, y + len); g.stroke(); }
+      g.restore(); break;
+    }
+  }
+}

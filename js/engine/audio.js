@@ -125,6 +125,54 @@ export function voiceChain(ctx, input, v) {
   return node;
 }
 
+// ── voice changer (CapCut-style voice filters) ─────────────────────────
+export const VOICE_FX = {
+  chipmunk: { label: '🐿 Chipmunk', semis: 7 }, high: { label: '🎈 High voice', semis: 4 }, deep: { label: '🐻 Deep voice', semis: -5 },
+  monster: { label: '👹 Monster', semis: -8, drive: 0.5, verb: 0.25 }, robot: { label: '🤖 Robot', ring: 55 }, droid: { label: '👾 Cute droid', semis: 5, ring: 90 },
+  telephone: { label: '📞 Telephone', band: [350, 3200], drive: 0.25 }, megaphone: { label: '📢 PA announcer', band: [500, 2800], drive: 0.7 },
+  radio: { label: '📻 Retro radio', band: [400, 4200], drive: 0.35 }, cheapMic: { label: '🎙 Cheap mic', band: [700, 3000], drive: 0.6 },
+  echo: { label: '🔁 Echo', echo: 0.32 }, hall: { label: '⛪ Big hall', verb: 0.55 }, underwater: { label: '🌊 Underwater', lowpass: 520, wobble: true },
+  vibrato: { label: '〰 Wobble', vibrato: true },
+};
+function shaper(ctx, amt) { const ws = ctx.createWaveShaper(), n = 1024, c = new Float32Array(n), k = amt * 60 + 1; for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = ((1 + k) * x) / (1 + k * Math.abs(x)); } ws.curve = c; ws.oversample = '2x'; return ws; }
+const irCache = new WeakMap();
+function reverbIR(ctx, secs = 2.4) { let ir = irCache.get(ctx); if (ir) return ir; const n = Math.floor(ctx.sampleRate * secs); ir = ctx.createBuffer(2, n, ctx.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); } irCache.set(ctx, ir); return ir; }
+/** Delay-line pitch shifter (two crossfaded, ramping delays). semis: semitones up (+) or down (−). */
+function pitchShift(ctx, input, semis, sources, at, dur) {
+  const ratio = Math.pow(2, semis / 12), up = ratio > 1, mult = Math.min(1, Math.abs(ratio - 1) * 2);
+  const bufT = 0.1, fadeT = 0.05, sr = ctx.sampleRate, l1 = Math.floor(bufT * sr), l2 = Math.floor((bufT - 2 * fadeT) * sr), len = l1 + l2;
+  const ramp = ctx.createBuffer(1, len, sr), rp = ramp.getChannelData(0);
+  for (let i = 0; i < l1; i++) rp[i] = up ? (l1 - i) / len : i / l1;
+  const fade = ctx.createBuffer(1, len, sr), fp = fade.getChannelData(0), fl = Math.floor(fadeT * sr);
+  for (let i = 0; i < l1; i++) fp[i] = i < fl ? Math.sqrt(i / fl) : i >= l1 - fl ? Math.sqrt(1 - (i - (l1 - fl)) / fl) : 1;
+  const out = ctx.createGain(), t0 = Math.max(at, ctx.currentTime), t1 = t0 + bufT - fadeT;
+  for (const st of [t0, t1]) {
+    const mod = ctx.createBufferSource(); mod.buffer = ramp; mod.loop = true;
+    const mg = ctx.createGain(); mg.gain.value = 0.5 * bufT * mult; const d = ctx.createDelay(1); d.delayTime.value = 0;
+    mod.connect(mg).connect(d.delayTime);
+    const fd = ctx.createBufferSource(); fd.buffer = fade; fd.loop = true; const mix = ctx.createGain(); mix.gain.value = 0; fd.connect(mix.gain);
+    input.connect(d).connect(mix).connect(out);
+    for (const s of [mod, fd]) { s.start(st); s.stop(t0 + dur + 1); sources.push(s); }
+  }
+  return out;
+}
+/** Apply a voice filter by name. Extra oscillators/loops are added to `sources` so they stop with playback. */
+export function voiceFx(ctx, input, name, sources = [], at = 0, dur = 1) {
+  const V = VOICE_FX[name]; if (!V) return input;
+  let node = input;
+  if (V.semis) node = pitchShift(ctx, node, V.semis, sources, at, dur);
+  if (V.band) { const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = V.band[0]; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = V.band[1]; const pk = ctx.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = (V.band[0] + V.band[1]) / 2; pk.gain.value = 6; node.connect(hp).connect(lp).connect(pk); node = pk; }
+  if (V.drive) { const ws = shaper(ctx, V.drive), g = ctx.createGain(); g.gain.value = 0.7; node.connect(ws).connect(g); node = g; }
+  if (V.ring) { const rm = ctx.createGain(); rm.gain.value = 0; const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.value = V.ring; osc.connect(rm.gain); const t0 = Math.max(at, ctx.currentTime); osc.start(t0); osc.stop(t0 + dur + 1); sources.push(osc); const mix = ctx.createGain(); node.connect(rm).connect(mix); const dry = ctx.createGain(); dry.gain.value = 0.25; node.connect(dry).connect(mix); node = mix; }
+  if (V.lowpass) { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = V.lowpass; lp.Q.value = 4; if (V.wobble) { const o = ctx.createOscillator(); o.frequency.value = 0.7; const og = ctx.createGain(); og.gain.value = 180; o.connect(og).connect(lp.frequency); const t0 = Math.max(at, ctx.currentTime); o.start(t0); o.stop(t0 + dur + 1); sources.push(o); } node.connect(lp); node = lp; }
+  if (V.vibrato) { const d = ctx.createDelay(0.05); d.delayTime.value = 0.006; const o = ctx.createOscillator(); o.frequency.value = 6; const og = ctx.createGain(); og.gain.value = 0.003; o.connect(og).connect(d.delayTime); const t0 = Math.max(at, ctx.currentTime); o.start(t0); o.stop(t0 + dur + 1); sources.push(o); node.connect(d); node = d; }
+  if (V.echo) { const d = ctx.createDelay(2); d.delayTime.value = V.echo; const fb = ctx.createGain(); fb.gain.value = 0.42; const wet = ctx.createGain(); wet.gain.value = 0.5; const mix = ctx.createGain(); node.connect(mix); node.connect(d); d.connect(fb).connect(d); d.connect(wet).connect(mix); node = mix; }
+  if (V.verb) { const cv = ctx.createConvolver(); cv.buffer = reverbIR(ctx); const wet = ctx.createGain(); wet.gain.value = V.verb; const mix = ctx.createGain(); node.connect(mix); node.connect(cv).connect(wet).connect(mix); node = mix; }
+  const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -4; lim.knee.value = 2; lim.ratio.value = 14; lim.attack.value = 0.003; lim.release.value = 0.12; // keep it from clipping
+  node.connect(lim);
+  return lim;
+}
+
 /**
  * Schedule every audible clip from timeline time t0. `when` = ctx time of t0.
  * Long recordings (asset.large) stream 10 s decoded segments instead of one huge buffer;
@@ -154,6 +202,7 @@ export function scheduleClips(ctx, project, buses, t0, when, tEnd = Infinity, li
       let node = stemChain(ctx, inp, clip.audio.stem);
       node = denoiseChain(ctx, node, clip.audio.denoise);
       node = voiceChain(ctx, node, clip.audio.voice);
+      node = voiceFx(ctx, node, clip.audio.vfx, sources, when + (clip.start + startLocal - t0), endLocal - startLocal);
       const g = ctx.createGain(); const pan = ctx.createStereoPanner();
       node.connect(g).connect(pan).connect(bus.g);
       const startAt = when + (clip.start + startLocal - t0);

@@ -216,15 +216,43 @@ export function addGenerated(type, opts = {}, at = store.ui.time) {
     let tr = p.tracks.find((t) => t.kind === kind && !t.locked && !trackClips(p, t.id).some((c) => c.start < at + 5 && clipEnd(c) > at));
     if (!tr) tr = addTrackTo(p, kind, true);
     const c = newClip(type, { trackId: tr.id, start: snapT(at), duration: opts.duration || 5, name: opts.name || type, ...opts });
-    if (type === 'adjustment') c.effects.push(newEffect('color'));
+    if (type === 'adjustment' && !opts.fx) c.effects.push(newEffect('color'));
+    for (const f of opts.fx || []) { const e = newEffect(f.type); Object.assign(e.data, f.data || {}); for (const [k, v] of Object.entries(f.params || {})) if (e.params[k]) e.params[k].v = v; c.effects.push(e); }
+    if (opts.pos) { c.props.x.v = opts.pos[0]; c.props.y.v = opts.pos[1]; }
     p.clips[c.id] = c; id = c.id;
   });
   store.select([id]);
+  return id;
 }
 
 export function addEffect(type, ids = [...store.ui.selection]) {
   const clips = ids.map((i) => S().clips[i]).filter((c) => c && isVisual(c)); if (!clips.length) return;
   store.commit(`Add effect`, (p) => { for (const c of clips) p.clips[c.id].effects.push(newEffect(type)); });
+}
+/** Set (or remove with style = null) a clip's In / Out / Combo animation on the selected clips. */
+export function setAnim(kind, style, ids = [...store.ui.selection], params = null) {
+  const clips = ids.map((i) => S().clips[i]).filter((c) => c && isVisual(c)); if (!clips.length) return;
+  store.commit(style ? `Animation: ${style}` : 'Remove animation', (p) => {
+    for (const c of clips) {
+      const cl = p.clips[c.id]; let fx = cl.effects.find((f) => f.type === kind);
+      if (!style) { cl.effects = cl.effects.filter((f) => f.type !== kind); continue; }
+      if (!fx) { fx = newEffect(kind); cl.effects.push(fx); }
+      fx.data.style = style; fx.enabled = true;
+      if (params) for (const [k, v] of Object.entries(params)) if (fx.params[k]) fx.params[k].v = v;
+    }
+  });
+}
+/** Apply a Filters-library look: to the selected picture clips, or (nothing selected) as a filter
+ *  layer over everything from the playhead to the end, like dragging a filter onto CapCut's timeline. */
+export const projectEnd = () => projectDuration(S());
+export function applyFilter(look, ids = [...store.ui.selection]) {
+  const clips = ids.map((i) => S().clips[i]).filter((c) => c && isVisual(c));
+  if (!clips.length) {
+    const at = store.ui.time, end = Math.max(at + 5, projectDuration(S()));
+    return { layer: addGenerated('adjustment', { name: 'Filter', duration: end - at, fx: [{ type: 'filter', data: { look } }] }, at) };
+  }
+  store.commit('Filter', (p) => { for (const c of clips) { const cl = p.clips[c.id]; let fx = cl.effects.find((f) => f.type === 'filter'); if (!fx) { fx = newEffect('filter'); cl.effects.push(fx); } fx.data.look = look; fx.enabled = true; } });
+  return { clips: clips.length };
 }
 export function setTransition(type, duration = 0.6, ids = [...store.ui.selection]) {
   const clips = ids.map((i) => S().clips[i]).filter(Boolean); if (!clips.length) return;

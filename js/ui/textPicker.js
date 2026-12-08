@@ -10,6 +10,7 @@ import { modal, toast } from './common.js';
 
 export const TEXT_GROUPS = [
   ['🧩 LOVE-style mosaic font (no background, goes on your photo)', ['loveFont', 'loveFontPop', 'loveFontBounce', 'loveSub', 'mosaic', 'mosaicPop', 'mosaicBubble', 'mosaicBlock']],
+  ['✨ Text effects (word art)', ['art3d', 'artComic', 'artGold', 'artChrome', 'artCandy', 'artFire', 'artIce', 'artRetro', 'artDouble', 'artXmas', 'artNeonBlue', 'artSticker']],
   ['Titles', ['title', 'neon', 'typewriter', 'hook']],
   ['Subtitles & labels', ['subtitle', 'mosaicSub', 'lowerThird', 'callout', 'step', 'keys', 'speedBadge']],
 ];

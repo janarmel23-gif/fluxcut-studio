@@ -3,7 +3,7 @@
 import { h, clamp, uid } from '../core/util.js';
 import { store } from '../core/store.js';
 import { val } from '../core/keyframes.js';
-import { EFFECT_DEFS, TRANSITIONS, BLEND_MODES, LUT_PRESETS, TEXT_ANIMS, CAPTION_STYLES, FONTS, LETTER_MOTIONS, TILE_MOTIONS, STEMS } from '../core/defs.js';
+import { ANIM_GROUPS, COMBO_GROUPS, EFFECT_DEFS, TRANSITIONS, BLEND_MODES, LUT_PRESETS, TEXT_ANIMS, CAPTION_STYLES, FONTS, LETTER_MOTIONS, TILE_MOTIONS, STEMS } from '../core/defs.js';
 import { newEffect, clipHasAudio, isVisual, maxDuration } from '../core/model.js';
 import * as ops from '../core/ops.js';
 import { section, propRow, field, selectEl, numInput, textInput, colorInput, checkbox, toast, rangeInput } from './common.js';
@@ -11,8 +11,10 @@ import { parseCube } from '../engine/gl.js';
 import { clearTextCache } from '../engine/renderer.js';
 import { MOSAIC_PALETTE_NAMES } from '../engine/mosaic.js';
 import { THEMES } from '../engine/themes.js';
+import { animCard } from './fxPreview.js';
 import { srcTime } from '../core/model.js';
 import { VOICE_PRESETS } from '../engine/loudness.js';
+import { VOICE_FX } from '../engine/audio.js';
 
 let body, refreshers = [], sig = '';
 
@@ -29,7 +31,7 @@ function refresh() { for (const r of refreshers) r(); }
 function signature() {
   const c = store.primaryClip;
   if (!c) { const p = store.project; return 'none' + JSON.stringify(p.settings) + p.master.gainDb; }
-  return [c.id, c.type, c.effects.map((f) => f.id + f.enabled + f.type + (f.data?.preset || '') + (f.data?.shape || '') + (f.data?.cubeName || '') + (f.data?.matteAssetId || '') + (f.data?.mode || '') + (f.data?.regions ? JSON.stringify(f.data.regions) : '')).join(), JSON.stringify(c.audio.voice || null), c.transitionIn?.type, !!c.transitionIn, c.audio.detached, c.audio.stem, c.uniform, c.fit, c.blend, c.reverse, c.frameBlend, c.props.speed.k?.length, store.ui.selection.size, c.text ? JSON.stringify(c.text) : '', c.caption ? c.caption.words.length + c.caption.style : '', c.shape ? JSON.stringify(c.shape) : '', c.solid?.color, c.linkId, c.audio.fadeCurve, c.enabled].join('|');
+  return [c.id, c.type, c.effects.map((f) => f.id + f.enabled + f.type + (f.data?.preset || '') + (f.data?.shape || '') + (f.data?.cubeName || '') + (f.data?.matteAssetId || '') + (f.data?.mode || '') + (f.data?.style || '') + (f.data?.regions ? JSON.stringify(f.data.regions) : '')).join(), JSON.stringify(c.audio.voice || null), c.audio.vfx || '', c.transitionIn?.type, !!c.transitionIn, c.audio.detached, c.audio.stem, c.uniform, c.fit, c.blend, c.reverse, c.frameBlend, c.props.speed.k?.length, store.ui.selection.size, c.text ? JSON.stringify(c.text) : '', c.caption ? c.caption.words.length + c.caption.style : '', c.shape ? JSON.stringify(c.shape) : '', c.solid?.color, c.linkId, c.audio.fadeCurve, c.enabled].join('|');
 }
 
 const cid = () => store.primaryClip?.id;
@@ -86,6 +88,7 @@ export function rebuild() {
     ], { key: 'adj' }));
   }
   if (c.type === 'video' || c.type === 'audio') body.appendChild(speedPanel(c, ref));
+  if (isVisual(c) && c.type !== 'adjustment') body.appendChild(animationPanel(c));
   if (isVisual(c)) body.appendChild(effectsPanel(c));
   if (clipHasAudio(store.project, c) || c.type === 'audio') body.appendChild(audioPanel(c, ref));
   else if (c.type === 'video' && c.audio.detached) body.appendChild(section('Audio', h('div.small.muted', 'Audio is detached to an audio track. Select the linked audio clip to edit it.'), { key: 'audio' }));
@@ -165,6 +168,31 @@ function speedRamp(c, kind) {
     cl.props.speed = { v: 1, k: presets[kind].map(([u, v]) => ({ t: u * cl.duration, v, ease: 'easeInOut' })) };
     const md = maxDuration(cl, p.assets[cl.assetId]); if (cl.duration > md) cl.duration = md;
   });
+}
+
+// ── animation (In / Out / Combo), like CapCut's Animation tab ───────
+function animationPanel(c) {
+  const tab = store.ui.animTab || 'animIn';
+  const fx = c.effects.find((f) => f.type === tab);
+  const cur = fx?.data?.style || null;
+  const ids = [...store.ui.selection].length ? [...store.ui.selection] : [c.id];
+  const tabs = h('div.seg.anim-tabs', [['animIn', 'In'], ['animOut', 'Out'], ['combo', 'Combo']].map(([k, n]) => {
+    const has = c.effects.some((f) => f.type === k);
+    return h('button.btn.small' + (k === tab ? '.on' : ''), { onclick: () => { store.ui.animTab = k; store.emit('selection'); } }, n + (has ? ' •' : ''));
+  }));
+  const groups = tab === 'combo' ? COMBO_GROUPS : ANIM_GROUPS;
+  const grid = groups.map(([g, ks]) => [h('div.txt-gh', { style: { margin: '8px 0 4px' } }, g), h('div.txt-grid.lib-txt.anim-grid', ks.map((k) => animCard(tab, k, () => ops.setAnim(tab, k, ids), { on: k === cur })))]);
+  const ref = (key) => ({ clipId: c.id, fxId: fx.id, key });
+  const ctl = fx ? h('div', { style: { marginBottom: '6px' } },
+    tab === 'combo'
+      ? [propRow(ref('speed'), { ...EFFECT_DEFS.combo.params.speed }, refreshers), propRow(ref('amount'), { ...EFFECT_DEFS.combo.params.amount }, refreshers)]
+      : propRow(ref('dur'), { ...EFFECT_DEFS[tab].params.dur, label: 'Duration (s)' }, refreshers),
+    h('button.btn.small', { onclick: () => ops.setAnim(tab, null, ids) }, '✕ Remove')) : null;
+  return section('🎬 Animation', [
+    tabs,
+    h('div.small.faint', { style: { margin: '6px 0' } }, tab === 'animIn' ? 'How the clip appears. Hover a card to preview, click to use.' : tab === 'animOut' ? 'How the clip leaves. Hover a card to preview, click to use.' : 'A moving loop for the whole clip. Hover a card to preview, click to use.'),
+    ctl, grid,
+  ], { key: 'anim' });
 }
 
 // ── effects stack ────────────────────────────────────────────────────
@@ -270,6 +298,7 @@ function audioPanel(c, ref) {
     field('Stem', selectEl(STEMS, A.stem, (v) => ua('Stem', (a) => (a.stem = v)))),
     field('Noise reduction', h('div.row', rangeInput(A.denoise, 0, 100, 1, (v) => ua('Noise reduction', (a) => (a.denoise = v)), 'Noise reduction'), h('span.small.muted', `${A.denoise}%`))),
     voiceControls(A, ua),
+    voiceFxControls(A, ua),
     h('div.row.wrap', { style: { marginTop: '6px' } },
       checkbox('Mute clip', A.muted, (v) => ua('Mute clip', (a) => (a.muted = v))),
       c.type === 'video' ? h('button.btn.small', { onclick: () => { ops.detachAudio([c.id]); toast('Audio detached to its own track (linked).', 'ok'); } }, '🔊↧ Detach audio') : null,
@@ -293,6 +322,11 @@ function textPanel(c) {
       T.fill === 'mosaic' ? selectEl(TILE_MOTIONS, T.motion || 'none', (v) => ut('Moving tiles', (t) => (t.motion = v))) : null)) : null,
     c.type === 'text' && ((T.letters && T.letters !== 'none') || (T.fill === 'mosaic' && T.motion && T.motion !== 'none')) ? field('Motion speed', rangeInput(Math.round((T.motionSpeed || 1) * 100), 20, 300, 10, (v) => ut('Motion speed', (t) => (t.motionSpeed = v / 100)), 'Motion speed')) : null,
     field('Stroke', h('div.row', colorInput(T.stroke, (v) => ut('Stroke color', (t) => (t.stroke = v))), numInput(T.strokeWidth, (v) => ut('Stroke width', (t) => (t.strokeWidth = clamp(v, 0, 40))), { step: 0.5 }))),
+    field('Outline 2', h('div.row', colorInput(T.stroke2 || '#ff4d6d', (v) => ut('Outline 2 color', (t) => (t.stroke2 = v))), numInput(T.stroke2Width || 0, (v) => ut('Outline 2 width', (t) => (t.stroke2Width = clamp(v, 0, 40))), { step: 0.5 }))),
+    c.type === 'text' && (T.fill || 'solid') !== 'mosaic' ? field('Gradient', h('div.row', checkbox('On', !!T.grad, (v) => ut('Gradient', (t) => (t.grad = v ? [t.color || '#ffffff', '#ffd43b'] : null))),
+      T.grad ? T.grad.map((gc, i) => colorInput(gc, (v) => ut('Gradient color', (t) => { t.grad = [...t.grad]; t.grad[i] = v; }))) : null)) : null,
+    field('3D depth', h('div.row', colorInput(T.extrudeColor || '#111111', (v) => ut('3D color', (t) => (t.extrudeColor = v))), rangeInput(T.extrude || 0, 0, 40, 1, (v) => ut('3D depth', (t) => (t.extrude = v)), '3D depth'))),
+    field('Neon glow', h('div.row', checkbox('On', !!T.glow, (v) => ut('Neon glow', (t) => (t.glow = v))), T.glow ? colorInput(T.glowColor || T.color || '#22d3ee', (v) => ut('Glow color', (t) => (t.glowColor = v))) : null)),
     field('Background', h('div.row', colorInput(T.bg, (v) => ut('Background', (t) => (t.bg = v))), rangeInput(T.bgOpacity, 0, 100, 1, (v) => ut('Background opacity', (t) => (t.bgOpacity = v)), 'Background opacity'))),
     field('Shadow / glow', h('div.row', colorInput(T.shadowColor || '#000000', (v) => ut('Shadow color', (t) => (t.shadowColor = v))), rangeInput(T.shadow, 0, 80, 1, (v) => ut('Shadow', (t) => (t.shadow = v)), 'Shadow'))),
     field('Spacing', h('div.row', numInput(T.letterSpacing, (v) => ut('Letter spacing', (t) => (t.letterSpacing = v)), { step: 0.5 }), numInput(T.lineHeight, (v) => ut('Line height', (t) => (t.lineHeight = v)), { step: 0.05 }))),
@@ -351,6 +385,14 @@ function transitionPanel(c) {
     tr ? field('Duration (s)', numInput(tr.duration, (v) => upd('Transition duration', (cl) => (cl.transitionIn.duration = clamp(v, 0.05, Math.min(5, cl.duration)))), { step: 0.05 })) : null,
     h('div.small.faint', 'Centered on the cut with the previous clip on this track. Audio clips get a constant-power crossfade.'),
   ], { key: 'transition' });
+}
+
+// ── voice changer (CapCut-style voice filters) ─────────────────────────
+function voiceFxControls(A, ua) {
+  const cur = A.vfx || '';
+  const btn = (k, label) => h('button.btn.small' + (cur === k ? '.on' : ''), { onclick: () => ua(k ? `Voice changer: ${VOICE_FX[k].label}` : 'Voice changer off', (a) => { a.vfx = k || null; }) }, label);
+  return h('div.voice-box', h('div.small', { style: { margin: '8px 0 4px' } }, h('b', '🎭 Voice changer'), h('span.muted', ' · press play to hear it')),
+    h('div.row.wrap', { style: { gap: '4px' } }, btn('', 'Original'), Object.entries(VOICE_FX).map(([k, v]) => btn(k, v.label))));
 }
 
 // ── voice cleanup (per clip) ─────────────────────────────────────────

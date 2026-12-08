@@ -2,9 +2,10 @@
 // Click applies to the selection / playhead; drag onto timeline clips.
 import { h } from '../core/util.js';
 import { store } from '../core/store.js';
-import { EFFECT_DEFS, TRANSITIONS, TRANSITION_GROUPS, TEXT_PRESETS, LUT_PRESETS, STICKERS } from '../core/defs.js';
-import { transitionCard, effectCard } from './fxPreview.js';
+import { EFFECT_DEFS, TRANSITIONS, TRANSITION_GROUPS, TEXT_PRESETS, LUT_PRESETS, FILTERS, FILTER_CATS } from '../core/defs.js';
+import { transitionCard, effectCard, filterCard } from './fxPreview.js';
 import { openThemePicker, themeLibraryCards } from './themePicker.js';
+import { stickerLibrary } from './stickerPicker.js';
 import { newEffect } from '../core/model.js';
 import * as ops from '../core/ops.js';
 import { section, toast } from './common.js';
@@ -48,14 +49,26 @@ export function initLibrary(el) {
     trGroups.map(([g, ks]) => [subhead(g), h('div.txt-grid.lib-txt', ks.filter((k) => TRANSITIONS[k]).map((k) => transitionCard(k, () => addTr(k))))]),
   ], { key: 'lib-trans' }));
 
-  const FX_ORDER = ['Animation', 'Filters', 'Overlay', 'Stylize', 'Motion', 'Color', 'Blur', 'Detail', 'Keying', 'Mask', 'Privacy'];
-  const FX_HIDE = new Set(['cutout', 'redact', 'wheels', 'hsl']); // need extra setup: use the Inspector / AI panel
+  const useFilter = (k) => { const r = ops.applyFilter(k); toast(r.clips ? `${FILTERS[k].name} filter on ${r.clips} clip${r.clips > 1 ? 's' : ''}: change Intensity in the Inspector` : `${FILTERS[k].name} filter layer added over everything from the playhead: stretch it on the timeline, change Intensity in the Inspector`, 'ok', 5000); };
+  body.appendChild(section(`🎞 Filters (${Object.keys(FILTERS).length})`, [
+    hint('Select clips to filter them, or select nothing to add a filter layer over everything. Hover to compare with the original.'),
+    FILTER_CATS.map((cat) => [subhead(cat), h('div.txt-grid.lib-txt', Object.keys(FILTERS).filter((k) => FILTERS[k].cat === cat).map((k) => filterCard(k, () => useFilter(k))))]),
+  ], { key: 'lib-filters' }));
+
+  const FX_ORDER = ['Decor', 'Sparkle', 'Celebrate', 'Animation', 'Comics', 'Split', 'Screen', 'Retro', 'Texture', 'Distort', 'Filters', 'Overlay', 'Stylize', 'Motion', 'Color', 'Blur', 'Detail', 'Keying', 'Mask', 'Privacy'];
+  const FX_HIDE = new Set(['cutout', 'redact', 'wheels', 'hsl', 'filter', 'animIn', 'animOut', 'combo']); // need extra setup: use the Inspector / AI panel
   const cats = {};
   for (const [k, d] of Object.entries(EFFECT_DEFS)) if (!FX_HIDE.has(k)) (cats[d.cat] ||= []).push(k);
   const catNames = Object.keys(cats).sort((x, y) => (FX_ORDER.indexOf(x) + 99) % 99 - (FX_ORDER.indexOf(y) + 99) % 99);
-  const addFx = (k) => { if (needSel()) { ops.addEffect(k); toast(`${EFFECT_DEFS[k].name} added: adjust it in the Inspector`, 'ok'); } };
+  const addFx = (k) => {
+    const sel = [...store.ui.selection].map((i) => store.project.clips[i]).filter((c) => c && c.type !== 'audio');
+    if (sel.length) { ops.addEffect(k); toast(`${EFFECT_DEFS[k].name} added: adjust it in the Inspector`, 'ok'); return; }
+    const at = store.ui.time, end = Math.max(at + 5, ops.projectEnd ? ops.projectEnd() : at + 5);
+    ops.addGenerated('adjustment', { name: EFFECT_DEFS[k].name, duration: end - at, fx: [{ type: k }] }, at);
+    toast(`${EFFECT_DEFS[k].name} effect layer added over everything from the playhead: stretch it on the timeline`, 'ok', 5000);
+  };
   body.appendChild(section(`Effects (${Object.keys(EFFECT_DEFS).length})`, [
-    hint('Select a clip, then click an effect. Hover to preview. Animation In/Out control how a clip appears and leaves.'),
+    hint('Select a clip to put the effect on it, or select nothing to add an effect layer over everything. Hover to preview. Clip animations are in the Inspector › 🎬 Animation.'),
     catNames.map((cat) => [subhead(cat), h('div.txt-grid.lib-txt', cats[cat].map((k) => effectCard(k, () => addFx(k))))]),
   ], { key: 'lib-fx' }));
 
@@ -64,12 +77,12 @@ export function initLibrary(el) {
     store.commit(`Look: ${n}`, (p) => { for (const c of store.selectedClips) { const cl = p.clips[c.id]; if (!cl || cl.type === 'audio') continue; let fx = cl.effects.find((f) => f.type === 'lut'); if (!fx) { fx = newEffect('lut'); cl.effects.push(fx); } fx.data.preset = k; fx.data.cube = null; } });
   }))), { key: 'lib-lut' }));
 
-  body.appendChild(section('Stickers & Shapes', [
+  body.appendChild(section('😊 Stickers', stickerLibrary(), { key: 'lib-stickers' }));
+  body.appendChild(section('Shapes', [
     h('div.lib-grid', [['rect', '▭'], ['ellipse', '◯'], ['triangle', '△'], ['star', '★'], ['arrow', '➜']].map(([k, ic]) => item(k[0].toUpperCase() + k.slice(1), { ic, bg: '#3a2a4a' }, () => ops.addGenerated('shape', { name: k, shape: { kind: k, w: k === 'arrow' ? 420 : 300, h: k === 'arrow' ? 160 : 300 } }), ['fc/gen', JSON.stringify({ type: 'shape', opts: { name: k, shape: { kind: k } } })]))),
     h('div.lib-grid', { style: { marginTop: '6px' } },
       item('Mosaic banner', { ic: '🧩', bg: '#b45309' }, () => ops.addGenerated('shape', { name: 'Mosaic banner', shape: { kind: 'mosaic', w: 1920, h: 240, tile: 120, palette: 'fiesta', seed: 11 } }), ['fc/gen', JSON.stringify({ type: 'shape', opts: { name: 'Mosaic banner', shape: { kind: 'mosaic', w: 1920, h: 240, tile: 120 } } })]),
       item('Mosaic background', { ic: '🧩', bg: '#0e7490' }, () => ops.addGenerated('shape', { name: 'Mosaic background', shape: { kind: 'mosaic', w: 1920, h: 1080, tile: 135, palette: 'fiesta', seed: 23 } }), ['fc/gen', JSON.stringify({ type: 'shape', opts: { name: 'Mosaic background', shape: { kind: 'mosaic', w: 1920, h: 1080, tile: 135 } } })])),
-    h('div.row.wrap', { style: { marginTop: '8px', gap: '4px' } }, STICKERS.map((s) => h('button.btn', { style: { fontSize: '18px', padding: '2px 6px' }, onclick: () => ops.addGenerated('shape', { name: `Sticker ${s}`, duration: 3, shape: { kind: 'sticker', emoji: s, w: 220, h: 220 } }) }, s))),
   ], { key: 'lib-stk' }));
 
   body.appendChild(section('Generators', h('div.lib-grid',
