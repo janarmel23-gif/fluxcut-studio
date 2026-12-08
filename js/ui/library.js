@@ -2,10 +2,12 @@
 // Click applies to the selection / playhead; drag onto timeline clips.
 import { h } from '../core/util.js';
 import { store } from '../core/store.js';
-import { EFFECT_DEFS, TRANSITIONS, TEXT_PRESETS, LUT_PRESETS, STICKERS } from '../core/defs.js';
+import { EFFECT_DEFS, TRANSITIONS, TRANSITION_GROUPS, TEXT_PRESETS, LUT_PRESETS, STICKERS } from '../core/defs.js';
+import { transitionCard, effectCard } from './fxPreview.js';
 import { newEffect } from '../core/model.js';
 import * as ops from '../core/ops.js';
 import { section, toast } from './common.js';
+import { textCard, insertText, openTextPicker, TEXT_GROUPS, TEXT_TEMPLATES, templateCard, insertTemplate } from './textPicker.js';
 
 export function initLibrary(el) {
   const body = h('div.tab-body');
@@ -17,14 +19,36 @@ export function initLibrary(el) {
   };
   const needSel = () => { if (!store.ui.selection.size) { toast('Select a clip on the timeline first'); return false; } return true; };
 
-  body.appendChild(section('Text & Titles', h('div.lib-grid', Object.entries(TEXT_PRESETS).map(([k, p]) => item(p.name, { ic: '𝐓', bg: p.text.bg && p.text.bgOpacity ? p.text.bg : '#2a2a3a' }, () => ops.addTextClip(k), ['fc/text', k]))), { key: 'lib-text' }));
+  const textSect = () => {
+    const order = [...new Set([...TEXT_GROUPS.flatMap(([, ks]) => ks), ...Object.keys(TEXT_PRESETS)])].filter((k) => TEXT_PRESETS[k]);
+    const tpl = h('div.txt-grid.lib-txt', Object.keys(TEXT_TEMPLATES).map((k) => templateCard(k, { compact: true, onPick: (key) => insertTemplate(key) })));
+    const grid = h('div.txt-grid.lib-txt', order.map((k) => { const el = textCard(k, { compact: true, onPick: (key) => insertText(key) }); el.draggable = true; el.addEventListener('dragstart', (e) => e.dataTransfer.setData('fc/text', k)); return el; }));
+    return section('Text & Titles', [h('button.btn.primary.txt-open', { onclick: openTextPicker, title: 'Type your words and see them in every style' }, '𝐓 Add text… (type & preview)'), h('div.small.faint', { style: { margin: '6px 0' } }, 'Click a style to add it at the playhead · hover to see it move · drag onto the timeline'), h('div.txt-gh', '✨ Animated posters'), tpl, h('div.txt-gh', { style: { marginTop: '10px' } }, 'Text styles'), grid], { key: 'lib-text' });
+  };
+  let txt = textSect(); body.appendChild(txt);
+  store.on('project', () => { const s = store.project.settings; const k = s.width + 'x' + s.height; if (k !== txt._k) { const n = textSect(); n._k = k; txt.replaceWith(n); txt = n; } });
+  txt._k = store.project.settings.width + 'x' + store.project.settings.height;
 
-  body.appendChild(section('Transitions', h('div.lib-grid', Object.entries(TRANSITIONS).map(([k, n]) => item(n, { ic: '⇄', bg: '#2b3550' }, () => { if (needSel()) { ops.setTransition(k); toast(`${n} added to clip start`); } }, ['fc/transition', k]))), { key: 'lib-trans' }));
+  const subhead = (t) => h('div.txt-gh', { style: { margin: '10px 0 6px' } }, t);
+  const hint = (t) => h('div.small.faint', { style: { margin: '2px 0 4px' } }, t);
+  const addTr = (k) => { if (needSel()) { ops.setTransition(k); toast(`${TRANSITIONS[k]} added to the start of the selected clip`, 'ok'); } };
+  const seenTr = new Set(TRANSITION_GROUPS.flatMap(([, ks]) => ks));
+  const trGroups = [...TRANSITION_GROUPS, ['More', Object.keys(TRANSITIONS).filter((k) => !seenTr.has(k))]].filter(([, ks]) => ks.length);
+  body.appendChild(section(`Transitions (${Object.keys(TRANSITIONS).length})`, [
+    hint('Select a clip, then click a transition: it plays between that clip and the one before it. Hover to preview.'),
+    trGroups.map(([g, ks]) => [subhead(g), h('div.txt-grid.lib-txt', ks.filter((k) => TRANSITIONS[k]).map((k) => transitionCard(k, () => addTr(k))))]),
+  ], { key: 'lib-trans' }));
 
+  const FX_ORDER = ['Animation', 'Filters', 'Overlay', 'Stylize', 'Motion', 'Color', 'Blur', 'Detail', 'Keying', 'Mask', 'Privacy'];
+  const FX_HIDE = new Set(['cutout', 'redact', 'wheels', 'hsl']); // need extra setup: use the Inspector / AI panel
   const cats = {};
-  for (const [k, d] of Object.entries(EFFECT_DEFS)) (cats[d.cat] ||= []).push([k, d]);
-  const fxIcons = { Color: '🎨', Keying: '🟩', Blur: '💧', Detail: '🔍', Stylize: '✨', Mask: '◯', Motion: '📳' };
-  body.appendChild(section('Effects', Object.entries(cats).map(([cat, list]) => [h('div.small.faint', { style: { margin: '6px 0 4px' } }, cat), h('div.lib-grid', list.map(([k, d]) => item(d.name, { ic: fxIcons[cat] }, () => { if (needSel()) { ops.addEffect(k); toast(`${d.name} added`); } }, ['fc/effect', k])))]), { key: 'lib-fx' }));
+  for (const [k, d] of Object.entries(EFFECT_DEFS)) if (!FX_HIDE.has(k)) (cats[d.cat] ||= []).push(k);
+  const catNames = Object.keys(cats).sort((x, y) => (FX_ORDER.indexOf(x) + 99) % 99 - (FX_ORDER.indexOf(y) + 99) % 99);
+  const addFx = (k) => { if (needSel()) { ops.addEffect(k); toast(`${EFFECT_DEFS[k].name} added: adjust it in the Inspector`, 'ok'); } };
+  body.appendChild(section(`Effects (${Object.keys(EFFECT_DEFS).length})`, [
+    hint('Select a clip, then click an effect. Hover to preview. Animation In/Out control how a clip appears and leaves.'),
+    catNames.map((cat) => [subhead(cat), h('div.txt-grid.lib-txt', cats[cat].map((k) => effectCard(k, () => addFx(k))))]),
+  ], { key: 'lib-fx' }));
 
   body.appendChild(section('Color Looks (LUTs)', h('div.lib-grid', Object.entries(LUT_PRESETS).map(([k, n]) => item(n, { ic: '🎞', bg: lutSwatch(k) }, () => {
     if (!needSel()) return;

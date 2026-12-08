@@ -178,7 +178,9 @@ function effectsPanel(c) {
     h('button.btn.small', { onclick: () => ops.addEffect('mask', [c.id]) }, '◯ Mask'),
     h('button.btn.small', { onclick: () => ops.addEffect('gaussianBlur', [c.id]) }, '💧 Blur'),
     h('button.btn.small', { onclick: () => ops.addEffect('cameraShake', [c.id]) }, '📳 Shake'),
-    h('button.btn.small', { onclick: () => ops.addEffect('zoomPunch', [c.id]) }, '💥 Punch'));
+    h('button.btn.small', { onclick: () => ops.addEffect('zoomPunch', [c.id]) }, '💥 Punch'),
+    h('button.btn.small', { title: 'How the clip appears', onclick: () => ops.addEffect('animIn', [c.id]) }, '▶ Anim In'),
+    h('button.btn.small', { title: 'How the clip leaves', onclick: () => ops.addEffect('animOut', [c.id]) }, '⏹ Anim Out'));
   return section(`Effects (${c.effects.length})`, [quick, addSel, list, c.effects.length ? h('div.small.faint', { style: { marginTop: '4px' } }, 'Drag cards to reorder · toggle with the checkbox · stack runs top → bottom') : null], { key: 'fx' });
 }
 
@@ -214,6 +216,7 @@ function fxBody(c, fx, ref, upFx) {
   if (fx.type === 'mask') out.push(field('Shape', h('div.row', selectEl({ ellipse: 'Ellipse', rect: 'Rectangle' }, fx.data.shape, (v) => upFx('Mask shape', (f) => (f.data.shape = v))), checkbox('Invert', fx.data.invert, (v) => upFx('Invert mask', (f) => (f.data.invert = v))))));
   if (fx.type === 'cutout') out.push(h('div.small.muted', fx.data.matteAssetId ? 'AI matte applied. Toggle the effect to compare; delete it to restore the original.' : 'No matte yet — run AI → Remove Background.'), checkbox('Invert (keep background)', fx.data.invert, (v) => upFx('Invert cutout', (f) => (f.data.invert = v))));
   if (fx.type === 'redact') out.push(redactRegions(c, fx, upFx));
+  for (const [k, ch] of Object.entries(def.choices || {})) out.push(field(ch.label, selectEl(ch.options, fx.data[k] ?? Object.keys(ch.options)[0], (v) => upFx(ch.label, (f) => (f.data[k] = v)))));
   if (fx.type === 'zoomPunch') out.push(checkbox('Punch on beat markers', fx.data.onBeats, (v) => upFx('Punch on beats', (f) => (f.data.onBeats = v))));
   for (const [k, p] of Object.entries(def.params)) {
     if (fx.type === 'wheels') continue;
@@ -326,6 +329,7 @@ function shapePanel(c) {
   return section('Shape / Sticker', [
     field('Kind', selectEl({ rect: 'Rectangle', ellipse: 'Ellipse', triangle: 'Triangle', star: 'Star', arrow: 'Arrow', mosaic: '🧩 Mosaic tiles', sticker: 'Sticker (emoji)' }, S.kind, (v) => us('Shape kind', (s) => (s.kind = v)))),
     S.kind === 'mosaic' ? field('Tiles', h('div.row', selectEl(MOSAIC_PALETTE_NAMES, S.palette || 'fiesta', (v) => us('Tile colors', (s) => (s.palette = v))), numInput(S.tile || 90, (v) => us('Tile size', (s) => (s.tile = clamp(v, 10, 600))), { step: 5 }), h('button.btn.small', { title: 'New random tile pattern', onclick: () => us('Shuffle tiles', (s) => (s.seed = 1 + Math.floor(Math.random() * 99999))) }, '🎲'))) : null,
+    S.kind === 'mosaic' ? field('Moving tiles', h('div.row', selectEl({ none: 'Still', scroll: 'Scroll sideways', shuffle: 'Shuffle colors' }, S.motion || 'none', (v) => us('Moving tiles', (s) => (s.motion = v))), numInput(S.speed || 1, (v) => us('Tile speed', (s) => (s.speed = clamp(v, 0.1, 5))), { step: 0.1 }))) : null,
     S.kind === 'sticker' ? field('Emoji', textInput(S.emoji, (v) => us('Sticker', (s) => (s.emoji = v || '⭐')))) : null,
     field('Size', h('div.row', numInput(S.w, (v) => us('Width', (s) => (s.w = clamp(v, 4, 4000))), { step: 1 }), '×', numInput(S.h, (v) => us('Height', (s) => (s.h = clamp(v, 4, 4000))), { step: 1 }))),
     S.kind !== 'sticker' && S.kind !== 'mosaic' ? field('Fill', colorInput(S.fill, (v) => us('Fill', (s) => (s.fill = v)))) : null,

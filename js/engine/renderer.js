@@ -2,12 +2,12 @@
 // (video, image, text, captions, shapes, solids, adjustment layers) with effect stacks,
 // keyframed transforms, motion effects, blend modes and transitions.
 import { val } from '../core/keyframes.js';
-import { scratch, clamp, noise1, deg2rad, canvas, hexToRgb } from '../core/util.js';
+import { scratch, clamp, noise1, deg2rad, canvas, hexToRgb, hash } from '../core/util.js';
 import { BLEND_MODES, EFFECT_DEFS } from '../core/defs.js';
 import { srcTime, trackClips, clipEnd, prevAdjacent, fitScale } from '../core/model.js';
 import { runtime, videoFor, syncVideo, ensureRuntime } from './media.js';
 import { gpuPass } from './gl.js';
-import { mixTransition } from './transitions.js';
+import { mixTransition, splitRGB } from './transitions.js';
 import { mosaicCanvas } from './mosaic.js';
 
 export const evalParams = (fx, local) => { const o = {}; for (const [k, p] of Object.entries(fx.params)) o[k] = val(p, local); return o; };
@@ -102,7 +102,7 @@ function getSource(clip, local, env) {
       return { img: r.img, w: r.img.naturalWidth || a.width, h: r.img.naturalHeight || a.height };
     }
     case 'text': case 'caption': return renderText(clip, local, env);
-    case 'shape': return renderShape(clip, env);
+    case 'shape': return renderShape(clip, env, local);
     case 'solid': { const c = scratch('solid:' + clip.id, 8, 8); c._ctx.fillStyle = clip.solid.color; c._ctx.fillRect(0, 0, 8, 8); return { img: c, w: env.W, h: env.H, solid: true }; }
   }
   return null;
@@ -128,7 +128,7 @@ export function clipGeometry(clip, local, env) {
   };
 }
 
-function motionMods(clip, local, env) {
+export function motionMods(clip, local, env) {
   const m = { dx: 0, dy: 0, drot: 0, s: 1, alpha: 1, blur: 0 };
   for (const fx of clip.effects) {
     if (!fx.enabled || !EFFECT_DEFS[fx.type]?.motion) continue;
@@ -142,12 +142,47 @@ function motionMods(clip, local, env) {
       if (fx.data.onBeats && env.beats.length) { let b = -1; for (const x of env.beats) { if (x <= tl + 1e-4) b = x; else break; } dt = b < 0 ? 99 : tl - b; }
       else dt = local % p.period;
       m.s *= 1 + (p.amount / 100) * Math.exp(-p.decay * dt);
+    } else if (fx.type === 'animIn' || fx.type === 'animOut') {
+      const lin = clamp((fx.type === 'animIn' ? local : clip.duration - local) / Math.max(0.05, p.dur), 0, 1);
+      if (lin < 1) clipAnim(m, fx.data.style || 'fade', lin, env);
+    } else if (fx.type === 'slowZoom') {
+      const q = clamp(local / Math.max(0.1, clip.duration), 0, 1); m.s *= 1 + (p.amount / 100) * (q * q * (3 - 2 * q));
+    } else if (fx.type === 'pulse') {
+      m.s *= 1 + (p.amount / 100) * Math.pow(Math.max(0, Math.sin(2 * Math.PI * p.speed * local)), 3);
+    } else if (fx.type === 'sway') {
+      m.drot += p.angle * Math.sin(2 * Math.PI * p.speed * local);
+    } else if (fx.type === 'floatFx') {
+      m.dy += p.distance * Math.sin(2 * Math.PI * p.speed * local); m.dx += p.distance * 0.3 * Math.cos(2 * Math.PI * p.speed * 0.5 * local);
+    } else if (fx.type === 'spinFx') {
+      m.drot += 360 * p.speed * local;
     }
   }
   if (clip.type === 'text' || clip.type === 'caption') {
     const a = textAnim(clip, local); m.alpha *= a.alpha; m.s *= a.scale; m.dx += a.dx; m.dy += a.dy; m.blur += a.blur;
   }
   return m;
+}
+
+const easeOut3 = (x) => 1 - Math.pow(1 - x, 3);
+const bounceOut = (x) => { const n = 7.5625, d = 2.75; if (x < 1 / d) return n * x * x; if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75; if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375; return n * (x -= 2.625 / d) * x + 0.984375; };
+/** Clip intro/outro animation. lin: 0 = start of the animation (hidden side), 1 = fully in place. */
+function clipAnim(m, style, lin, env) {
+  const q = easeOut3(lin), r = 1 - q, fadeIn = Math.min(1, lin * 3);
+  switch (style) {
+    case 'fade': m.alpha *= q; break;
+    case 'zoomIn': m.s *= 0.35 + 0.65 * q; m.alpha *= fadeIn; break;
+    case 'zoomOut': m.s *= 1 + 0.7 * r; m.alpha *= q; break;
+    case 'slideLeft': m.dx += env.W * 0.7 * r; m.alpha *= fadeIn; break;
+    case 'slideRight': m.dx -= env.W * 0.7 * r; m.alpha *= fadeIn; break;
+    case 'slideUp': m.dy += env.H * 0.6 * r; m.alpha *= fadeIn; break;
+    case 'slideDown': m.dy -= env.H * 0.6 * r; m.alpha *= fadeIn; break;
+    case 'spin': m.drot += 200 * r; m.s *= 0.4 + 0.6 * q; m.alpha *= fadeIn; break;
+    case 'bounce': m.dy -= env.H * 0.5 * (1 - bounceOut(lin)); m.alpha *= Math.min(1, lin * 5); break;
+    case 'blur': m.blur += 28 * r; m.alpha *= q; break;
+    case 'pop': m.s *= Math.max(0.01, backOut(lin)); m.alpha *= Math.min(1, lin * 4); break;
+    case 'swing': m.drot += 35 * Math.exp(-4 * lin) * Math.cos(lin * 12) * r * 1.6; m.alpha *= fadeIn; break;
+    default: m.alpha *= q;
+  }
 }
 
 // ── main clip draw ───────────────────────────────────────────────────
@@ -243,6 +278,63 @@ export function applyEffects(c, effects, local, env, pxScale = 1, clip) {
         else { const px = Math.max(2, p.size * pxScale); const sw2 = Math.max(1, Math.round(w / px)), sh2 = Math.max(1, Math.round(hh / px)); const tmp = scratch('redactS', sw2, sh2); tmp._ctx.imageSmoothingEnabled = true; tmp._ctx.drawImage(c, x0, y0, w, hh, 0, 0, sw2, sh2); ctx.imageSmoothingEnabled = false; ctx.drawImage(tmp, 0, 0, sw2, sh2, x0, y0, w, hh); ctx.imageSmoothingEnabled = true; }
         ctx.restore();
       }
+    } else if (FILTER_LOOKS[fx.type]) {
+      const L = FILTER_LOOKS[fx.type], amt = (p.amount ?? 100) / 100; if (amt <= 0) continue;
+      filterPass(c, typeof L.f === 'function' ? L.f(p, time) : L.f, amt, L.tint, L.tintA);
+    } else if (fx.type === 'dreamyFx') {
+      const amt = p.amount / 100; if (amt <= 0) continue;
+      const g = scratch('fxGlow', c.width, c.height); g._ctx.filter = `blur(${p.size * pxScale}px) brightness(1.15)`; g._ctx.drawImage(c, 0, 0); g._ctx.filter = 'none';
+      const o = scratch('fxOut', c.width, c.height); o._ctx.drawImage(c, 0, 0); o._ctx.globalAlpha = amt; o._ctx.globalCompositeOperation = 'screen'; o._ctx.drawImage(g, 0, 0);
+      o._ctx.globalAlpha = 1; o._ctx.globalCompositeOperation = 'destination-in'; o._ctx.drawImage(c, 0, 0);
+      copyBack(c, o);
+    } else if (fx.type === 'pixelateFx') {
+      const px = Math.max(2, p.size * pxScale), sw2 = Math.max(1, Math.round(c.width / px)), sh2 = Math.max(1, Math.round(c.height / px));
+      const sm = scratch('fxPix', sw2, sh2); sm._ctx.drawImage(c, 0, 0, sw2, sh2);
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'copy'; ctx.imageSmoothingEnabled = false; ctx.drawImage(sm, 0, 0, sw2, sh2, 0, 0, c.width, c.height); ctx.restore();
+    } else if (fx.type === 'vhsFx') {
+      const amt = p.amount / 100; if (amt <= 0) continue;
+      const W2 = c.width, H2 = c.height, o = scratch('fxOut', W2, H2);
+      splitRGB(o._ctx, c, Math.max(1, W2 * 0.006 * amt), W2, H2);
+      const f = Math.floor(time * 24);
+      for (let i = 0; i < 3; i++) if (hash(f * 3.7 + i) < 0.5 * amt) { const y = hash(f + i * 9.1) * H2, bh = H2 * (0.01 + 0.04 * hash(f * 1.3 + i)); o._ctx.drawImage(o, 0, y, W2, bh, (hash(f * 7.7 + i) - 0.5) * W2 * 0.05 * amt, y, W2, bh); }
+      o._ctx.fillStyle = `rgba(0,0,0,${0.22 * amt})`; const step = Math.max(2, Math.round(H2 / 180)); for (let y = 0; y < H2; y += step * 2) o._ctx.fillRect(0, y, W2, step);
+      o._ctx.globalCompositeOperation = 'destination-in'; o._ctx.drawImage(c, 0, 0);
+      copyBack(c, o);
+    } else if (fx.type === 'mirrorFx') {
+      const W2 = c.width, H2 = c.height, src = scratch('fxOut', W2, H2); src._ctx.drawImage(c, 0, 0);
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'copy';
+      const mode = fx.data.mode || 'half';
+      if (mode === 'flip') { ctx.translate(W2, 0); ctx.scale(-1, 1); ctx.drawImage(src, 0, 0); }
+      else if (mode === 'quad') {
+        const hw = W2 / 2, hh = H2 / 2; ctx.drawImage(src, 0, 0, hw, hh, 0, 0, hw, hh); ctx.globalCompositeOperation = 'source-over';
+        for (const [sx, sy] of [[-1, 1], [1, -1], [-1, -1]]) { ctx.save(); ctx.translate(sx < 0 ? W2 : 0, sy < 0 ? H2 : 0); ctx.scale(sx, sy); ctx.drawImage(src, 0, 0, hw, hh, 0, 0, hw, hh); ctx.restore(); }
+      } else { const hw = W2 / 2; ctx.drawImage(src, 0, 0, hw, H2, 0, 0, hw, H2); ctx.globalCompositeOperation = 'source-over'; ctx.translate(W2, 0); ctx.scale(-1, 1); ctx.drawImage(src, 0, 0, hw, H2, 0, 0, hw, H2); }
+      ctx.restore();
+    } else if (fx.type === 'letterboxFx') {
+      const bh = c.height * p.size / 100; if (bh <= 0) continue;
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, c.width, bh); ctx.fillRect(0, c.height - bh, c.width, bh); ctx.restore();
+    } else if (fx.type === 'lightLeakFx') {
+      const amt = p.amount / 100; if (amt <= 0) continue;
+      const W2 = c.width, H2 = c.height, ph = time * p.speed, x = (0.5 + 0.5 * Math.sin(ph * 1.3)) * W2, y = (0.3 + 0.3 * Math.cos(ph * 0.9)) * H2;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, Math.max(W2, H2) * 0.75);
+      g.addColorStop(0, 'rgba(255,236,170,0.95)'); g.addColorStop(0.3, 'rgba(255,140,70,0.7)'); g.addColorStop(0.65, 'rgba(255,60,120,0.25)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = amt * (0.75 + 0.25 * Math.sin(ph * 2.1));
+      const o = scratch('fxOut', W2, H2); o._ctx.drawImage(c, 0, 0); o._ctx.globalCompositeOperation = 'screen'; o._ctx.fillStyle = g; o._ctx.fillRect(0, 0, W2, H2);
+      ctx.drawImage(o, 0, 0); ctx.restore();
+    } else if (fx.type === 'sparkleFx') {
+      const W2 = c.width, H2 = c.height, n = Math.round(p.amount), sz = p.size * pxScale * 2;
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop';
+      for (let i = 0; i < n; i++) {
+        const tw = Math.pow(Math.max(0, Math.sin(time * (2 + hash(i * 5.3) * 3) + i * 1.7)), 4); if (tw < 0.03) continue;
+        const x = hash(i * 12.9898) * W2, y = hash(i * 78.233) * H2, r = sz * (0.5 + hash(i * 3.1)) * (0.4 + 0.6 * tw);
+        ctx.globalAlpha = tw; ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.quadraticCurveTo(x, y, x, y + r); ctx.quadraticCurveTo(x, y, x - r, y); ctx.quadraticCurveTo(x, y, x, y - r); ctx.fill();
+        ctx.globalAlpha = tw * 0.5; ctx.beginPath(); ctx.arc(x, y, r * 0.18, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    } else if (fx.type === 'strobeFx') {
+      const k = (p.amount / 100) * Math.exp(-12 * (time % Math.max(0.05, p.period))); if (k < 0.01) continue;
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = k; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.restore();
     } else if (fx.type === 'cutout') {
       const r = fx.data.matteAssetId && runtime(fx.data.matteAssetId);
       if (!r) { if (fx.data.matteAssetId && env.assets[fx.data.matteAssetId]) ensureRuntime(env.assets[fx.data.matteAssetId]); continue; }
@@ -253,6 +345,28 @@ export function applyEffects(c, effects, local, env, pxScale = 1, clip) {
       ctx.drawImage(r.img, 0, 0, c.width, c.height); ctx.restore();
     }
   }
+}
+
+// one-click looks: CSS filter (+ optional color tint), mixed by amount
+const FILTER_LOOKS = {
+  bwFx: { f: 'grayscale(1) contrast(1.08)' },
+  sepiaFx: { f: 'sepia(1) contrast(1.02)' },
+  vintageFx: { f: 'sepia(0.45) contrast(0.9) saturate(0.85) brightness(1.06)', tint: '#ffb070', tintA: 0.22 },
+  warmFx: { f: 'sepia(0.28) saturate(1.3) brightness(1.04)', tint: '#ff7a1a', tintA: 0.45 },
+  coolFx: { f: 'saturate(1.05) brightness(1.03) hue-rotate(-6deg)', tint: '#2f7dff', tintA: 0.42 },
+  vividFx: { f: 'saturate(1.6) contrast(1.12)' },
+  fadeFx: { f: 'contrast(0.78) brightness(1.12) saturate(0.7)' },
+  invertFx: { f: 'invert(1)' },
+  rainbowFx: { f: (p, time) => `hue-rotate(${(time * p.speed * 360) % 360}deg) saturate(1.3)` },
+};
+function copyBack(c, o) { const ctx = c._ctx || c.getContext('2d'); ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'copy'; ctx.drawImage(o, 0, 0); ctx.restore(); }
+function filterPass(c, filter, amt, tint, tintA) {
+  const o = scratch('fxOut', c.width, c.height);
+  o._ctx.filter = filter; o._ctx.drawImage(c, 0, 0); o._ctx.filter = 'none';
+  if (tint) { o._ctx.globalCompositeOperation = 'overlay'; o._ctx.globalAlpha = tintA; o._ctx.fillStyle = tint; o._ctx.fillRect(0, 0, c.width, c.height); o._ctx.globalAlpha = 1; }
+  o._ctx.globalCompositeOperation = 'destination-in'; o._ctx.drawImage(c, 0, 0);
+  const ctx = c._ctx || c.getContext('2d');
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = amt; ctx.drawImage(o, 0, 0); ctx.restore();
 }
 
 // ── text & captions ──────────────────────────────────────────────────
@@ -387,9 +501,12 @@ function renderText(clip, local, env) {
 function roundRect(x, X, Y, w, h, r) { x.beginPath(); x.roundRect ? x.roundRect(X, Y, w, h, r) : x.rect(X, Y, w, h); }
 
 const shapeCache = new Map();
-function renderShape(clip, env) {
+function renderShape(clip, env, local = 0) {
   const S = clip.shape, s = Math.min(2, env.scale * 1.25);
-  const key = JSON.stringify([S, s]);
+  // moving mosaic tiles: 'shuffle' re-deals the tiles, 'scroll' slides them sideways
+  const mv = S.kind === 'mosaic' && S.motion && S.motion !== 'none' ? S.motion : '';
+  const tstep = mv === 'shuffle' ? Math.floor(local * 2 * (S.speed || 1)) : mv === 'scroll' ? Math.round(local * 30) : 0;
+  const key = JSON.stringify([S, s, tstep]);
   let ent = shapeCache.get(clip.id); if (ent && ent.key === key) return ent.src;
   const c = ent?.c || canvas(4, 4); const pad = (S.strokeWidth || 0) * s + 2;
   c.width = Math.ceil(S.w * s + pad * 2); c.height = Math.ceil(S.h * s + pad * 2);
@@ -401,7 +518,10 @@ function renderShape(clip, env) {
   else if (S.kind === 'arrow') { const t = h * 0.32; x.moveTo(0, h / 2 - t / 2); x.lineTo(w * 0.62, h / 2 - t / 2); x.lineTo(w * 0.62, 0); x.lineTo(w, h / 2); x.lineTo(w * 0.62, h); x.lineTo(w * 0.62, h / 2 + t / 2); x.lineTo(0, h / 2 + t / 2); x.closePath(); }
   else if (S.kind === 'star') { for (let i = 0; i < 10; i++) { const r = i % 2 ? 0.4 : 1, a = -Math.PI / 2 + (i * Math.PI) / 5; x.lineTo(w / 2 + Math.cos(a) * r * w / 2, h / 2 + Math.sin(a) * r * h / 2); } x.closePath(); }
   else if (S.kind === 'ring') { x.lineWidth = Math.max(2, (S.strokeWidth || 10) * s); x.strokeStyle = S.stroke || S.fill; x.ellipse(w / 2, h / 2, Math.max(1, w / 2 - x.lineWidth / 2), Math.max(1, h / 2 - x.lineWidth / 2), 0, 0, Math.PI * 2); x.stroke(); }
-  else if (S.kind === 'mosaic') { const cell = (S.tile || 90) * s; x.save(); x.beginPath(); x.roundRect ? x.roundRect(0, 0, w, h, (S.radius || 0) * s) : x.rect(0, 0, w, h); x.clip(); x.drawImage(mosaicCanvas(w, h, { cell, gap: (S.gap ?? 0) * s, palette: S.palette || 'fiesta', seed: S.seed || 11 }), 0, 0); x.restore(); }
+  else if (S.kind === 'mosaic') { const cell = (S.tile || 90) * s; x.save(); x.beginPath(); x.roundRect ? x.roundRect(0, 0, w, h, (S.radius || 0) * s) : x.rect(0, 0, w, h); x.clip(); const opts = { cell, gap: (S.gap ?? 0) * s, palette: S.palette || 'fiesta', seed: (S.seed || 11) + (mv === 'shuffle' ? tstep : 0) };
+    if (mv === 'scroll') { const tw = Math.ceil(w / cell + 1) * cell, tiles = mosaicCanvas(tw, h, opts), off = ((((tstep / 30) * cell * 0.8 * (S.speed || 1)) % tw) + tw) % tw; x.drawImage(tiles, -off, 0); x.drawImage(tiles, tw - off, 0); }
+    else x.drawImage(mosaicCanvas(w, h, opts), 0, 0);
+    x.restore(); }
   else if (S.kind === 'sticker') { x.font = `${Math.min(w, h) * 0.9}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(S.emoji || '⭐', w / 2, h / 2 + h * 0.04); }
   else x.roundRect ? x.roundRect(0, 0, w, h, (S.radius || 0) * s) : x.rect(0, 0, w, h);
   if (S.kind !== 'sticker' && S.kind !== 'ring' && S.kind !== 'mosaic') { x.fill(); if (S.strokeWidth > 0) x.stroke(); }

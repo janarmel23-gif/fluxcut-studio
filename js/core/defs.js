@@ -133,6 +133,33 @@ export const EFFECT_DEFS = {
       border: { label: 'Border', min: 0, max: 24, step: 0.5, def: 5 },
     },
   },
+  // ── CapCut-style clip animations (motion, no pixel cost) ──
+  animIn: { name: 'Animation In', cat: 'Animation', motion: true, params: { dur: { label: 'Duration (s)', min: 0.1, max: 3, step: 0.05, def: 0.6 } }, data: { style: 'zoomIn' }, choices: { style: { label: 'Style', options: { fade: 'Fade', zoomIn: 'Zoom in', zoomOut: 'Zoom out', slideLeft: 'Slide from right', slideRight: 'Slide from left', slideUp: 'Slide up', slideDown: 'Slide down', spin: 'Spin', bounce: 'Bounce', blur: 'Blur', pop: 'Pop', swing: 'Swing' } } } },
+  animOut: { name: 'Animation Out', cat: 'Animation', motion: true, params: { dur: { label: 'Duration (s)', min: 0.1, max: 3, step: 0.05, def: 0.6 } }, data: { style: 'fade' }, choices: { style: { label: 'Style', options: { fade: 'Fade', zoomIn: 'Zoom in', zoomOut: 'Zoom out', slideLeft: 'Slide from right', slideRight: 'Slide from left', slideUp: 'Slide up', slideDown: 'Slide down', spin: 'Spin', bounce: 'Bounce', blur: 'Blur', pop: 'Pop', swing: 'Swing' } } } },
+  slowZoom: { name: 'Slow Zoom', cat: 'Animation', motion: true, params: { amount: { label: 'Zoom % (minus = out)', min: -40, max: 60, step: 1, def: 15 } } },
+  pulse: { name: 'Pulse (heartbeat)', cat: 'Animation', motion: true, params: { amount: { label: 'Size %', min: 0, max: 30, step: 0.5, def: 6 }, speed: { label: 'Beats / s', min: 0.2, max: 6, step: 0.1, def: 1.6 } } },
+  sway: { name: 'Sway', cat: 'Animation', motion: true, params: { angle: { label: 'Angle °', min: 0, max: 30, step: 0.5, def: 4 }, speed: { label: 'Speed', min: 0.1, max: 4, step: 0.05, def: 0.8 } } },
+  floatFx: { name: 'Float', cat: 'Animation', motion: true, params: { distance: { label: 'Distance px', min: 0, max: 120, step: 1, def: 18 }, speed: { label: 'Speed', min: 0.1, max: 4, step: 0.05, def: 0.6 } } },
+  spinFx: { name: 'Spin', cat: 'Animation', motion: true, params: { speed: { label: 'Turns / s (minus = left)', min: -3, max: 3, step: 0.05, def: 0.25 } } },
+  // ── filters (one click looks) ──
+  bwFx: { name: 'Black & White', cat: 'Filters', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 100 } } },
+  sepiaFx: { name: 'Sepia', cat: 'Filters', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 100 } } },
+  vintageFx: { name: 'Vintage', cat: 'Filters', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 100 } } },
+  warmFx: { name: 'Warm', cat: 'Filters', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 70 } } },
+  coolFx: { name: 'Cool', cat: 'Filters', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 70 } } },
+  vividFx: { name: 'Vivid', cat: 'Filters', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 70 } } },
+  fadeFx: { name: 'Faded Film', cat: 'Filters', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 70 } } },
+  dreamyFx: { name: 'Dreamy Glow', cat: 'Filters', params: { amount: { label: 'Glow %', min: 0, max: 100, step: 1, def: 55 }, size: { label: 'Softness', min: 1, max: 40, step: 0.5, def: 12 } } },
+  invertFx: { name: 'Negative', cat: 'Filters', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 100 } } },
+  rainbowFx: { name: 'Rainbow Colors', cat: 'Filters', params: { speed: { label: 'Speed', min: 0, max: 3, step: 0.05, def: 0.5 } } },
+  // ── stylize / overlays ──
+  pixelateFx: { name: 'Pixelate', cat: 'Stylize', params: { size: { label: 'Block size', min: 2, max: 80, step: 1, def: 14 } } },
+  vhsFx: { name: 'VHS Retro', cat: 'Stylize', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 60 } } },
+  mirrorFx: { name: 'Mirror', cat: 'Stylize', params: {}, data: { mode: 'half' }, choices: { mode: { label: 'Mode', options: { half: 'Left half mirrored', quad: '4-way kaleidoscope', flip: 'Flip horizontally' } } } },
+  letterboxFx: { name: 'Cinematic Bars', cat: 'Overlay', params: { size: { label: 'Bar size %', min: 0, max: 30, step: 0.5, def: 11 } } },
+  lightLeakFx: { name: 'Light Leak', cat: 'Overlay', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 60 }, speed: { label: 'Speed', min: 0, max: 3, step: 0.05, def: 0.4 } } },
+  sparkleFx: { name: 'Sparkles', cat: 'Overlay', params: { amount: { label: 'How many', min: 5, max: 200, step: 1, def: 50 }, size: { label: 'Size', min: 1, max: 20, step: 0.5, def: 6 } } },
+  strobeFx: { name: 'Flash Strobe', cat: 'Overlay', params: { amount: { label: 'Brightness %', min: 0, max: 100, step: 1, def: 70 }, period: { label: 'Every (s)', min: 0.1, max: 4, step: 0.05, def: 0.5 } } },
 };
 
 export const TRANSITIONS = {
@@ -140,7 +167,19 @@ export const TRANSITIONS = {
   wipeLeft: 'Wipe Left', wipeRight: 'Wipe Right', wipeUp: 'Wipe Up', wipeDown: 'Wipe Down', circle: 'Iris Circle',
   slideLeft: 'Slide Left', slideRight: 'Slide Right', pushLeft: 'Push Left', pushUp: 'Push Up',
   whipPan: 'Whip Pan', zoomIn: 'Zoom In', zoomOut: 'Zoom Out', spin: 'Spin', glitch: 'Glitch', flash: 'Flash',
+  slideUp: 'Slide Up', slideDown: 'Slide Down', pushRight: 'Push Right', pushDown: 'Push Down', whipUp: 'Whip Up',
+  split: 'Doors Open', blinds: 'Blinds', diamond: 'Diamond', heart: 'Heart', clockWipe: 'Clock Wipe',
+  pixelate: 'Pixelate', rgbSplit: 'RGB Split', shake: 'Shake', zoomBlur: 'Zoom Blur', squeeze: 'Squeeze',
+  bounceDrop: 'Drop & Bounce', tiles: 'Mosaic Tiles', filmBurn: 'Film Burn', lightLeak: 'Light Leak',
 };
+/** Library groups for transitions (names above). */
+export const TRANSITION_GROUPS = [
+  ['Basic', ['dissolve', 'dipBlack', 'dipWhite', 'blurDissolve', 'flash']],
+  ['Slide & push', ['slideLeft', 'slideRight', 'slideUp', 'slideDown', 'pushLeft', 'pushRight', 'pushUp', 'pushDown']],
+  ['Camera moves', ['whipPan', 'whipUp', 'zoomIn', 'zoomOut', 'zoomBlur', 'spin', 'shake', 'bounceDrop', 'squeeze']],
+  ['Shapes & wipes', ['wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'circle', 'heart', 'diamond', 'clockWipe', 'split', 'blinds', 'tiles']],
+  ['Glitch & light', ['glitch', 'rgbSplit', 'pixelate', 'filmBurn', 'lightLeak']],
+];
 
 export const BLEND_MODES = {
   normal: 'source-over', multiply: 'multiply', screen: 'screen', overlay: 'overlay', darken: 'darken', lighten: 'lighten',
