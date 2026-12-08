@@ -9,6 +9,7 @@ import * as ops from '../core/ops.js';
 import { section, propRow, field, selectEl, numInput, textInput, colorInput, checkbox, toast, rangeInput } from './common.js';
 import { parseCube } from '../engine/gl.js';
 import { clearTextCache } from '../engine/renderer.js';
+import { MOSAIC_PALETTE_NAMES } from '../engine/mosaic.js';
 import { srcTime } from '../core/model.js';
 import { VOICE_PRESETS } from '../engine/loudness.js';
 
@@ -248,6 +249,9 @@ function textPanel(c) {
     field('Font', selectEl(Object.fromEntries(FONTS.map((f) => [f, f])), T.font, (v) => ut('Font', (t) => (t.font = v)))),
     field('Size / weight', h('div.row', numInput(T.size, (v) => ut('Font size', (t) => (t.size = clamp(v, 6, 600))), { step: 1 }), selectEl({ 400: 'Regular', 500: 'Medium', 600: 'Semi', 700: 'Bold', 800: 'Extra', 900: 'Black' }, String(T.weight), (v) => ut('Weight', (t) => (t.weight = Number(v)))))),
     field('Color', h('div.row', colorInput(T.color, (v) => ut('Text color', (t) => (t.color = v))), checkbox('Italic', T.italic, (v) => ut('Italic', (t) => (t.italic = v))), selectEl({ left: 'Left', center: 'Center', right: 'Right' }, T.align, (v) => ut('Align', (t) => (t.align = v))))),
+    c.type === 'text' ? field('Fill', h('div.row', selectEl({ solid: 'Solid color', mosaic: '🧩 Mosaic tiles' }, T.fill || 'solid', (v) => ut('Text fill', (t) => (t.fill = v))),
+      T.fill === 'mosaic' ? selectEl(MOSAIC_PALETTE_NAMES, T.palette || 'fiesta', (v) => ut('Tile colors', (t) => (t.palette = v))) : null)) : null,
+    c.type === 'text' && T.fill === 'mosaic' ? field('Tiles', h('div.row', rangeInput(Math.round((T.tileSize || 1) * 100), 40, 250, 5, (v) => ut('Tile size', (t) => (t.tileSize = v / 100)), 'Tile size'), h('button.btn.small', { title: 'New random tile pattern', onclick: () => ut('Shuffle tiles', (t) => (t.seed = 1 + Math.floor(Math.random() * 99999))) }, '🎲 Shuffle'))) : null,
     field('Stroke', h('div.row', colorInput(T.stroke, (v) => ut('Stroke color', (t) => (t.stroke = v))), numInput(T.strokeWidth, (v) => ut('Stroke width', (t) => (t.strokeWidth = clamp(v, 0, 40))), { step: 0.5 }))),
     field('Background', h('div.row', colorInput(T.bg, (v) => ut('Background', (t) => (t.bg = v))), rangeInput(T.bgOpacity, 0, 100, 1, (v) => ut('Background opacity', (t) => (t.bgOpacity = v)), 'Background opacity'))),
     field('Shadow / glow', h('div.row', colorInput(T.shadowColor || '#000000', (v) => ut('Shadow color', (t) => (t.shadowColor = v))), rangeInput(T.shadow, 0, 80, 1, (v) => ut('Shadow', (t) => (t.shadow = v)), 'Shadow'))),
@@ -284,10 +288,11 @@ function captionPanel(c) {
 function shapePanel(c) {
   const S = c.shape; const us = (label, fn) => { upd(label, (cl) => fn(cl.shape)); clearTextCache(c.id); };
   return section('Shape / Sticker', [
-    field('Kind', selectEl({ rect: 'Rectangle', ellipse: 'Ellipse', triangle: 'Triangle', star: 'Star', arrow: 'Arrow', sticker: 'Sticker (emoji)' }, S.kind, (v) => us('Shape kind', (s) => (s.kind = v)))),
+    field('Kind', selectEl({ rect: 'Rectangle', ellipse: 'Ellipse', triangle: 'Triangle', star: 'Star', arrow: 'Arrow', mosaic: '🧩 Mosaic tiles', sticker: 'Sticker (emoji)' }, S.kind, (v) => us('Shape kind', (s) => (s.kind = v)))),
+    S.kind === 'mosaic' ? field('Tiles', h('div.row', selectEl(MOSAIC_PALETTE_NAMES, S.palette || 'fiesta', (v) => us('Tile colors', (s) => (s.palette = v))), numInput(S.tile || 90, (v) => us('Tile size', (s) => (s.tile = clamp(v, 10, 600))), { step: 5 }), h('button.btn.small', { title: 'New random tile pattern', onclick: () => us('Shuffle tiles', (s) => (s.seed = 1 + Math.floor(Math.random() * 99999))) }, '🎲'))) : null,
     S.kind === 'sticker' ? field('Emoji', textInput(S.emoji, (v) => us('Sticker', (s) => (s.emoji = v || '⭐')))) : null,
     field('Size', h('div.row', numInput(S.w, (v) => us('Width', (s) => (s.w = clamp(v, 4, 4000))), { step: 1 }), '×', numInput(S.h, (v) => us('Height', (s) => (s.h = clamp(v, 4, 4000))), { step: 1 }))),
-    S.kind !== 'sticker' ? field('Fill', colorInput(S.fill, (v) => us('Fill', (s) => (s.fill = v)))) : null,
+    S.kind !== 'sticker' && S.kind !== 'mosaic' ? field('Fill', colorInput(S.fill, (v) => us('Fill', (s) => (s.fill = v)))) : null,
     S.kind !== 'sticker' ? field('Stroke', h('div.row', colorInput(S.stroke, (v) => us('Stroke', (s) => (s.stroke = v))), numInput(S.strokeWidth, (v) => us('Stroke width', (s) => (s.strokeWidth = clamp(v, 0, 100))), { step: 1 }))) : null,
     S.kind === 'rect' ? field('Corner radius', numInput(S.radius, (v) => us('Radius', (s) => (s.radius = clamp(v, 0, 1000))), { step: 1 })) : null,
   ], { key: 'shape' });

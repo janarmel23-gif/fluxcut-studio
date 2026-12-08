@@ -8,6 +8,7 @@ import { srcTime, trackClips, clipEnd, prevAdjacent, fitScale } from '../core/mo
 import { runtime, videoFor, syncVideo, ensureRuntime } from './media.js';
 import { gpuPass } from './gl.js';
 import { mixTransition } from './transitions.js';
+import { mosaicCanvas } from './mosaic.js';
 
 export const evalParams = (fx, local) => { const o = {}; for (const [k, p] of Object.entries(fx.params)) o[k] = val(p, local); return o; };
 
@@ -339,11 +340,18 @@ function renderText(clip, local, env) {
       x.restore(); px += ws[i] + spaceW;
     });
   } else {
-    lines.forEach((l, i) => {
-      const py = pad + lh * (i + 0.5) + size * 0.1;
-      let px; if (T.align === 'left') { x.textAlign = 'left'; px = pad; } else if (T.align === 'right') { x.textAlign = 'right'; px = c.width - pad; } else { x.textAlign = 'center'; px = c.width / 2; }
-      drawRun(l, px, py, T.color);
-    });
+    const at = (i) => { const py = pad + lh * (i + 0.5) + size * 0.1; if (T.align === 'left') return ['left', pad, py]; if (T.align === 'right') return ['right', c.width - pad, py]; return ['center', c.width / 2, py]; };
+    lines.forEach((l, i) => { const [al, px, py] = at(i); x.textAlign = al; drawRun(l, px, py, T.color); });
+    if (T.fill === 'mosaic') { // letters filled with colorful tiles (white seams between them)
+      const m = scratch('mosaicText', c.width, c.height), mx = m._ctx; mx.clearRect(0, 0, c.width, c.height);
+      mx.font = x.font; if ('letterSpacing' in mx) mx.letterSpacing = x.letterSpacing; mx.textBaseline = 'middle'; mx.fillStyle = '#000';
+      lines.forEach((l, i) => { const [al, px, py] = at(i); mx.textAlign = al; mx.fillText(l, px, py); });
+      const cell = size * 0.3 * (T.tileSize || 1);
+      mx.globalCompositeOperation = 'source-in';
+      mx.drawImage(mosaicCanvas(c.width, c.height, { cell, gap: Math.max(1, cell * 0.07), gapColor: T.seam || '#ffffff', palette: T.palette || 'fiesta', seed: T.seed || 7 }), 0, 0);
+      mx.globalCompositeOperation = 'source-over';
+      x.drawImage(m, 0, 0);
+    }
   }
   const src = { img: c, w: c.width / s, h: c.height / s };
   textCache.set(clip.id, { key, c, src, w: src.w, h: src.h });
@@ -367,9 +375,10 @@ function renderShape(clip, env) {
   else if (S.kind === 'arrow') { const t = h * 0.32; x.moveTo(0, h / 2 - t / 2); x.lineTo(w * 0.62, h / 2 - t / 2); x.lineTo(w * 0.62, 0); x.lineTo(w, h / 2); x.lineTo(w * 0.62, h); x.lineTo(w * 0.62, h / 2 + t / 2); x.lineTo(0, h / 2 + t / 2); x.closePath(); }
   else if (S.kind === 'star') { for (let i = 0; i < 10; i++) { const r = i % 2 ? 0.4 : 1, a = -Math.PI / 2 + (i * Math.PI) / 5; x.lineTo(w / 2 + Math.cos(a) * r * w / 2, h / 2 + Math.sin(a) * r * h / 2); } x.closePath(); }
   else if (S.kind === 'ring') { x.lineWidth = Math.max(2, (S.strokeWidth || 10) * s); x.strokeStyle = S.stroke || S.fill; x.ellipse(w / 2, h / 2, Math.max(1, w / 2 - x.lineWidth / 2), Math.max(1, h / 2 - x.lineWidth / 2), 0, 0, Math.PI * 2); x.stroke(); }
+  else if (S.kind === 'mosaic') { const cell = (S.tile || 90) * s; x.save(); x.beginPath(); x.roundRect ? x.roundRect(0, 0, w, h, (S.radius || 0) * s) : x.rect(0, 0, w, h); x.clip(); x.drawImage(mosaicCanvas(w, h, { cell, gap: (S.gap ?? 0) * s, palette: S.palette || 'fiesta', seed: S.seed || 11 }), 0, 0); x.restore(); }
   else if (S.kind === 'sticker') { x.font = `${Math.min(w, h) * 0.9}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(S.emoji || '⭐', w / 2, h / 2 + h * 0.04); }
   else x.roundRect ? x.roundRect(0, 0, w, h, (S.radius || 0) * s) : x.rect(0, 0, w, h);
-  if (S.kind !== 'sticker' && S.kind !== 'ring') { x.fill(); if (S.strokeWidth > 0) x.stroke(); }
+  if (S.kind !== 'sticker' && S.kind !== 'ring' && S.kind !== 'mosaic') { x.fill(); if (S.strokeWidth > 0) x.stroke(); }
   const src = { img: c, w: c.width / s, h: c.height / s };
   shapeCache.set(clip.id, { key, c, src }); return src;
 }

@@ -4,7 +4,7 @@ import { h, clamp, fmtTC, rafThrottle, canvas, deg2rad, downloadBlob } from '../
 import { store } from '../core/store.js';
 import { val, setVal } from '../core/keyframes.js';
 import { projectDuration, clipEnd, isVisual } from '../core/model.js';
-import { renderFrame, clipGeometry, trackEntries } from '../engine/renderer.js';
+import { renderFrame, clipGeometry, trackEntries, clearTextCache } from '../engine/renderer.js';
 import { onVideoFrame, mediaEvents } from '../engine/media.js';
 import { transport } from '../engine/playback.js';
 import { ASPECTS } from '../core/defs.js';
@@ -64,6 +64,8 @@ export function initViewer(el) {
   mediaEvents.on('updated', () => requestRender());
   store.on('project', () => { layout(); });
   store.on('time', () => { renderNow(); updateTC(); });
+  // a web font finished loading (e.g. Fredoka the first time): redraw titles with it
+  document.fonts?.addEventListener?.('loadingdone', () => { clearTextCache(); renderNow(); });
   store.on('selection', () => drawOverlay());
   store.on('ui', (patch) => { if (patch && 'playing' in patch) { playBtn.textContent = store.ui.playing ? '❚❚' : '▶'; shuttleEl.textContent = store.ui.playing && transport.rate !== 1 ? `${transport.rate}×` : ''; } drawOverlay(); });
   document.fonts?.ready.then(() => requestRender());

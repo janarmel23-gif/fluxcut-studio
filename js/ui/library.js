@@ -33,6 +33,9 @@ export function initLibrary(el) {
 
   body.appendChild(section('Stickers & Shapes', [
     h('div.lib-grid', [['rect', '▭'], ['ellipse', '◯'], ['triangle', '△'], ['star', '★'], ['arrow', '➜']].map(([k, ic]) => item(k[0].toUpperCase() + k.slice(1), { ic, bg: '#3a2a4a' }, () => ops.addGenerated('shape', { name: k, shape: { kind: k, w: k === 'arrow' ? 420 : 300, h: k === 'arrow' ? 160 : 300 } }), ['fc/gen', JSON.stringify({ type: 'shape', opts: { name: k, shape: { kind: k } } })]))),
+    h('div.lib-grid', { style: { marginTop: '6px' } },
+      item('Mosaic banner', { ic: '🧩', bg: '#b45309' }, () => ops.addGenerated('shape', { name: 'Mosaic banner', shape: { kind: 'mosaic', w: 1920, h: 240, tile: 120, palette: 'fiesta', seed: 11 } }), ['fc/gen', JSON.stringify({ type: 'shape', opts: { name: 'Mosaic banner', shape: { kind: 'mosaic', w: 1920, h: 240, tile: 120 } } })]),
+      item('Mosaic background', { ic: '🧩', bg: '#0e7490' }, () => ops.addGenerated('shape', { name: 'Mosaic background', shape: { kind: 'mosaic', w: 1920, h: 1080, tile: 135, palette: 'fiesta', seed: 23 } }), ['fc/gen', JSON.stringify({ type: 'shape', opts: { name: 'Mosaic background', shape: { kind: 'mosaic', w: 1920, h: 1080, tile: 135 } } })])),
     h('div.row.wrap', { style: { marginTop: '8px', gap: '4px' } }, STICKERS.map((s) => h('button.btn', { style: { fontSize: '18px', padding: '2px 6px' }, onclick: () => ops.addGenerated('shape', { name: `Sticker ${s}`, duration: 3, shape: { kind: 'sticker', emoji: s, w: 220, h: 220 } }) }, s))),
   ], { key: 'lib-stk' }));
 
