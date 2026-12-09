@@ -16,6 +16,7 @@ import { TRANSITIONS } from '../core/defs.js';
 import { openCompound, closeCompound, makeCompound, breakApart, makeMulticam, flattenMulticam, autoSwitch, navPath, angleAt } from '../core/compound.js';
 import { targets, setTarget } from './proPanels.js';
 import { BUS_DEFS } from '../engine/audiofx.js';
+import { filesFromDrop } from './dropFiles.js';
 const fxUI = () => import('./audioFxUI.js');
 
 const RULER = 28;
@@ -863,6 +864,7 @@ async function onDrop(e) {
   const info = posInfo(e); const dt = e.dataTransfer;
   const assetId = dt.getData('fc/asset'), fx = dt.getData('fc/effect'), tr = dt.getData('fc/transition'), txt = dt.getData('fc/text'), gen = dt.getData('fc/gen'), flt = dt.getData('fc/filter');
   const hit = hitClip(info);
+  const dropped = dt.files?.length ? filesFromDrop(dt) : null; // read now: the browser empties dataTransfer after the event
   const subId = dt.getData('fc/subclip'), sub = subId && store.project.subclips?.find((x) => x.id === subId);
   if (sub) { const { addSubclip } = await import('./mediaBin.js'); addSubclip(sub, info.row?.t.id || null, snapX(info.t, null).t); }
   else if (assetId) {
@@ -874,7 +876,7 @@ async function onDrop(e) {
   else if (flt) { if (hit) { store.select([hit.clip.id]); ops.applyFilter(flt, [hit.clip.id]); toast('Filter added'); } else { store.setTime(snapX(info.t, null).t); ops.applyFilter(flt, []); toast('Filter layer added'); } }
   else if (txt) ops.addTextClip(txt, snapX(info.t, null).t);
   else if (gen) { const g = JSON.parse(gen); ops.addGenerated(g.type, g.opts || {}, snapX(info.t, null).t); }
-  else if (e.dataTransfer.files?.length) { const { importFiles } = await import('./mediaBin.js'); const ids = await importFiles([...e.dataTransfer.files]); let t = info.t; for (const id of ids) { ops.addAssetClip(id, info.row?.t.id, t); t += (store.project.assets[id]?.kind === 'image' ? 5 : store.project.assets[id]?.duration || 5); } }
+  else if (dropped) { const { importFiles } = await import('./mediaBin.js'); const { files, skipped } = await dropped; if (skipped) toast(`Skipped ${skipped} file(s) that aren't video, photo or audio`, 'warn', 4000); const ids = await importFiles(files, { reuse: true }); let t = info.t; for (const id of ids) { ops.addAssetClip(id, info.row?.t.id, t); t += (store.project.assets[id]?.kind === 'image' ? 5 : store.project.assets[id]?.duration || 5); } }
   draw();
 }
 

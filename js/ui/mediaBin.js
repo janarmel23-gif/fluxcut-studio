@@ -6,20 +6,34 @@ import { importFile, runtime, mediaEvents, ensureRuntime, reconnectMedia, setUse
 import { makeProxy } from '../engine/longmedia.js';
 import * as ops from '../core/ops.js';
 import { toast, contextMenu, promptDlg, confirmDlg } from './common.js';
+import { filesFromDrop, hasFiles } from './dropFiles.js';
 
 let grid, folderRow, filter = 'all', query = '', folder = 'all', fileInput;
 
-export async function importFiles(files, { autoPlace = false } = {}) {
-  const ids = [];
+/** Same picked file = same name, size and date. Older assets (no srcKey) match on name + size. */
+const srcKey = (f) => `${f.name}|${f.size}|${f.lastModified || 0}`;
+function findDuplicate(f) {
+  const k = srcKey(f);
+  return Object.values(store.project.assets).find((a) => !a.internal && (a.srcKey ? a.srcKey === k : a.name === f.name && a.size === f.size));
+}
+/** Imports media, skipping files already in Media. With reuse, a skipped file's existing asset id is returned too (timeline drop). */
+export async function importFiles(files, { autoPlace = false, reuse = false } = {}) {
+  const ids = [], skipped = [];
   const wasEmpty = !Object.keys(store.project.clips).length;
   for (const f of files) {
     if (/\.fluxcut$/i.test(f.name)) { (await import('./projects.js')).openFromPC(f, f._handle); continue; } // a project file, not media
+    const dup = findDuplicate(f);
+    if (dup) { skipped.push(f.name); if (reuse) ids.push(dup.id); continue; }
     try {
       toast(`Importing ${f.name}…`);
-      const a = await importFile(f, { handle: f._handle || null, onProgress: f.size > 200e6 ? (x) => toast(`Storing ${f.name} ${Math.round(x * 100)}%`) : undefined });
+      const a = await importFile(f, { handle: f._handle || null, meta: { srcKey: srcKey(f) }, onProgress: f.size > 200e6 ? (x) => toast(`Storing ${f.name} ${Math.round(x * 100)}%`) : undefined });
       store.commit(`Import ${a.name}`, (p) => (p.assets[a.id] = a));
       ids.push(a.id);
     } catch (e) { console.error(e); toast(`${f.name}: ${e.message}`, 'err', 5000); }
+  }
+  if (skipped.length) {
+    toast(skipped.length === 1 ? `"${skipped[0]}" is already in Media, so it wasn't imported again` : `${skipped.length} files are already in Media, so they weren't imported again`, 'warn', 4500);
+    if (reuse || !ids.length) return ids;
   }
   if (ids.length && autoPlace && wasEmpty) { placeOnTimeline(ids); toast(`Imported ${ids.length} file(s) and put them on the timeline`, 'ok', 4000); }
   else if (ids.length) { toast(`Imported ${ids.length} file(s). They're in Media; drag them onto the timeline`, 'ok', 4000); document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'media' })); }
@@ -47,16 +61,12 @@ export async function openImportDialog() {
     await importFiles(files, { autoPlace: true });
   } catch (e) { if (e.name !== 'AbortError') fileInput.click(); }
 }
-async function filesFromDrop(dt) {
-  const items = [...(dt.items || [])].filter((i) => i.kind === 'file');
-  if (items.length && items[0].getAsFileSystemHandle) {
-    const out = [];
-    for (const hd of await Promise.all(items.map((i) => i.getAsFileSystemHandle()))) if (hd?.kind === 'file') { const f = await hd.getFile(); f._handle = hd; out.push(f); }
-    if (out.length) return out;
-  }
-  return [...dt.files];
+/** Chrome / Edge: drag a media tile out of the window onto the desktop or a folder to save a copy of the file. */
+function dragOut(e, a) {
+  const url = runtime(a.id)?.url; if (!url) return;
+  const name = (a.name || 'media').replace(/[:\\/*?"<>|]/g, '_');
+  try { e.dataTransfer.setData('DownloadURL', `${a.mime || 'application/octet-stream'}:${name}:${url}`); } catch {}
 }
-
 export function initMediaBin(el) {
   fileInput = h('input', { type: 'file', multiple: true, accept: 'video/*,image/*,audio/*,.svg,.heic,.heif,.jfif,.mov', style: { display: 'none' }, onchange: async (e) => { await importFiles([...e.target.files], { autoPlace: true }); e.target.value = ''; } });
   const drop = h('div.bin-drop', { onclick: () => openImportDialog() }, h('div', { style: { fontSize: '20px' } }, '⬆'), h('div', h('b', 'Import media'), ' — click or drop files'), h('div.small.faint', 'MP4 · MOV · WebM · JPG · PNG · HEIC (iPhone) · WebP · SVG · MP3 · WAV'));
@@ -70,12 +80,25 @@ export function initMediaBin(el) {
   folderRow = h('div.bin-folders');
   grid = h('div.bin-grid');
   el.append(fileInput, drop, filters, tools, folderRow, grid);
-  // global drop
-  for (const target of [drop, document.body]) {
-    target.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); drop.classList.add('over'); } });
-    target.addEventListener('dragleave', () => drop.classList.remove('over'));
-    target.addEventListener('drop', async (e) => { if (!e.dataTransfer.files.length || e.defaultPrevented) return; e.preventDefault(); drop.classList.remove('over'); await importFiles(await filesFromDrop(e.dataTransfer), { autoPlace: true }); });
-  }
+  // drop files or whole folders from Explorer / Finder anywhere in the editor
+  const overlay = h('div.drop-overlay', h('div.drop-card', h('div', { style: { fontSize: '30px' } }, '⬇'), h('b', 'Drop to import'), h('div.small', 'Videos, photos (HEIC too), music, or whole folders. Drop on the timeline to place them there')));
+  document.body.appendChild(overlay);
+  let depth = 0;
+  const hide = () => { depth = 0; overlay.classList.remove('show'); drop.classList.remove('over'); };
+  window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; depth++; overlay.classList.add('show'); drop.classList.add('over'); });
+  window.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; if (--depth <= 0 || !e.relatedTarget) hide(); });
+  window.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  window.addEventListener('drop', async (e) => {
+    if (!hasFiles(e)) return;
+    hide();
+    if (e.defaultPrevented) return; // the timeline handled it
+    e.preventDefault();
+    const pending = filesFromDrop(e.dataTransfer);
+    const { files, skipped } = await pending;
+    if (skipped) toast(`Skipped ${skipped} file(s) that aren't video, photo or audio`, 'warn', 4000);
+    if (files.length) await importFiles(files, { autoPlace: true });
+    else if (!skipped) toast('Nothing to import there', 'warn');
+  });
   store.on('project', () => render());
   mediaEvents.on('updated', () => render());
   document.addEventListener('fc:import', () => openImportDialog());
@@ -192,7 +215,7 @@ function card(a) {
     h('button.ibtn.more', { onclick: (e) => { e.stopPropagation(); menu(e, a); } }, '⋯'),
     h('button.ibtn.add-tl', { title: 'Add to the end of the timeline', onclick: (e) => { e.stopPropagation(); addToTimeline(a); toast(`Added “${a.name}” to the timeline`, 'ok', 1800); } }, '+'),
     h('div.nm', a.name));
-  el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('fc/asset', a.id); e.dataTransfer.effectAllowed = 'copy'; });
+  el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('fc/asset', a.id); e.dataTransfer.effectAllowed = 'copy'; dragOut(e, a); });
   el.addEventListener('dblclick', () => addToTimeline(a));
   el.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(e, a); });
   return el;

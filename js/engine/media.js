@@ -68,7 +68,9 @@ async function shrinkIfHuge(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 const RAW = /\.(dng|cr2|cr3|nef|arw|orf|rw2|raf|psd|tiff?)$/i;
-export const HEIC_LIB = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/+esm';
+/** Newer decoder (libheif 1.19: iOS 17/18 48 MP and grid photos) first, the older one as a fallback. */
+export const HEIC_LIB = 'https://cdn.jsdelivr.net/npm/heic-to@1.6.7/+esm';
+export const HEIC_LIB_OLD = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/+esm';
 /** iPhone photos (HEIC/HEIF) → JPEG, so they work in every browser and in the export. */
 export async function heicToJpeg(file) {
   let blob = null;
@@ -76,12 +78,21 @@ export async function heicToJpeg(file) {
     const bmp = await createImageBitmap(file);
     blob = await toBlobFrom(bmp, bmp.width, bmp.height, 'image/jpeg'); bmp.close?.();
   } catch {}
+  let loaded = false;
   if (!blob) { // Chrome / Edge / Firefox: free on-device decoder (saved for offline use by the offline setup)
-    const { default: heic2any } = await import(/* @vite-ignore */ HEIC_LIB).catch(() => { throw new Error('iPhone photo (HEIC): the decoder needs internet the first time'); });
-    try { const out = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.93 }); blob = Array.isArray(out) ? out[0] : out; }
-    catch (e) { throw new Error('this iPhone photo (HEIC) could not be converted. On the iPhone, share it as JPG or set Camera › Formats › Most Compatible'); }
+    try {
+      const { heicTo } = await import(/* @vite-ignore */ HEIC_LIB); loaded = true;
+      blob = await heicTo({ blob: file, type: 'image/jpeg', quality: 0.93 });
+    } catch (e) { console.warn('heic-to', e); blob = null; }
   }
-  return new File([blob], (file.name || 'photo').replace(/\.(heic|heif)$/i, '') + '.jpg', { type: 'image/jpeg', lastModified: file.lastModified });
+  if (!blob) {
+    try {
+      const { default: heic2any } = await import(/* @vite-ignore */ HEIC_LIB_OLD); loaded = true;
+      const out = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.93 }); blob = Array.isArray(out) ? out[0] : out;
+    } catch (e) { console.warn('heic2any', e); blob = null; }
+  }
+  if (!(blob instanceof Blob) || !blob.size) throw new Error(loaded ? 'this iPhone photo (HEIC) could not be converted. On the iPhone, share it as JPG or set Camera › Formats › Most Compatible' : 'iPhone photo (HEIC): the decoder needs internet the first time');
+  return new File([blob], (file.name || 'photo').replace(/\.(heic|heif|jpe?g|jfif|png)$/i, '') + '.jpg', { type: 'image/jpeg', lastModified: file.lastModified });
 }
 
 export async function importFile(file, extra = {}) {
