@@ -73,7 +73,7 @@ export function insertTheme(key, mode, words = []) {
   });
   store.select([firstText || firstId]);
   document.dispatchEvent(new CustomEvent('fc:inspector'));
-  if (mode === 'card') setTimeout(() => { const ta = document.querySelector('#right textarea'); if (ta) { ta.focus(); ta.select(); } }, 60);
+  if (mode === 'card') setTimeout(() => { const ta = [...document.querySelectorAll('#right textarea')].find((t) => t.offsetParent); if (ta) { ta.focus(); ta.select(); } }, 60);
   const msg = mode === 'bg' ? `${T.name} background added behind your photos (${Math.round(dur)} s). Tip: photos set to “Fit” show it around them`
     : mode === 'overlay' ? `${T.name} decorations added on top of your photos (${Math.round(dur)} s)`
       : `${T.name} title card added (5 s). Click the words to change them`;

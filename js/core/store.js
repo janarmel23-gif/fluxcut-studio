@@ -1,14 +1,18 @@
-// Central store: project (undoable) + ui state (not undoable) + snapshot history.
+// Central store: project (undoable) + ui state (not undoable) + patch-based history.
+// A shadow copy of the project (as of the last history entry) lets every commit record only what
+// changed: forward/reverse patches instead of a full snapshot per step (see history.js).
 import { Emitter } from './util.js';
 import { newProject } from './model.js';
+import { diff, applyPatch, clone, patchBytes } from './history.js';
 
-const MAX_HISTORY = 200;
+const MAX_HISTORY = 500;
 
 class Store extends Emitter {
   constructor() {
     super();
     this.project = newProject();
-    this.undoStack = []; // [{label, snap}]
+    this._shadow = clone(this.project);
+    this.undoStack = []; // [{label, fwd, rev, at}]
     this.redoStack = [];
     this._gesture = null;
     this.ui = {
@@ -21,20 +25,31 @@ class Store extends Emitter {
 
   /** Replace the whole project (open/new). Clears history. */
   load(project) {
-    this.project = project;
+    this.project = project; this._shadow = clone(project);
     this.undoStack = []; this.redoStack = [];
     this.ui.selection.clear(); this.ui.time = 0; this.ui.graphProp = null;
     this.emit('project', { reset: true }); this.emit('history'); this.emit('selection'); this.emit('time');
   }
 
+  /** Changes made outside commit() (e.g. media metadata filled in after loading) join the baseline
+   *  silently, so undo never reverts them. */
+  _absorb() { const { fwd } = diff(this._shadow, this.project); if (fwd.length) applyPatch(this._shadow, fwd); }
+  /** Put the project back to the shadow copy in place (failed commit, cancelled drag). */
+  _revert() { const { rev } = diff(this._shadow, this.project); if (rev.length) applyPatch(this.project, rev); return rev.length > 0; }
+  _record(label) {
+    const { fwd, rev } = diff(this._shadow, this.project);
+    applyPatch(this._shadow, fwd);
+    this.undoStack.push({ label, fwd, rev, at: Date.now() });
+    if (this.undoStack.length > MAX_HISTORY) this.undoStack.shift();
+    this.redoStack = [];
+  }
+
   /** Undoable mutation. fn(project) mutates in place. */
   commit(label, fn) {
     if (this._gesture) { fn(this.project); this._gesture.changed = true; this._changed(); return; }
-    const snap = JSON.stringify(this.project);
-    try { fn(this.project); } catch (e) { this.project = JSON.parse(snap); console.error(e); throw e; }
-    this.undoStack.push({ label, snap });
-    if (this.undoStack.length > MAX_HISTORY) this.undoStack.shift();
-    this.redoStack = [];
+    this._absorb();
+    try { fn(this.project); } catch (e) { this._revert(); console.error(e); throw e; }
+    this._record(label);
     this._changed();
     this.emit('history');
   }
@@ -42,42 +57,45 @@ class Store extends Emitter {
   /** Coalesce many mutations (e.g. a drag) into one history entry. */
   beginGesture(label) {
     if (this._gesture) return;
-    this._gesture = { label, snap: JSON.stringify(this.project), changed: false };
+    this._absorb();
+    this._gesture = { label, changed: false };
   }
   endGesture() {
     const g = this._gesture; this._gesture = null;
     if (!g || !g.changed) return;
-    this.undoStack.push({ label: g.label, snap: g.snap });
-    if (this.undoStack.length > MAX_HISTORY) this.undoStack.shift();
-    this.redoStack = [];
+    this._record(g.label);
     this.emit('history'); this.emit('project', { final: true });
   }
   cancelGesture() {
     const g = this._gesture; this._gesture = null;
-    if (g && g.changed) { this.project = JSON.parse(g.snap); this._changed(); }
+    if (g && g.changed && this._revert()) this._changed();
   }
   get inGesture() { return !!this._gesture; }
 
   undo() {
     if (this._gesture) this.endGesture();
     const e = this.undoStack.pop(); if (!e) return;
-    this.redoStack.push({ label: e.label, snap: JSON.stringify(this.project) });
-    this.project = JSON.parse(e.snap); this._afterRestore();
+    this._absorb();
+    applyPatch(this.project, e.rev); applyPatch(this._shadow, e.rev);
+    this.redoStack.push(e); this._afterRestore();
   }
   redo() {
     const e = this.redoStack.pop(); if (!e) return;
-    this.undoStack.push({ label: e.label, snap: JSON.stringify(this.project) });
-    this.project = JSON.parse(e.snap); this._afterRestore();
+    this._absorb();
+    applyPatch(this.project, e.fwd); applyPatch(this._shadow, e.fwd);
+    this.undoStack.push(e); this._afterRestore();
   }
   jumpTo(index) { // index into undoStack: restore state *before* entry index
     while (this.undoStack.length > index) this.undo();
   }
+  /** Approximate memory used by the history (bytes). */
+  historyBytes() { let n = 0; for (const e of [...this.undoStack, ...this.redoStack]) n += (e.bytes ??= patchBytes(e.fwd) + patchBytes(e.rev)); return n; }
   _afterRestore() {
     for (const id of [...this.ui.selection]) if (!this.project.clips[id]) this.ui.selection.delete(id);
     this._changed(); this.emit('history'); this.emit('selection');
   }
   _changed() {
-    this.project.updatedAt = Date.now(); this.ui.dirty = true;
+    this.project.updatedAt = this._shadow.updatedAt = Date.now(); this.ui.dirty = true;
     this.emit('project', {});
   }
 
@@ -112,4 +130,4 @@ class Store extends Emitter {
 }
 
 export const store = new Store();
-window.__store = store; // handy for debugging in devtools
+if (typeof window !== 'undefined') window.__store = store; // handy for debugging in devtools

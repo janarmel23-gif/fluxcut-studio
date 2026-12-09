@@ -11,13 +11,15 @@ let running = null;
 export async function runTask(label, fn) {
   if (running) { toast(`Wait for “${running}” to finish`); return null; }
   running = label;
+  const ac = new AbortController();
   const bar = h('i'), msg = h('div.tf-msg', 'Starting…');
-  const card = h('div.task-float', h('div.tf-hd', h('b', label), h('span.grow'), h('span.small.muted', 'on this device')), h('div.progress', bar), msg);
+  const stop = h('button.ibtn', { title: 'Cancel', onclick: () => { ac.abort(); msg.textContent = 'Cancelling…'; } }, '✕');
+  const card = h('div.task-float', h('div.tf-hd', h('b', label), h('span.grow'), h('span.small.muted', 'on this device'), stop), h('div.progress', bar), msg);
   document.body.appendChild(card);
   const log = (m) => { msg.textContent = String(m).split('\n').pop(); };
-  const progress = (f) => { bar.style.width = Math.round(clamp(f, 0.02, 1) * 100) + '%'; };
-  try { const r = await fn({ log, progress }); progress(1); toast(`${label} done`, 'ok'); return r; }
-  catch (e) { console.error(e); toast(`${label}: ${e.message}`, 'err', 6000); return null; }
+  const progress = (f, m) => { bar.style.width = Math.round(clamp(f, 0.02, 1) * 100) + '%'; if (m) log(m); };
+  try { const r = await fn({ log, progress, signal: ac.signal }); progress(1); toast(`${label} done`, 'ok'); return r; }
+  catch (e) { if (ac.signal.aborted) { toast(`${label} cancelled`); return null; } console.error(e); toast(`${label}: ${e.message}`, 'err', 6000); return null; }
   finally { running = null; setTimeout(() => card.remove(), 600); }
 }
 

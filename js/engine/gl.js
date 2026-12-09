@@ -1,6 +1,7 @@
 // WebGL effect passes. Each pass: upload a 2D canvas as a texture, run a fragment shader,
 // draw the result back into that canvas. Unpremultiplied alpha throughout.
-import { canvas, hexToRgb, clamp } from '../core/util.js';
+import { canvas, hexToRgb, clamp, scratch } from '../core/util.js';
+import { curveTable } from './curves.js';
 
 let gl, glc, quad;
 const progs = {};
@@ -85,6 +86,56 @@ const FS = {
     float edge = border > 0.0 ? smoothstep(radius-border, radius-border*0.4, r)*(1.0-smoothstep(radius, radius+border*0.3, r)) : 0.0;
     float shadow = step(radius, r)*(1.0-smoothstep(radius, radius+0.04, r))*0.45;
     vec3 col = mix(s.rgb*(1.0-shadow), vec3(1.0), edge); gl_FragColor=vec4(col, max(s.a, edge)); }`,
+  // RGB + Hue-vs curves from a 256×8 lookup texture (see curves.js)
+  curves: `uniform sampler2D ctex; uniform float amount;
+  float cv(float row, float x){ return texture2D(ctex, vec2((clamp(x,0.,1.)*255.0+0.5)/256.0, (row+0.5)/8.0)).r; }
+  void main(){ vec4 s=texture2D(src,uv); vec3 c=clamp(s.rgb,0.,1.);
+    c = vec3(cv(1., cv(0., c.r)), cv(2., cv(0., c.g)), cv(3., cv(0., c.b)));
+    vec3 hsv = rgb2hsv(c); float L = luma(c);
+    float hh = cv(4., hsv.x) - 0.5, hs = cv(5., hsv.x) * 2.0, hl = cv(6., hsv.x) - 0.5, ls = cv(7., L) * 2.0;
+    hsv.x = fract(hsv.x + hh); hsv.z = clamp(hsv.z * (1.0 + hl * 2.0 * hsv.y), 0., 1.); hsv.y = clamp(hsv.y * hs * ls, 0., 1.);
+    gl_FragColor = vec4(mix(s.rgb, hsv2rgb(hsv), amount), s.a); }`,
+  // HSL qualifier (secondary correction): select a colour range, correct only inside it
+  qualifier: `uniform float hc, hw, smin, smax, lmin, lmax, soft, showMatte, invert, hueShift, satAdj, lumAdj, expo, outSat;
+  float band(float x, float lo, float hi, float s){ return smoothstep(lo - s - 0.0001, lo, x) * (1.0 - smoothstep(hi, hi + s + 0.0001, x)); }
+  void main(){ vec4 s=texture2D(src,uv); vec3 hsv=rgb2hsv(s.rgb); float L=luma(s.rgb);
+    float dh=abs(hsv.x-hc); dh=min(dh,1.0-dh);
+    float m=(1.0-smoothstep(hw, hw+soft+0.0001, dh)) * band(hsv.y, smin, smax, soft) * band(L, lmin, lmax, soft);
+    if (invert > 0.5) m = 1.0 - m;
+    if (showMatte > 0.5) { gl_FragColor = vec4(vec3(m), s.a); return; }
+    vec3 h2 = hsv; h2.x = fract(h2.x + hueShift); h2.y = clamp(h2.y * satAdj, 0., 1.); h2.z = clamp(h2.z * lumAdj, 0., 1.);
+    vec3 inside = clamp(hsv2rgb(h2) * pow(2.0, expo), 0., 1.);
+    vec3 outside = mix(vec3(L), s.rgb, outSat);
+    gl_FragColor = vec4(mix(outside, inside, m), s.a); }`,
+  // four-corner pin: projective warp through the inverse homography
+  cornerPin: `uniform mat3 Hinv;
+  void main(){ vec3 q = Hinv * vec3(uv, 1.0); if (q.z <= 0.0) { gl_FragColor = vec4(0.); return; }
+    vec2 t = q.xy / q.z; float e = min(min(t.x, t.y), min(1.0 - t.x, 1.0 - t.y));
+    if (e < -0.002) { gl_FragColor = vec4(0.); return; }
+    vec4 c = texture2D(src, clamp(t, 0., 1.)); c.a *= smoothstep(-0.002, 0.002, e); gl_FragColor = c; }`,
+  // luminance → alpha (luma mattes)
+  lumaKey: `uniform float invert;
+  void main(){ vec4 s=texture2D(src,uv); float l=luma(s.rgb); if (invert > 0.5) l = 1.0 - l; gl_FragColor=vec4(s.rgb, s.a*l); }`,
+  // depth effects (depth map on unit 2: white = near)
+  depthBlur: `uniform sampler2D depth; uniform float focus, range, amount;
+  void main(){ float d=texture2D(depth,uv).r; float coc=clamp(abs(d-focus)/max(range,0.001),0.,1.)*amount;
+    vec4 acc=vec4(0.); float ws=0.;
+    for(int i=0;i<32;i++){ float a=float(i)*2.39996; float r=sqrt((float(i)+0.5)/32.0)*coc; vec2 o=vec2(cos(a),sin(a))*r/res;
+      float dd=texture2D(depth,uv+o).r; float w=1.0 - smoothstep(0.0, 0.25, (d-dd)*step(0.0, focus-d)); // keep sharp near objects from bleeding
+      acc+=texture2D(src,uv+o)*w; ws+=w; }
+    gl_FragColor = ws > 0.0 ? acc/ws : texture2D(src,uv); }`,
+  depthFog: `uniform sampler2D depth; uniform vec3 fogColor; uniform float start, end, density;
+  void main(){ vec4 s=texture2D(src,uv); float far=1.0-texture2D(depth,uv).r; float f=smoothstep(start,end+0.0001,far)*density;
+    gl_FragColor=vec4(mix(s.rgb,fogColor,f), s.a); }`,
+  parallax: `uniform sampler2D depth; uniform vec2 shift; uniform float zoom, focus;
+  void main(){ vec2 p=(uv-0.5)/zoom+0.5; vec2 q=p;
+    for(int i=0;i<4;i++){ float d=texture2D(depth,q).r; q=p-shift*(d-focus); }
+    gl_FragColor=texture2D(src, clamp(q,0.,1.)); }`,
+  // optical-flow frame interpolation: A warped forward, B backward, blended
+  interp: `uniform sampler2D srcB, flow; uniform float frac; uniform vec2 range;
+  void main(){ vec2 f=(texture2D(flow,uv).rg-0.5)*range;
+    vec4 a=texture2D(src, uv - f*frac), b=texture2D(srcB, uv + f*(1.0-frac));
+    gl_FragColor=mix(a,b,frac); }`,
 };
 
 function init() {
@@ -151,6 +202,22 @@ export function gpuPass(type, c, p, data, time = 0) {
     case 'glitch': f('amount', p.amount); f('speed', p.speed); break;
     case 'spotlight': f('cx', p.x / 100); f('cy', p.y / 100); f('radius', p.radius / 100); f('feather', Math.max(0.001, p.feather / 100)); f('dim', p.dim / 100); break;
     case 'magnifier': f('cx', p.x / 100); f('cy', p.y / 100); f('radius', p.radius / 100); f('zoom', Math.max(1, p.zoom)); f('border', p.border / 720); break;
+    case 'curves': { const t = curveTex(data.curves); setupTex(t, 1); gl.uniform1i(U(pr, 'ctex'), 1); f('amount', (p.amount ?? 100) / 100); break; }
+    case 'qualifier': {
+      f('hc', ((p.hue % 360) + 360) % 360 / 360); f('hw', p.hueWidth / 720); f('smin', p.satMin / 100); f('smax', p.satMax / 100); f('lmin', p.lumMin / 100); f('lmax', p.lumMax / 100);
+      f('soft', p.softness / 100 * 0.25); f('showMatte', data.showMatte ? 1 : 0); f('invert', data.invert ? 1 : 0);
+      f('hueShift', p.hueShift / 360); f('satAdj', p.saturation / 100); f('lumAdj', 1 + p.lightness / 100); f('expo', p.exposure); f('outSat', p.outsideSat / 100); break;
+    }
+    case 'cornerPin': gl.uniformMatrix3fv(U(pr, 'Hinv'), false, cornerPinInverse(p)); break;
+    case 'lumaKey': f('invert', p.invert ? 1 : 0); break;
+    case 'depthBlur': case 'depthFog': case 'parallax': {
+      if (!p.__depth) return; // no depth map yet
+      const dt = pr.texD ||= gl.createTexture(); setupTex(dt, 2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, p.__depth); gl.uniform1i(U(pr, 'depth'), 2);
+      if (type === 'depthBlur') { f('focus', p.focus / 100); f('range', Math.max(0.01, p.range / 100)); f('amount', p.amount * (p.__pxScale || 1)); }
+      else if (type === 'depthFog') { gl.uniform3fv(U(pr, 'fogColor'), hexToRgb(data.color || '#c8d2dc').map((x) => x / 255)); f('start', p.start / 100); f('end', p.end / 100); f('density', p.density / 100); }
+      else { const a = (p.angle * Math.PI) / 180, ph = Math.sin(2 * Math.PI * (p.speed || 0) * time + (p.phase || 0)); gl.uniform2f(U(pr, 'shift'), Math.cos(a) * p.amount / 100 * ph, Math.sin(a) * p.amount / 100 * ph); f('zoom', 1 + p.zoom / 100); f('focus', p.focus / 100); }
+      break;
+    }
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
   const loc = gl.getAttribLocation(pr.p, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
@@ -213,3 +280,60 @@ export function parseCube(text) {
 }
 
 export const gpuAvailable = () => init();
+
+// ── curves / corner pin / interpolation helpers ─────────────────────
+const curveTexs = new Map();
+function curveTex(curves) {
+  const key = JSON.stringify(curves || null);
+  let t = curveTexs.get(key); if (t) return t;
+  t = gl.createTexture(); setupTex(t, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 8, 0, gl.RGBA, gl.UNSIGNED_BYTE, curveTable(curves || undefined));
+  curveTexs.set(key, t);
+  if (curveTexs.size > 24) { const [k, old] = curveTexs.entries().next().value; gl.deleteTexture(old); curveTexs.delete(k); }
+  return t;
+}
+
+/** Homography taking the unit square to quad p0..p3 (TL, TR, BR, BL), row-major 3×3. */
+export function squareToQuad(q) {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  if (Math.abs(dx3) < 1e-12 && Math.abs(dy3) < 1e-12) return [x1 - x0, x2 - x1, x0, y1 - y0, y2 - y1, y0, 0, 0, 1];
+  const den = dx1 * dy2 - dx2 * dy1 || 1e-12, g = (dx3 * dy2 - dx2 * dy3) / den, h = (dx1 * dy3 - dx3 * dy1) / den;
+  return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h, 1];
+}
+export function invert3(m) {
+  const [a, b, c, d, e, f, g, h, i] = m, A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+  const det = a * A + b * B + c * C || 1e-12;
+  return [A / det, -(b * i - c * h) / det, (b * f - c * e) / det, B / det, (a * i - c * g) / det, -(a * f - c * d) / det, C / det, -(a * h - b * g) / det, (a * e - b * d) / det];
+}
+/** Column-major inverse homography for the cornerPin shader (params in % of the frame). */
+export function cornerPinInverse(p) {
+  const H = squareToQuad([[p.tlX / 100, p.tlY / 100], [p.trX / 100, p.trY / 100], [p.brX / 100, p.brY / 100], [p.blX / 100, p.blY / 100]]);
+  const m = invert3(H);
+  return new Float32Array([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
+}
+
+/** Motion-compensated in-between of A and B (flow: fw×fh normalised vectors). Returns a canvas. */
+export function gpuInterp(A, B, flow, fw, fh, frac) {
+  if (!init()) return null;
+  const w = A.width, h = A.height;
+  if (glc.width !== w || glc.height !== h) { glc.width = w; glc.height = h; }
+  const pr = program('interp');
+  gl.viewport(0, 0, w, h); gl.useProgram(pr.p);
+  setupTex(pr.tex, 0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, A);
+  const tb = pr.texB ||= gl.createTexture(); setupTex(tb, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, B);
+  let mx = 0.002; for (let i = 0; i < flow.length; i++) mx = Math.max(mx, Math.abs(flow[i]));
+  const range = mx * 2.2, px = new Uint8Array(fw * fh * 4);
+  for (let i = 0, j = 0; i < flow.length; i += 2, j += 4) { px[j] = clamp(Math.round((flow[i] / range + 0.5) * 255), 0, 255); px[j + 1] = clamp(Math.round((flow[i + 1] / range + 0.5) * 255), 0, 255); px[j + 3] = 255; }
+  const tf = pr.texF ||= gl.createTexture(); setupTex(tf, 2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, fw, fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.uniform1i(U(pr, 'src'), 0); gl.uniform1i(U(pr, 'srcB'), 1); gl.uniform1i(U(pr, 'flow'), 2);
+  gl.uniform2f(U(pr, 'res'), w, h); gl.uniform1f(U(pr, 'frac'), frac); gl.uniform2f(U(pr, 'range'), range, range);
+  drawQuad(pr);
+  const out = scratch('interpOut', w, h); out._ctx.drawImage(glc, 0, 0); return out;
+}
+function drawQuad(pr) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  const loc = gl.getAttribLocation(pr.p, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}

@@ -28,6 +28,8 @@ export async function confirmDlg(title, text, ok = 'OK') {
 }
 export async function promptDlg(title, def = '') {
   const inp = h('input', { type: 'text', value: def, style: { width: '100%' } });
+  // Enter confirms, like OK
+  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); inp.closest('.modal')?.querySelector('.mf .btn.primary')?.click(); } });
   const r = await modal(title, inp, [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, onClick: () => inp.value }], { onOpen: () => setTimeout(() => inp.select(), 10) });
   return r;
 }
@@ -58,15 +60,21 @@ export function section(title, body, opts = {}) {
 // ── property references ──────────────────────────────────────────────
 export function ownerOf(p, ref) {
   if (ref.docId) return p.imageDocs[ref.docId]?.layers.find((l) => l.id === ref.clipId) || null;
+  if (ref.busId) return ref.busId === 'master' ? p.master : p.buses?.[ref.busId] || null;
+  if (ref.trackId) return p.tracks.find((t) => t.id === ref.trackId) || null;
   return p.clips[ref.clipId] || null;
 }
+/** Audio-effect params live on clip.audio.fx, track.fx, bus.fx or master.fx; timeline-level ones use timeline time. */
+const timelineRef = (ref) => !!(ref.trackId || ref.busId);
 export function propOf(p, ref) {
   const c = ownerOf(p, ref); if (!c) return null;
+  if (ref.afxId) return (timelineRef(ref) ? c.fx : c.audio?.fx)?.find((f) => f.id === ref.afxId)?.params[ref.key] || null;
   if (ref.fxId) return c.effects.find((f) => f.id === ref.fxId)?.params[ref.key] || null;
   return c.props[ref.key] || null;
 }
 export function localTime(p, ref) {
   if (ref.docId) return 0;
+  if (timelineRef(ref)) return store.ui.time;
   const c = p.clips[ref.clipId]; return c ? store.ui.time - c.start : 0;
 }
 
@@ -97,7 +105,7 @@ export function propRow(ref, spec, refreshers) {
   dia.onclick = () => store.commit('Keyframe', (p) => { const pr = propOf(p, ref); if (!pr) return; if (keyAt(pr, T())) removeKeyAt(pr, T()); else addKey(pr, T()); });
   prev.onclick = () => { const t = prevKeyTime(P(), T()); if (t != null) jump(t); };
   next.onclick = () => { const t = nextKeyTime(P(), T()); if (t != null) jump(t); };
-  const jump = (lt) => { if (ref.docId) return; const c = store.project.clips[ref.clipId]; store.setTime(c.start + lt); };
+  const jump = (lt) => { if (ref.docId) return; if (timelineRef(ref)) { store.setTime(lt); return; } const c = store.project.clips[ref.clipId]; if (c) store.setTime(c.start + lt); };
   // drag-scrub on label
   lab.addEventListener('pointerdown', (e) => {
     e.preventDefault(); const x0 = e.clientX, v0 = val(P(), T()); lab.setPointerCapture(e.pointerId);
@@ -107,7 +115,7 @@ export function propRow(ref, spec, refreshers) {
     lab.addEventListener('pointermove', mv); lab.addEventListener('pointerup', up);
   });
   lab.addEventListener('dblclick', () => { if (spec.def != null) set(spec.def, `Reset ${label}`); });
-  lab.addEventListener('contextmenu', (e) => { e.preventDefault(); store.setUI({ graphProp: { ...ref, label, min, max } }); });
+  lab.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!timelineRef(ref)) store.setUI({ graphProp: { ...ref, label, min, max } }); });
   const refresh = () => {
     const pr = P(); if (!pr) return;
     const v = val(pr, T());
@@ -119,7 +127,7 @@ export function propRow(ref, spec, refreshers) {
     dia.classList.toggle('on', !!keyAt(pr, T()));
     lab.style.color = store.ui.graphProp && store.ui.graphProp.key === ref.key && store.ui.graphProp.fxId === ref.fxId && store.ui.graphProp.clipId === ref.clipId ? 'var(--accent2)' : '';
   };
-  lab.addEventListener('click', () => store.setUI({ graphProp: { ...ref, label, min, max } }));
+  lab.addEventListener('click', () => { if (!timelineRef(ref)) store.setUI({ graphProp: { ...ref, label, min, max } }); });
   refreshers.push(refresh); refresh();
   if (unit) num.title = unit;
   return row;

@@ -4,7 +4,9 @@ import { h, clamp, fmtTC, rafThrottle, canvas, deg2rad, downloadBlob } from '../
 import { store } from '../core/store.js';
 import { val, setVal } from '../core/keyframes.js';
 import { projectDuration, clipEnd, isVisual } from '../core/model.js';
-import { renderFrame, clipGeometry, trackEntries, clearTextCache } from '../engine/renderer.js';
+import { renderFrame, clipGeometry, clipMatrix, applyM, invertM, trackEntries, clearTextCache } from '../engine/renderer.js';
+import { onFrameReady } from '../engine/frames.js';
+import { initViewerTools, drawTools, toolDown, toolCursor, activeTool } from './viewerTools.js';
 import { onVideoFrame, mediaEvents } from '../engine/media.js';
 import { transport } from '../engine/playback.js';
 import { ASPECTS } from '../core/defs.js';
@@ -22,7 +24,8 @@ export function initViewer(el) {
       h('button.btn.primary', { onclick: () => document.dispatchEvent(new CustomEvent('fc:import')) }, '⬆ Import media'),
       h('button.btn', { onclick: () => document.dispatchEvent(new CustomEvent('fc:add-text')) }, '𝐓 Add text'),
       h('button.btn', { onclick: () => document.dispatchEvent(new CustomEvent('fc:demo')) }, '✨ Load demo media'),
-      h('button.btn.ai', { onclick: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' })) }, '🤖 AI Auto-Edit')));
+      h('button.btn.ai', { onclick: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' })) }, '🤖 AI Auto-Edit')),
+    h('div.recent-strip'));
   stage = h('div.viewer-stage', out, ovl, emptyEl);
   tcEl = h('span.tc', '00:00:00:00'); durEl = h('span.tc.dur', '/ 00:00:00:00');
   playBtn = h('button.ibtn.play', { title: 'Play/Pause (Space)', onclick: () => transport.toggle() }, '▶');
@@ -62,6 +65,8 @@ export function initViewer(el) {
   stage.addEventListener('dblclick', () => { store.ui.viewerZoom = 0; pan = { x: 0, y: 0 }; zoomSel.value = 'z0'; layout(); });
 
   onVideoFrame(() => { if (!store.ui.playing) requestRender(); });
+  onFrameReady(() => { if (!store.ui.playing) requestRender(); }); // an exact WebCodecs frame arrived
+  initViewerTools({ toScreen, toProj, out: () => out, stageRect: () => stage.getBoundingClientRect(), clipAt: pickClipAt });
   mediaEvents.on('updated', () => requestRender());
   store.on('project', () => { layout(); });
   store.on('time', () => { renderNow(); updateTC(); });
@@ -118,13 +123,14 @@ function gizmoClip() {
   return c;
 }
 function corners(c) {
-  const p = store.project, local = store.ui.time - c.start;
-  const env = { assets: p.assets, W: p.settings.width, H: p.settings.height, scale: 1, beats: [] };
+  const p = store.project, t = store.ui.time, local = t - c.start;
+  const env = { project: p, assets: p.assets, W: p.settings.width, H: p.settings.height, scale: 1, beats: [] };
   const g = clipGeometry(c, local, env);
-  const cos = Math.cos(deg2rad(g.rot)), sin = Math.sin(deg2rad(g.rot));
-  const map = (lx, ly) => { const X = (lx - g.ax) * g.sx, Y = (ly - g.ay) * g.sy; return [g.x + X * cos - Y * sin, g.y + X * sin + Y * cos]; };
+  const M = clipMatrix(c, t, env, g), Mi = invertM(M); // includes parent clips / null objects
+  const map = (lx, ly) => applyM(M, lx, ly);
   const x0 = -g.cw / 2 + g.cx, y0 = -g.ch / 2 + g.cy, x1 = x0 + g.cw, y1 = y0 + g.ch;
-  return { g, pts: [map(x0, y0), map(x1, y0), map(x1, y1), map(x0, y1)], center: [g.x, g.y], rotH: map((x0 + x1) / 2, y0 - 40 / Math.max(0.05, Math.abs(g.sy))), inv: (px, py) => { const dx = px - g.x, dy = py - g.y; const X = dx * cos + dy * sin, Y = -dx * sin + dy * cos; return [X / g.sx + g.ax, Y / g.sy + g.ay]; }, box: [x0, y0, x1, y1] };
+  const sy = Math.max(0.05, Math.hypot(M[2], M[3]));
+  return { g, pts: [map(x0, y0), map(x1, y0), map(x1, y1), map(x0, y1)], center: map(g.ax, g.ay), rotH: map((x0 + x1) / 2, y0 - 40 / sy), inv: (px, py) => applyM(Mi, px, py), box: [x0, y0, x1, y1] };
 }
 
 function drawOverlay() {
@@ -142,7 +148,9 @@ function drawOverlay() {
       octx.fillStyle = 'rgba(244,114,182,0.8)'; octx.font = '10px Inter'; octx.fillText('platform UI', ax + 6, ay + 14);
     }
   }
-  const c = gizmoClip(); if (!c) return;
+  const tool = activeTool();
+  const c = tool === 'pen' || tool === 'pick' ? null : gizmoClip();
+  if (!c) { drawTools(octx); return; }
   const { pts, rotH, center } = corners(c);
   const S = pts.map(([x, y]) => toScreen(x, y));
   octx.strokeStyle = '#8b7cf6'; octx.lineWidth = 1.5; octx.beginPath(); S.forEach(([x, y], i) => (i ? octx.lineTo(x, y) : octx.moveTo(x, y))); octx.closePath(); octx.stroke();
@@ -152,6 +160,7 @@ function drawOverlay() {
   octx.beginPath(); octx.moveTo(top[0], top[1]); octx.lineTo(rx, ry); octx.stroke();
   octx.beginPath(); octx.arc(rx, ry, 6, 0, 7); octx.fill(); octx.stroke();
   const [cx, cy] = toScreen(...center); octx.beginPath(); octx.arc(cx, cy, 4, 0, 7); octx.stroke();
+  drawTools(octx);
 }
 
 function hitGizmo(sx, sy) {
@@ -174,10 +183,9 @@ function pickClipAt(sx, sy) { // topmost visual clip under the cursor
     for (const e of trackEntries(p, tr, store.ui.time)) {
       const c = e.kind === 'single' ? e.clip : e.b; if (c.type === 'adjustment') continue;
       const local = store.ui.time - c.start;
-      const env = { assets: p.assets, W: p.settings.width, H: p.settings.height, scale: 1, beats: [] };
+      const env = { project: p, assets: p.assets, W: p.settings.width, H: p.settings.height, scale: 1, beats: [] };
       const g = clipGeometry(c, local, env);
-      const cos = Math.cos(deg2rad(g.rot)), sin = Math.sin(deg2rad(g.rot)); const dx = px - g.x, dy = py - g.y;
-      const lx = (dx * cos + dy * sin) / g.sx + g.ax, ly = (-dx * sin + dy * cos) / g.sy + g.ay;
+      const [lx, ly] = applyM(invertM(clipMatrix(c, store.ui.time, env, g)), px, py);
       if (Math.abs(lx - g.cx) <= g.cw / 2 && Math.abs(ly - g.cy) <= g.ch / 2) return c;
     }
   }
@@ -186,7 +194,9 @@ function pickClipAt(sx, sy) { // topmost visual clip under the cursor
 
 function onHover(e) {
   if (gizmoDrag) return;
-  const r = stage.getBoundingClientRect(); const hit = hitGizmo(e.clientX - r.left, e.clientY - r.top);
+  const r = stage.getBoundingClientRect(); const cur = toolCursor(e.clientX - r.left, e.clientY - r.top);
+  if (cur) { stage.style.cursor = cur; return; }
+  const hit = activeTool() === 'pen' ? null : hitGizmo(e.clientX - r.left, e.clientY - r.top);
   stage.style.cursor = !hit ? 'default' : hit.mode === 'move' ? 'move' : hit.mode === 'rotate' ? 'grab' : 'nwse-resize';
 }
 
@@ -219,6 +229,7 @@ function onDown(e) {
     const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
     addEventListener('pointermove', mv); addEventListener('pointerup', up); return;
   }
+  if (e.button === 0 && toolDown(e, sx, sy, r)) return;
   let hit = hitGizmo(sx, sy);
   if (!hit) { const c = pickClipAt(sx, sy); if (c) { store.select([c.id]); hit = hitGizmo(sx, sy); } else { store.clearSelection(); return; } }
   if (!hit) return;

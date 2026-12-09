@@ -12,6 +12,7 @@ import { VOICES } from '../ai/voice.js';
 import { MOODS } from '../ai/audiotools.js';
 import { runTask, recordVoiceDialog, screenRecordDialog, trackerDialog } from './aiDialogs.js';
 import { openCommandBar } from './commandBar.js';
+import { aiDevicePref, setAiDevicePref, webgpuInfo } from '../ai/models.js';
 
 const S = () => store.project;
 const pick = (pred) => { const s = store.selectedClips.filter(pred); return (s.length ? s : Object.values(S().clips).filter(pred)).map((c) => c.id); };
@@ -86,12 +87,21 @@ function modelManager() {
     h('div.bi-card', h('h4', '🔒 Works without a subscription'),
       h('div.small.muted', 'Every tool in this panel runs on your device. Most are built-in algorithms that work instantly and offline. A few use free AI models that download once, stay in this browser, and then work offline too. No account, API key or subscription needed.'),
       h('div', { style: { marginTop: '6px' } }, offChk),
+      acceleratorRow(),
       h('div.chips', h('span.small.muted', { style: { width: '100%' } }, 'Always available, no download:'), BUILTIN_FEATURES.map((f) => h('span.chip', f)))),
     fullBtn, packLine,
     h('div.row', { style: { margin: '4px 0 2px' } }, usage, h('span.grow'), essBtn,
       h('button.btn.small', { title: 'Ask the browser never to clear the downloaded models', onclick: async () => toast((await persistStorage()) ? 'Models will be kept even when disk space runs low' : 'The browser decides. Installing the app usually keeps them', 'ok') }, '📌 Keep models'),
       h('button.btn.small', { onclick: refresh, title: 'Re-check' }, '↻')),
     list) };
+}
+
+/** AI accelerator: WebGPU (graphics card) first, CPU (WASM) fallback. */
+function acceleratorRow() {
+  const info = h('span.small.muted', ' checking…');
+  webgpuInfo().then((g) => { info.textContent = g.ok ? ` ✓ WebGPU found${g.name ? ` (${g.name})` : ''}${g.f16 ? ', 16-bit' : ''}` : ' WebGPU not available here: models run on the CPU'; });
+  const sel = selectEl({ auto: 'Auto: graphics card when available', webgpu: 'Graphics card (WebGPU)', wasm: 'CPU only (WASM)' }, aiDevicePref(), (v) => { setAiDevicePref(v); toast(v === 'wasm' ? 'AI models will run on the CPU' : 'AI models will use the graphics card when the browser supports WebGPU', 'ok'); });
+  return h('div.row', { style: { marginTop: '6px', gap: '6px', flexWrap: 'wrap' } }, h('span.small', '⚡ AI accelerator'), sel, info);
 }
 
 // ── voice & audio ────────────────────────────────────────────────────

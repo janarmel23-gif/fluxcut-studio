@@ -3,6 +3,7 @@
 // (delete words in the transcript to cut the video), auto chapters / step titles, and
 // one-click voice cleanup + loudness normalization.
 import { h } from '../core/util.js';
+import { WHISPER_MODELS, whisperModel, setWhisperModel } from '../ai/models.js';
 import { store } from '../core/store.js';
 import * as T from '../ai/tutorial.js';
 import { LOUDNESS_TARGETS, VOICE_PRESETS, measureLoudness, normalizeLoudness, applyVoicePreset, fmtLufs } from '../engine/loudness.js';
@@ -63,7 +64,7 @@ let words = [], selA = -1, selB = -1, wordEls = [];
 function transcriptSection() {
   const box = h('div.transcript', h('div.small.faint', 'Transcribe the timeline, then click a word to jump there. Drag or Shift-click to select words and press Delete (or Cut) to remove them from the video.'));
   const search = stop(h('input', { type: 'search', placeholder: 'Find… (e.g. um, uh, like)', style: { flex: 1 } }));
-  const model = selectEl({ 'Xenova/whisper-tiny.en': 'Whisper tiny (EN)', 'Xenova/whisper-base.en': 'Whisper base (EN)', 'Xenova/whisper-tiny': 'Whisper tiny (multi)', 'Xenova/whisper-small': 'Whisper small (multi, slow)' }, 'Xenova/whisper-tiny.en', () => {});
+  const model = selectEl(Object.fromEntries(Object.entries(WHISPER_MODELS).map(([k, v]) => [k, `Whisper ${v.name}`])), whisperModel(), (v) => setWhisperModel(v));
   const info = h('span.small.muted', '');
   const render = () => {
     box.innerHTML = ''; wordEls = [];

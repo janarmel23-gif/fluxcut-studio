@@ -124,6 +124,58 @@ export const EFFECT_DEFS = {
     },
     data: { color: '#00ff00' },
   },
+  curves: {
+    name: 'Curves (RGB · Hue vs Hue/Sat/Luma)', cat: 'Color', gpu: true, curves: true,
+    params: { amount: { label: 'Mix %', min: 0, max: 100, step: 1, def: 100 } },
+    data: { curves: null, row: 'master' },
+  },
+  qualifier: {
+    name: 'Color Qualifier (select a color)', cat: 'Color', gpu: true, qualifier: true,
+    params: {
+      hue: { label: 'Hue center °', min: 0, max: 360, step: 1, def: 25 },
+      hueWidth: { label: 'Hue width °', min: 1, max: 360, step: 1, def: 50 },
+      satMin: { label: 'Saturation low %', min: 0, max: 100, step: 1, def: 15 },
+      satMax: { label: 'Saturation high %', min: 0, max: 100, step: 1, def: 100 },
+      lumMin: { label: 'Luma low %', min: 0, max: 100, step: 1, def: 8 },
+      lumMax: { label: 'Luma high %', min: 0, max: 100, step: 1, def: 95 },
+      softness: { label: 'Softness %', min: 0, max: 100, step: 1, def: 35 },
+      hueShift: { label: '→ Hue shift °', min: -180, max: 180, step: 1, def: 0 },
+      saturation: { label: '→ Saturation %', min: 0, max: 200, step: 1, def: 100 },
+      lightness: { label: '→ Lightness', min: -100, max: 100, step: 1, def: 0 },
+      exposure: { label: '→ Exposure (stops)', min: -3, max: 3, step: 0.01, def: 0 },
+      outsideSat: { label: 'Outside saturation %', min: 0, max: 200, step: 1, def: 100 },
+    },
+    data: { showMatte: false, invert: false },
+  },
+  cornerPin: {
+    name: 'Corner Pin (4-point)', cat: 'Distort', gpu: true, pin: true,
+    params: Object.fromEntries([['tl', 0, 0], ['tr', 100, 0], ['br', 100, 100], ['bl', 0, 100]].flatMap(([k, x, y]) => [
+      [k + 'X', { label: `${k.toUpperCase()} X %`, min: -100, max: 200, step: 0.1, def: x }], [k + 'Y', { label: `${k.toUpperCase()} Y %`, min: -100, max: 200, step: 0.1, def: y }]])),
+  },
+  trackMatte: {
+    name: 'Track Matte Key', cat: 'Mask', params: {},
+    data: { track: null, mode: 'alpha', hideMatte: true },
+    choices: { mode: { label: 'Matte', options: { alpha: 'Alpha matte', alphaInv: 'Alpha inverted', luma: 'Luma matte', lumaInv: 'Luma inverted' } } },
+  },
+  depthBlur: {
+    name: 'AI Portrait Blur (depth)', cat: 'Depth', gpu: true, depth: true,
+    params: { focus: { label: 'Focus distance %', min: 0, max: 100, step: 1, def: 85 }, range: { label: 'In-focus range %', min: 1, max: 100, step: 1, def: 18 }, amount: { label: 'Blur px', min: 0, max: 40, step: 0.5, def: 12 } },
+    data: { depthAssetId: null },
+  },
+  depthFog: {
+    name: 'AI Depth Fog / Haze', cat: 'Depth', gpu: true, depth: true,
+    params: { start: { label: 'Fog starts %', min: 0, max: 100, step: 1, def: 35 }, end: { label: 'Full fog %', min: 0, max: 100, step: 1, def: 95 }, density: { label: 'Density %', min: 0, max: 100, step: 1, def: 70 } },
+    data: { depthAssetId: null, color: '#c8d2dc' },
+  },
+  parallax: {
+    name: 'AI 3D Photo (parallax)', cat: 'Depth', gpu: true, depth: true,
+    params: {
+      angle: { label: 'Direction °', min: 0, max: 360, step: 1, def: 0 }, amount: { label: 'Depth shift %', min: 0, max: 10, step: 0.1, def: 3 },
+      speed: { label: 'Cycles / s', min: 0, max: 2, step: 0.01, def: 0.25 }, phase: { label: 'Phase', min: 0, max: 6.28, step: 0.01, def: 0 },
+      zoom: { label: 'Zoom %', min: 0, max: 30, step: 0.5, def: 6 }, focus: { label: 'Pivot depth %', min: 0, max: 100, step: 1, def: 50 },
+    },
+    data: { depthAssetId: null },
+  },
   gaussianBlur: { name: 'Gaussian Blur', cat: 'Blur', params: { radius: { label: 'Blurriness', min: 0, max: 100, step: 0.5, def: 8 } } },
   motionBlur: {
     name: 'Directional Blur', cat: 'Blur',

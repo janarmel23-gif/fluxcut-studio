@@ -27,7 +27,7 @@ export function placeAudio(asset, { at = store.ui.time, track = 'VO', name } = {
   });
   return id;
 }
-async function bufferToAsset(buf, name, meta = {}) {
+export async function bufferToAsset(buf, name, meta = {}) {
   const asset = await importFile(new File([wavFromBuffer(buf)], name, { type: 'audio/wav' }), { meta });
   return asset;
 }
@@ -106,8 +106,42 @@ export async function spectralDenoise(channels, sr, { strength = 60, onProgress 
   return out;
 }
 
+// ── RNNoise (recurrent-network noise suppression, WebAssembly, ~100 kB) ─────
+const RNNOISE = 'https://cdn.jsdelivr.net/npm/@shiguredo/rnnoise-wasm@2025.1.5/dist/rnnoise.js';
+let rnn = null;
+async function resampleCh(channels, from, to) {
+  if (from === to) return channels;
+  const len = Math.max(1, Math.ceil((channels[0].length * to) / from));
+  const ctx = new OfflineAudioContext(channels.length, len, to);
+  const b = ctx.createBuffer(channels.length, channels[0].length, from); channels.forEach((c, i) => b.copyToChannel(c, i));
+  const src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start();
+  const r = await ctx.startRendering();
+  return Array.from({ length: r.numberOfChannels }, (_, i) => r.getChannelData(i).slice());
+}
+/** RNNoise on every channel (resampled to its native 48 kHz and back). mix 0–1 blends with the original. */
+export async function rnnoiseDenoise(channels, sr, { mix = 1, onProgress = () => {} } = {}) {
+  if (!rnn) { const { Rnnoise } = await import(/* @vite-ignore */ RNNOISE).catch(() => { throw new Error('RNNoise needs internet the first time (≈100 kB)'); }); rnn = await Rnnoise.load(); }
+  const N = rnn.frameSize, ch48 = await resampleCh(channels, sr, 48000), out = [];
+  const total = ch48.length * Math.ceil(ch48[0].length / N); let done = 0;
+  for (const ch of ch48) {
+    const st = rnn.createDenoiseState(), o = new Float32Array(ch.length + N), fr = new Float32Array(N);
+    try {
+      for (let i = 0; i < ch.length + N; i += N) { // one extra frame flushes the 10 ms algorithmic delay
+        for (let j = 0; j < N; j++) fr[j] = (i + j < ch.length ? ch[i + j] : 0) * 32768;
+        st.processFrame(fr);
+        for (let j = 0; j < N && i + j < o.length; j++) o[i + j] = fr[j] / 32768;
+        if (++done % 500 === 0) { onProgress(done / total); await sleep(0); }
+      }
+    } finally { st.destroy(); }
+    const clean = o.subarray(N, N + ch.length); // compensate the one-frame delay
+    out.push(mix >= 1 ? Float32Array.from(clean) : Float32Array.from(clean, (v, i) => v * mix + ch[i] * (1 - mix)));
+  }
+  onProgress(1);
+  return resampleCh(out, 48000, sr);
+}
+
 /** Clean the dialogue of a clip: writes a denoised copy of its audio and swaps it in (undoable). */
-export async function denoiseClip(clipId, { strength = 60, log = () => {}, onProgress = () => {} } = {}) {
+export async function denoiseClip(clipId, { strength = 60, engine = 'spectral', log = () => {}, onProgress = () => {} } = {}) {
   const p = store.project; const c = p.clips[clipId]; if (!c) throw new Error('Select a clip with audio');
   const a = p.assets[c.assetId]; if (!a || !(a.kind === 'audio' || a.hasAudio)) throw new Error('This clip has no audio');
   const span = srcSpan(c); if (span > 20 * 60) throw new Error('Clip is longer than 20 minutes — split it first, then clean each part');
@@ -115,8 +149,8 @@ export async function denoiseClip(clipId, { strength = 60, log = () => {}, onPro
   log(`Reading audio of ${c.name}…`);
   const src = await sourceAudio(a, s0, s1);
   if (span > 8 * 60 && src.channels.length > 1) src.channels = [src.channels[0].map((v, i) => (v + src.channels[1][i]) * 0.5)];
-  log('Removing noise (built-in spectral AI, runs on this device)…');
-  const outCh = await spectralDenoise(src.channels, src.sampleRate, { strength, onProgress });
+  log(engine === 'rnnoise' ? 'Removing noise with RNNoise (neural network, runs on this device)…' : 'Removing noise (built-in spectral AI, runs on this device)…');
+  const outCh = engine === 'rnnoise' ? await rnnoiseDenoise(src.channels, src.sampleRate, { mix: clamp(strength / 100, 0, 1), onProgress }) : await spectralDenoise(src.channels, src.sampleRate, { strength, onProgress });
   const buf = new AudioBuffer({ length: outCh[0].length, numberOfChannels: outCh.length, sampleRate: src.sampleRate });
   outCh.forEach((d, i) => buf.copyToChannel(d, i));
   const asset = await bufferToAsset(buf, `${a.name.replace(/\.[^.]+$/, '')} (clean voice).wav`, { cleanOf: a.id });

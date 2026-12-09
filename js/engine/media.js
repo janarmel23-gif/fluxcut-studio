@@ -219,8 +219,10 @@ export function thumbAt(assetId, t) {
 }
 
 // ── per-clip video elements ──────────────────────────────────────────
-let _onFrame = () => {};
-export function onVideoFrame(fn) { _onFrame = fn; }
+const _frameFns = new Set();
+const _onFrame = () => { for (const f of _frameFns) { try { f(); } catch (e) { console.warn(e); } } };
+/** Called when a pooled <video> has a new frame (seeked / loaded). Returns an unsubscribe function. */
+export function onVideoFrame(fn) { _frameFns.add(fn); return () => _frameFns.delete(fn); }
 
 let useProxies = true;
 /** Toggle proxy playback (export always uses originals: keys ending in '!x'). */
@@ -267,12 +269,13 @@ export function pauseAllVideos(exceptKeys) {
 }
 
 /** Free decoders that haven't been used for a while. */
-setInterval(() => {
+const poolTimer = setInterval(() => {
   const now = performance.now();
   for (const r of rt.values()) for (const [k, v] of r.videoPool) {
     if (now - v._lastUse > 20000) { v.pause(); v.removeAttribute('src'); v.load(); r.videoPool.delete(k); }
   }
 }, 5000);
+poolTimer?.unref?.(); // Node (tests): don't keep the process alive
 
 /** Create an image asset from a canvas (freeze frame, mattes, patches, flattened docs). */
 export async function assetFromCanvas(c, name, opts = {}) {

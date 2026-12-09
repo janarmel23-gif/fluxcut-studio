@@ -3,9 +3,11 @@
 // The same graph builder drives realtime playback and OfflineAudioContext export.
 import { val } from '../core/keyframes.js';
 import { dbToGain, gainToDb, clamp } from '../core/util.js';
-import { trackClips, clipEnd, srcTime, clipHasAudio, prevAdjacent, nextAdjacent } from '../core/model.js';
+import { trackClips, clipEnd, srcTime, clipHasAudio, prevAdjacent, nextAdjacent, projectDuration } from '../core/model.js';
+import { buildAfx, ensureWorklets } from './audiofx.js';
 import { runtime } from './media.js';
 import { segment, loadSegment, SEG, prefetchProject } from './longmedia.js';
+import { audioView } from '../core/compound.js';
 
 const CURVE_RATE = 100; // gain-curve samples per second
 
@@ -77,22 +79,33 @@ function denoiseChain(ctx, input, amt) {
 }
 
 /** Build the bus graph (tracks + master) on any BaseAudioContext. */
-export function buildBuses(ctx, project, destination) {
+export function buildBuses(ctx, project, destination, t0 = 0, when = 0, tEnd = null) {
+  // timeline-time keyframes on track / bus / master effects run from t0 (at context time `when`) to tEnd
+  const S = tEnd == null ? null : { t0, startAt: when, dur: Math.max(0, tEnd - t0) };
   const master = ctx.createGain(); master.gain.value = dbToGain(project.master.gainDb);
+  const mOut = buildAfx(ctx, master, project.master.fx, S);
   if (project.master.limiter !== false) { // brick-wall-ish safety limiter (true-peak headroom)
     const lim = ctx.createDynamicsCompressor(); lim.threshold.value = project.master.ceiling ?? -1.5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.12;
-    master.connect(lim).connect(destination);
-  } else master.connect(destination);
+    mOut.connect(lim).connect(destination);
+  } else mOut.connect(destination);
+  // submix buses (Dialogue / Music / SFX): tracks routed to one go through its effects and fader
+  const subs = new Map();
+  for (const [bid, b] of Object.entries(project.buses || {})) {
+    const input = ctx.createGain(), g = ctx.createGain(); g.gain.value = b.muted ? 0 : dbToGain(b.gainDb || 0);
+    buildAfx(ctx, input, b.fx, S).connect(g).connect(master);
+    subs.set(bid, { input, g, b });
+  }
   const anySolo = project.tracks.some((t) => t.kind === 'audio' && t.solo);
   const buses = new Map();
   for (const t of project.tracks) {
-    const g = ctx.createGain(), p = ctx.createStereoPanner();
+    const input = ctx.createGain(), g = ctx.createGain(), p = ctx.createStereoPanner();
     g.gain.value = trackGain(t, anySolo, project);
     p.pan.value = clamp(t.pan / 100, -1, 1);
-    g.connect(p).connect(master);
-    buses.set(t.id, { g, p, t });
+    buildAfx(ctx, input, t.fx, S).connect(g);
+    g.connect(p).connect(subs.get(t.bus)?.input || master);
+    buses.set(t.id, { input, g, p, t });
   }
-  return { master, buses };
+  return { master, buses, subs };
 }
 function trackGain(t, anySolo, project) {
   if (t.kind !== 'audio') { // video tracks carry embedded audio
@@ -179,6 +192,7 @@ export function voiceFx(ctx, input, name, sources = [], at = 0, dur = 1) {
  * `live` (realtime) schedules a rolling window and returns pumps to extend it.
  */
 export function scheduleClips(ctx, project, buses, t0, when, tEnd = Infinity, live = null) {
+  project = audioView(project); // compound clips' inner audio + multicam audio angle
   const sources = [];
   for (const tr of project.tracks) {
     const bus = buses.get(tr.id); if (!bus) continue;
@@ -203,10 +217,11 @@ export function scheduleClips(ctx, project, buses, t0, when, tEnd = Infinity, li
       node = denoiseChain(ctx, node, clip.audio.denoise);
       node = voiceChain(ctx, node, clip.audio.voice);
       node = voiceFx(ctx, node, clip.audio.vfx, sources, when + (clip.start + startLocal - t0), endLocal - startLocal);
-      const g = ctx.createGain(); const pan = ctx.createStereoPanner();
-      node.connect(g).connect(pan).connect(bus.g);
       const startAt = when + (clip.start + startLocal - t0);
       const dur = endLocal - startLocal;
+      node = buildAfx(ctx, node, clip.audio.fx, { t0: startLocal, startAt, dur }); // clip effect stack (clip-local keyframes)
+      const g = ctx.createGain(); const pan = ctx.createStereoPanner();
+      node.connect(g).connect(pan).connect(bus.input || bus.g);
       const n = Math.max(2, Math.ceil(dur * CURVE_RATE));
       const curve = new Float32Array(n);
       for (let i = 0; i < n; i++) curve[i] = clipGainAt(project, clip, startLocal + (i / (n - 1)) * dur);
@@ -293,14 +308,15 @@ class AudioEngine {
     this.peakHold = [{ v: -60, t: 0 }, { v: -60, t: 0 }];
     return ctx;
   }
-  async resume() { this.ensure(); if (this.ctx.state !== 'running') await this.ctx.resume().catch(() => {}); }
+  async resume() { this.ensure(); await ensureWorklets(this.ctx); if (this.ctx.state !== 'running') await this.ctx.resume().catch(() => {}); }
   start(project, t0) {
     this.stop(); const ctx = this.ensure();
     this.project = project;
-    this.buses = buildBuses(ctx, project, this.out);
+    const when = ctx.currentTime + 0.06;
+    this.buses = buildBuses(ctx, project, this.out, t0, when, Math.max(t0 + 1, projectDuration(project)));
     this.trackAnalysers = new Map();
     for (const [id, b] of this.buses.buses) { const an = ctx.createAnalyser(); an.fftSize = 1024; b.p.connect(an); this.trackAnalysers.set(id, an); }
-    const when = ctx.currentTime + 0.06;
+    for (const [id, b] of this.buses.subs) { const an = ctx.createAnalyser(); an.fftSize = 1024; b.g.connect(an); this.trackAnalysers.set('bus:' + id, an); }
     this.live = { dead: false, pumps: [] };
     this.sources = scheduleClips(ctx, project, this.buses.buses, t0, when, Infinity, this.live);
     this.t0 = t0; this.when = when; this.integrated = [];
@@ -322,7 +338,27 @@ class AudioEngine {
       b.g.gain.setTargetAtTime(trackGain(t, anySolo, project), this.ctx.currentTime, 0.015);
       b.p.pan.setTargetAtTime(clamp(t.pan / 100, -1, 1), this.ctx.currentTime, 0.015);
     }
+    for (const [bid, b] of this.buses.subs || []) { const bb = project.buses?.[bid]; if (bb) b.g.gain.setTargetAtTime(bb.muted ? 0 : dbToGain(bb.gainDb || 0), this.ctx.currentTime, 0.015); }
     this.buses.master.gain.setTargetAtTime(dbToGain(project.master.gainDb), this.ctx.currentTime, 0.015);
+  }
+  /** Audio scrubbing: a short grain of every audible clip at timeline time t (raw clip audio, no effects). */
+  scrub(project, t) {
+    if (this.sources.length) return;
+    if (!this.ctx && !(navigator.userActivation?.hasBeenActive)) return; // no audio before the first click/key
+    const ctx = this.ensure(); if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    const now = performance.now(); if (now - (this._scrubAt || 0) < 45) return; this._scrubAt = now;
+    const P = audioView(project), anySolo = P.tracks.some((x) => x.kind === 'audio' && x.solo), len = 0.085, at = ctx.currentTime + 0.01, mg = dbToGain(P.master?.gainDb || 0);
+    for (const tr of P.tracks) {
+      const tg = trackGain(tr, anySolo, P); if (tg <= 0) continue;
+      for (const clip of trackClips(P, tr.id)) {
+        if (t < clip.start || t >= clipEnd(clip) || clip.reverse || clip.enabled === false || clip.audio.muted || !clipHasAudio(P, clip)) continue;
+        const r = runtime(clip.assetId); if (!r?.audio) continue;
+        const local = t - clip.start, off = clamp(srcTime(clip, local), 0, r.audio.duration - 0.02), v = clipGainAt(P, clip, local) * tg * mg;
+        const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = r.audio;
+        g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v, at + 0.008); g.gain.setValueAtTime(v, at + len - 0.02); g.gain.linearRampToValueAtTime(0, at + len);
+        src.connect(g).connect(this.out); src.start(at, off, len); src.onended = () => { try { g.disconnect(); } catch {} };
+      }
+    }
   }
   meters() {
     if (!this.ctx) return null;
@@ -349,10 +385,11 @@ export const audio = new AudioEngine();
 
 /** Offline mixdown of [t0, t1] → AudioBuffer. */
 export async function renderMix(project, t0, t1, sampleRate = 48000) {
-  await prefetchProject(project, t0, t1);
+  await prefetchProject(audioView(project), t0, t1);
   const len = Math.max(1, Math.ceil((t1 - t0) * sampleRate));
   const ctx = new OfflineAudioContext(2, len, sampleRate);
-  const { buses } = buildBuses(ctx, project, ctx.destination);
+  await ensureWorklets(ctx);
+  const { buses } = buildBuses(ctx, project, ctx.destination, t0, 0, t1);
   scheduleClips(ctx, project, buses, t0, 0, t1);
   return ctx.startRendering();
 }

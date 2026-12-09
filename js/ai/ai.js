@@ -8,7 +8,7 @@ import { addTrackTo, compact, resolveOverlap } from '../core/ops.js';
 import { ASPECTS } from '../core/defs.js';
 import { getAnalysis, scoreSegment } from './analysis.js';
 import { ensureRuntime, assetFromCanvas, runtime } from '../engine/media.js';
-import { transcribe, removeBackground as matte } from './models.js';
+import { transcribe, removeBackground as matte, whisperCacheTag } from './models.js';
 import * as storage from '../core/storage.js';
 
 export const PRESETS = {
@@ -319,7 +319,7 @@ const _tx = new Map();
 /** Whisper word transcript for an asset (cached in memory + IndexedDB, outside the undo history).
  *  Long recordings are transcribed in 2-minute windows decoded on demand. */
 export async function assetTranscript(asset, log = () => {}, model, { from = 0, to = Infinity, language } = {}) {
-  const key = `transcript:${asset.id}:${model || 'default'}${language ? ':' + language : ''}`;
+  const key = `transcript:${asset.id}:${whisperCacheTag(model)}${language ? ':' + language : ''}`;
   let rec = _tx.get(key) || (await storage.getMeta(key)) || (asset.transcript?.length ? { words: asset.transcript, covered: [[0, asset.duration || 1e9]] } : { words: [], covered: [] });
   _tx.set(key, rec);
   const dur = asset.duration || 0; to = Math.min(to, dur || to); if (!(to > from)) to = dur;

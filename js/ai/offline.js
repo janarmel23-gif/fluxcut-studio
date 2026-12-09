@@ -58,7 +58,7 @@ export async function prefetchModel(id, { onStatus = () => {}, lang = 'es' } = {
   if (id === 'whisper' || id === 'whisperMulti') {
     const { transcribe } = await import('./models.js');
     const buf = new AudioBuffer({ length: 16000, numberOfChannels: 1, sampleRate: 16000 });
-    await transcribe(buf, { model: LOCAL_MODELS[id].repo, onStatus });
+    await transcribe(buf, { model: LOCAL_MODELS[id].repo, device: 'wasm', onStatus }); // the pack saves the CPU (int8) weights, which run everywhere
   } else if (id === 'tts') { const { loadVoiceModel, prefetchVoices } = await import('./voice.js'); await loadVoiceModel(onStatus); await prefetchVoices(onStatus); }
   else if (id === 'ocr') { const { recognizeLines } = await import('./ocr.js'); const c = document.createElement('canvas'); c.width = 200; c.height = 60; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 200, 60); x.fillStyle = '#000'; x.font = '28px sans-serif'; x.fillText('FluxCut', 20, 40); await recognizeLines(c, { onStatus }); }
   else if (id === 'matting') { const { removeBackground } = await import('./models.js'); const c = document.createElement('canvas'); c.width = c.height = 64; const r = await removeBackground(c, { onStatus }); if (!/AI/.test(r.method)) throw new Error('Matting model could not be loaded'); }

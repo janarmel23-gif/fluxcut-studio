@@ -3,15 +3,18 @@ import { h, clamp } from '../core/util.js';
 import { store } from '../core/store.js';
 import { getTrack } from '../core/model.js';
 import { audio } from '../engine/audio.js';
+import { BUS_DEFS, ensureBuses } from '../engine/audiofx.js';
+const fxUI = () => import('./audioFxUI.js');
 
 let root, meters = {}, sig = '';
 
 export function initMixer(el) {
   root = h('div.mixer'); el.appendChild(root);
-  store.on('project', () => { const s = store.project.tracks.map((t) => t.id + t.name + t.muted + t.solo).join() + store.project.master.gainDb; if (s !== sig) build(); });
+  store.on('project', () => { if (mixSig() !== sig) build(); });
   build(); loop();
 }
 const dbPct = (db) => clamp((db + 60) / 60, 0, 1) * 100;
+const mixSig = () => { const p = store.project; return p.tracks.map((t) => t.id + t.name + t.muted + t.solo + (t.bus || '') + (t.fx?.length || 0)).join() + p.master.gainDb + (p.master.fx?.length || 0) + JSON.stringify(Object.values(p.buses || {}).map((b) => [b.gainDb, b.muted, b.fx?.length])); };
 
 function strip(name, gainDb, pan, onGain, onPan, extra, id, cls = '') {
   const mb = h('div.mbar', h('i'), h('b')); meters[id] = mb;
@@ -33,15 +36,25 @@ function strip(name, gainDb, pan, onGain, onPan, extra, id, cls = '') {
 
 function build() {
   const p = store.project; meters = {}; root.innerHTML = '';
-  sig = p.tracks.map((t) => t.id + t.name + t.muted + t.solo).join() + p.master.gainDb;
+  sig = mixSig();
   for (const t of p.tracks) {
     const upd = (patch, label) => { store.commit(label, (pp) => Object.assign(getTrack(pp, t.id), patch)); };
     const isA = t.kind === 'audio';
     if (!isA && t.kind !== 'video') continue;
     const btns = h('div.row', h('button.ibtn' + (t.muted ? '.on' : ''), { style: { color: t.muted ? 'var(--bad)' : '' }, onclick: () => { upd({ muted: !t.muted }, 'Mute'); audio.updateBuses(store.project); } }, 'M'),
-      isA ? h('button.ibtn' + (t.solo ? '.on' : ''), { style: { color: t.solo ? 'var(--warn)' : '' }, onclick: () => { upd({ solo: !t.solo }, 'Solo'); audio.updateBuses(store.project); } }, 'S') : null);
+      isA ? h('button.ibtn' + (t.solo ? '.on' : ''), { style: { color: t.solo ? 'var(--warn)' : '' }, onclick: () => { upd({ solo: !t.solo }, 'Solo'); audio.updateBuses(store.project); } }, 'S') : null,
+      h('button.ibtn' + (t.fx?.length ? '.on' : ''), { title: `Track effects${t.fx?.length ? ` (${t.fx.length})` : ''}`, onclick: () => fxUI().then((m) => m.openTrackFx(t.id)) }, 'fx'),
+      t.bus ? h('span.small.faint', { title: `Routed to the ${BUS_DEFS[t.bus]} bus` }, BUS_DEFS[t.bus]?.[0] || '') : null);
     root.appendChild(strip(isA ? t.name : `${t.name} (emb.)`, t.gainDb || 0, t.pan || 0, (v) => store.commit('Track gain', (pp) => (getTrack(pp, t.id).gainDb = v)), (v) => store.commit('Track pan', (pp) => (getTrack(pp, t.id).pan = v)), btns, t.id));
   }
+  for (const [bid, name] of Object.entries(BUS_DEFS)) {
+    const b = p.buses?.[bid]; if (!b && !p.tracks.some((t) => t.bus === bid)) continue;
+    const ub = (fn) => store.commit(`${name} bus`, (pp) => { ensureBuses(pp); fn(pp.buses[bid]); });
+    const btns = h('div.row', h('button.ibtn' + (b?.muted ? '.on' : ''), { style: { color: b?.muted ? 'var(--bad)' : '' }, onclick: () => { ub((bb) => (bb.muted = !bb.muted)); audio.updateBuses(store.project); } }, 'M'),
+      h('button.ibtn' + (b?.fx?.length ? '.on' : ''), { title: 'Bus effects', onclick: () => fxUI().then((m) => m.openBusFx(bid)) }, 'fx'));
+    root.appendChild(strip(`${name.toUpperCase()} BUS`, b?.gainDb || 0, null, (v) => ub((bb) => (bb.gainDb = v)), null, btns, 'bus:' + bid, '.bus'));
+  }
+  root.appendChild(h('div.strip', { style: { justifyContent: 'center' } }, h('button.btn.small', { title: 'Dialogue / Music / SFX submixes and routing', onclick: () => fxUI().then((m) => m.openBuses()) }, '🎚 Buses…'), h('button.btn.small' + (p.master.fx?.length ? '.on' : ''), { onclick: () => fxUI().then((m) => m.openBusFx('master')) }, 'Master fx')));
   const lufs = h('div.lufs.small'); meters.lufs = lufs;
   root.appendChild(strip('MASTER', p.master.gainDb, null, (v) => store.commit('Master gain', (pp) => (pp.master.gainDb = v)), null, lufs, 'master', '.master'));
 }

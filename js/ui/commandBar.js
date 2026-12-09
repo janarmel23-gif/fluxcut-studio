@@ -61,9 +61,6 @@ export function openCommandBar(initial = '') {
 }
 
 export function initCommandBar() {
-  document.addEventListener('keydown', (e) => {
-    if (e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.modal-bg')) return;
-    if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') || (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey)) { e.preventDefault(); openCommandBar(); }
-  });
+  // Ctrl+J and / are bound in the shortcut registry (shortcuts.js → askAI), so users can rebind them
   document.addEventListener('fc:command', (e) => openCommandBar(e.detail || ''));
 }

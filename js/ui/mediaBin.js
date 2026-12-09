@@ -1,17 +1,19 @@
 // Media bin: import (picker / drag & drop), thumbnails, drag to timeline, asset actions.
-import { h, fmtSec } from '../core/util.js';
+const AI_SEARCH_READY = false; // "✨ Find shot" appears once its window (aiPro.js) is built
+import { h, fmtSec, uid } from '../core/util.js';
 import { store } from '../core/store.js';
-import { importFile, runtime, mediaEvents, ensureRuntime, reconnectMedia, setUseProxies, proxiesOn } from '../engine/media.js';
+import { importFile, runtime, mediaEvents, ensureRuntime, reconnectMedia, setUseProxies, proxiesOn, thumbAt } from '../engine/media.js';
 import { makeProxy } from '../engine/longmedia.js';
 import * as ops from '../core/ops.js';
 import { toast, contextMenu, promptDlg, confirmDlg } from './common.js';
 
-let grid, filter = 'all', fileInput;
+let grid, folderRow, filter = 'all', query = '', folder = 'all', fileInput;
 
 export async function importFiles(files, { autoPlace = false } = {}) {
   const ids = [];
   const wasEmpty = !Object.keys(store.project.clips).length;
   for (const f of files) {
+    if (/\.fluxcut$/i.test(f.name)) { (await import('./projects.js')).openFromPC(f, f._handle); continue; } // a project file, not media
     try {
       toast(`Importing ${f.name}…`);
       const a = await importFile(f, { handle: f._handle || null, onProgress: f.size > 200e6 ? (x) => toast(`Storing ${f.name} ${Math.round(x * 100)}%`) : undefined });
@@ -60,8 +62,14 @@ export function initMediaBin(el) {
   const drop = h('div.bin-drop', { onclick: () => openImportDialog() }, h('div', { style: { fontSize: '20px' } }, '⬆'), h('div', h('b', 'Import media'), ' — click or drop files'), h('div.small.faint', 'MP4 · MOV · WebM · JPG · PNG · HEIC (iPhone) · WebP · SVG · MP3 · WAV'));
   const filters = h('div.row', { style: { padding: '0 10px 8px', gap: '4px' } }, ['all', 'video', 'image', 'audio'].map((f) => h('button.btn.small' + (filter === f ? '.on' : ''), { onclick: (e) => { filter = f; [...e.target.parentNode.children].forEach((b) => b.classList.toggle('on', b === e.target)); render(); } }, f[0].toUpperCase() + f.slice(1))),
     h('span', { style: { flex: 1 } }), h('button.btn.small' + (proxiesOn() ? '.on' : ''), { title: 'Play back with low-res proxies when available (export always uses originals)', onclick: (e) => { setUseProxies(!proxiesOn()); e.currentTarget.classList.toggle('on', proxiesOn()); toast(proxiesOn() ? 'Proxy playback on' : 'Proxy playback off — full-res originals'); } }, 'Proxy'), h('button.btn.small', { title: 'Generate demo clips, photos and music', onclick: () => document.dispatchEvent(new CustomEvent('fc:demo')) }, '✨ Demo'));
+  const search = h('input', { type: 'search', placeholder: '🔎 Search media, subclips, words spoken…', title: 'Matches names; with 3+ letters also words in transcribed clips' });
+  search.addEventListener('input', () => { query = search.value; render(); });
+  search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { search.value = ''; query = ''; render(); } });
+  const tools = h('div.bin-tools', search,
+    AI_SEARCH_READY && h('button.btn.small', { title: 'Describe a shot (“dog on a beach”) and AI finds it in your footage', onclick: () => import('./aiPro.js').then((m) => m.searchDialog(query)) }, '✨ Find shot'));
+  folderRow = h('div.bin-folders');
   grid = h('div.bin-grid');
-  el.append(fileInput, drop, filters, grid);
+  el.append(fileInput, drop, filters, tools, folderRow, grid);
   // global drop
   for (const target of [drop, document.body]) {
     target.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); drop.classList.add('over'); } });
@@ -79,11 +87,95 @@ function render() {
   if (renderQueued) return; renderQueued = true;
   requestAnimationFrame(() => {
     renderQueued = false;
-    const assets = Object.values(store.project.assets).filter((a) => !a.internal && (filter === 'all' || a.kind === filter)).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const p = store.project, q = query.trim().toLowerCase();
+    if (folder !== 'all' && folder !== '_fav' && !(p.bins || []).some((b) => b.id === folder)) folder = 'all';
+    const inFolder = (x) => folder === 'all' || (folder === '_fav' ? !!x.fav : x.bin === folder);
+    const match = (name) => !q || name.toLowerCase().includes(q);
+    const assets = Object.values(p.assets).filter((a) => !a.internal && (filter === 'all' || a.kind === filter) && inFolder(a) && (match(a.name) || (q.length > 2 && (a.transcript || []).some((w) => w.text?.toLowerCase().includes(q))))).sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (a.createdAt || 0) - (b.createdAt || 0));
+    const subs = (p.subclips || []).filter((s) => { const a = p.assets[s.assetId]; return a && (filter === 'all' || a.kind === filter) && inFolder(s) && match(s.name + ' ' + a.name); });
+    renderFolders();
     grid.innerHTML = '';
-    if (!assets.length) grid.appendChild(h('div.small.faint', { style: { gridColumn: '1/-1', padding: '6px 2px' } }, 'No media yet.'));
+    if (!assets.length && !subs.length) grid.appendChild(h('div.small.faint', { style: { gridColumn: '1/-1', padding: '6px 2px' } }, q || folder !== 'all' ? 'Nothing matches.' : 'No media yet.'));
     for (const a of assets) grid.appendChild(card(a));
+    for (const s of subs) grid.appendChild(subCard(s));
   });
+}
+function renderFolders() {
+  const p = store.project, bins = p.bins || [];
+  folderRow.innerHTML = '';
+  const chip = (id, label, title) => {
+    const el = h('span.bin-folder' + (folder === id ? '.on' : ''), { title, onclick: () => { folder = id; render(); } }, label);
+    if (id !== 'all' && id !== '_fav') {
+      el.addEventListener('dragover', (e) => { const t = [...e.dataTransfer.types]; if (t.includes('fc/asset') || t.includes('fc/subclip')) { e.preventDefault(); el.classList.add('over'); } });
+      el.addEventListener('dragleave', () => el.classList.remove('over'));
+      el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('over'); const sid = e.dataTransfer.getData('fc/subclip'), aid = e.dataTransfer.getData('fc/asset'); moveTo(sid ? { sub: sid } : { asset: aid }, id); });
+      el.addEventListener('contextmenu', (e) => { e.preventDefault(); contextMenu(e.clientX, e.clientY, [
+        { label: 'Rename folder…', action: async () => { const n = await promptDlg('Folder name', bins.find((b) => b.id === id)?.name); if (n) store.commit('Rename folder', (pp) => { const b = pp.bins.find((x) => x.id === id); if (b) b.name = n; }); } },
+        { label: 'Delete folder (keeps the media)', action: () => store.commit('Delete folder', (pp) => { pp.bins = pp.bins.filter((b) => b.id !== id); for (const a of Object.values(pp.assets)) if (a.bin === id) delete a.bin; for (const s of pp.subclips || []) if (s.bin === id) delete s.bin; }) },
+      ]); });
+    }
+    return el;
+  };
+  folderRow.append(chip('all', 'All media', 'Everything'), chip('_fav', '★ Favorites', 'Starred media and subclips'),
+    ...bins.map((b) => chip(b.id, `📁 ${b.name} (${Object.values(p.assets).filter((a) => a.bin === b.id && !a.internal).length + (p.subclips || []).filter((s) => s.bin === b.id).length})`, 'Drop media here · right-click to rename or delete')),
+    h('span.bin-folder', { title: 'New folder', onclick: newFolder }, '+ Folder'));
+}
+async function newFolder() {
+  const n = await promptDlg('New folder', `Folder ${(store.project.bins || []).length + 1}`); if (!n) return null;
+  const id = uid('bin'); store.commit('New folder', (p) => { (p.bins ||= []).push({ id, name: n }); });
+  return id;
+}
+function moveTo(what, binId) {
+  store.commit('Move to folder', (p) => {
+    const o = what.sub ? (p.subclips || []).find((s) => s.id === what.sub) : p.assets[what.asset]; if (!o) return;
+    if (binId) o.bin = binId; else delete o.bin;
+  });
+}
+const toggleFav = (what) => store.commit('Favorite', (p) => { const o = what.sub ? (p.subclips || []).find((s) => s.id === what.sub) : p.assets[what.asset]; if (o) o.fav = !o.fav; });
+const folderItems = (what, cur) => [
+  ...(store.project.bins || []).map((b) => ({ label: `${cur === b.id ? '● ' : '📁 '}Move to “${b.name}”`, action: () => moveTo(what, b.id) })),
+  cur ? { label: 'Remove from folder', action: () => moveTo(what, null) } : null,
+  { label: '📁 New folder with this…', action: async () => { const id = await newFolder(); if (id) moveTo(what, id); } },
+];
+
+/** A subclip: a named In → Out range of an asset, made in the source monitor. */
+function subCard(s) {
+  const p = store.project, a = p.assets[s.assetId], r = runtime(a.id);
+  const th = h('div.th', a.kind === 'audio' ? '🎵' : '');
+  const at = thumbAt(a.id, s.in + 0.05) || r?.poster;
+  if (at) { const img = document.createElement('canvas'); img.width = at.width; img.height = at.height; img.getContext('2d').drawImage(at, 0, 0); th.appendChild(img); }
+  const el = h('div.asset', { draggable: true, title: `Subclip of ${a.name}\n${fmtSec(s.in)} → ${fmtSec(s.out)}` },
+    th, h('span.sub-badge', 'SUB'), s.fav ? h('span.fav', '★') : null, h('span.dur', fmtSec(s.out - s.in)),
+    h('button.ibtn.more', { onclick: (e) => { e.stopPropagation(); subMenu(e, s); } }, '⋯'),
+    h('button.ibtn.add-tl', { title: 'Add to the end of the timeline', onclick: (e) => { e.stopPropagation(); addSubclip(s); } }, '+'),
+    h('div.nm', s.name));
+  el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('fc/subclip', s.id); e.dataTransfer.setData('fc/asset', a.id); e.dataTransfer.effectAllowed = 'copy'; });
+  el.addEventListener('dblclick', () => import('./proPanels.js').then((m) => m.openSourceMonitor(a.id, { t: s.in, inP: s.in, outP: s.out })));
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); subMenu(e, s); });
+  return el;
+}
+/** Put a subclip on the timeline (end of the main track, or at `at` on `trackId`). */
+export function addSubclip(s, trackId = null, at = null) {
+  const p = store.project, a = p.assets[s.assetId]; if (!a) return [];
+  const main = p.tracks.filter((t) => (a.kind === 'audio' ? t.kind === 'audio' : t.kind === 'video'));
+  const tr = trackId ? p.tracks.find((t) => t.id === trackId) : a.kind === 'audio' ? main[0] : main[main.length - 1];
+  let t = at ?? 0;
+  if (at == null && tr) for (const c of Object.values(p.clips)) if (c.trackId === tr.id) t = Math.max(t, c.start + c.duration);
+  const ids = [];
+  store.commit(`Add ${s.name}`, (pp) => { ids.push(...ops._addAssetClip(pp, a, tr?.id, t, { in: s.in, duration: Math.max(0.05, s.out - s.in) })); for (const id of ids) if (pp.clips[id]) pp.clips[id].name = s.name; });
+  store.select(ids.slice(0, 1));
+  return ids;
+}
+function subMenu(e, s) {
+  contextMenu(e.clientX, e.clientY, [
+    { label: 'Open in source monitor', action: () => import('./proPanels.js').then((m) => m.openSourceMonitor(s.assetId, { t: s.in, inP: s.in, outP: s.out })) },
+    { label: 'Append to timeline', action: () => addSubclip(s) },
+    { label: 'Insert at playhead', action: () => addSubclip(s, null, store.ui.time) },
+    { label: s.fav ? '☆ Unfavorite' : '★ Favorite', action: () => toggleFav({ sub: s.id }) },
+    '-', ...folderItems({ sub: s.id }, s.bin),
+    '-', { label: 'Rename…', action: async () => { const n = await promptDlg('Subclip name', s.name); if (n) store.commit('Rename subclip', (p) => { const x = p.subclips.find((y) => y.id === s.id); if (x) x.name = n; }); } },
+    { label: 'Delete subclip', action: () => store.commit('Delete subclip', (p) => { p.subclips = (p.subclips || []).filter((y) => y.id !== s.id); }) },
+  ].filter(Boolean));
 }
 
 function card(a) {
@@ -94,7 +186,7 @@ function card(a) {
   else if (a.kind === 'audio' && r?.peaks) th.appendChild(waveThumb(r.peaks));
   else if (r?.missing) th.textContent = '⚠';
   const el = h('div.asset', { draggable: true, title: `${a.name}\n${a.width ? a.width + '×' + a.height : ''} ${a.kind}` },
-    th, h('span.badge', { video: '🎬', image: '🖼', audio: '🎵' }[a.kind]),
+    th, h('span.badge', { video: '🎬', image: '🖼', audio: '🎵' }[a.kind]), a.fav ? h('span.fav', '★') : null,
     isFinite(a.duration) && a.duration ? h('span.dur', fmtSec(a.duration)) : null,
     h('span.flags', r?.missing ? h('b.off', { title: 'Offline — right-click → Reconnect / Relink' }, 'OFFLINE') : null, a.linked ? h('i', { title: 'Linked to the file on disk (not copied)' }, '🔗') : null, a.large ? h('i', { title: 'Long recording — streamed in segments' }, '📼') : null, a.proxyId ? h('i', { title: 'Has an edit proxy' }, 'P') : null, a.highlights?.length ? h('i', { title: `${a.highlights.length} highlights` }, '🎮') : null),
     h('button.ibtn.more', { onclick: (e) => { e.stopPropagation(); menu(e, a); } }, '⋯'),
@@ -126,6 +218,9 @@ function menu(e, a) {
   contextMenu(e.clientX, e.clientY, [
     { label: 'Append to timeline', action: () => addToTimeline(a) },
     { label: 'Insert at playhead', action: () => ops.addAssetClip(a.id, null, store.ui.time) },
+    { label: 'Open in source monitor (mark In / Out, subclips)', action: () => import('./proPanels.js').then((m) => m.openSourceMonitor(a.id)) },
+    { label: a.fav ? '☆ Unfavorite' : '★ Favorite', action: () => toggleFav({ asset: a.id }) },
+    ...folderItems({ asset: a.id }, a.bin),
     a.kind === 'image' ? { label: 'Edit in Image Studio', action: () => document.dispatchEvent(new CustomEvent('fc:editimage', { detail: a.id })) } : null,
     a.kind === 'video' && a.hasAudio ? { label: 'Add audio only', action: () => { const ids = ops.addAssetClip(a.id, null, store.ui.time); if (ids[0]) { store.select(ids); ops.detachAudio(ids); store.commit('Remove video part', (p) => { delete p.clips[ids[0]]; }); } } } : null,
     a.kind === 'video' ? { label: '🎮 Find highlights…', action: () => { store.setUI({ hlAsset: a.id }); document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'highlights' })); } } : null,

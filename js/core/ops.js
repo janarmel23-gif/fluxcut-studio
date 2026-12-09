@@ -208,6 +208,8 @@ export function addTextClip(presetKey = 'title', at = store.ui.time) {
     p.clips[c.id] = c; id = c.id;
   });
   store.select([id]);
+  store.emit('focusText', id); // the inspector puts the cursor in the new clip's text box
+  return id;
 }
 export function addGenerated(type, opts = {}, at = store.ui.time) {
   let id;

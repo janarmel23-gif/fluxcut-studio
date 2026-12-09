@@ -2,15 +2,19 @@
 // (video, image, text, captions, shapes, solids, adjustment layers) with effect stacks,
 // keyframed transforms, motion effects, blend modes and transitions.
 import { val } from '../core/keyframes.js';
-import { scratch, clamp, noise1, deg2rad, canvas, hexToRgb, hash } from '../core/util.js';
+import { scratch, scratchNS, clamp, noise1, deg2rad, canvas, hexToRgb, hash } from '../core/util.js';
 import { BLEND_MODES, EFFECT_DEFS, FILTERS } from '../core/defs.js';
 import { srcTime, trackClips, clipEnd, prevAdjacent, fitScale } from '../core/model.js';
+import { multicamSource } from '../core/compound.js';
 import { runtime, videoFor, syncVideo, ensureRuntime } from './media.js';
 import { gpuPass } from './gl.js';
 import { mixTransition, splitRGB } from './transitions.js';
 import { mosaicCanvas } from './mosaic.js';
 import { drawTheme } from './themes.js';
 import { EXTRA_FX, applyExtra } from './fxExtra.js';
+import { peekFrame, frameDuration } from './frames.js';
+import { interpolate } from './interp.js';
+import { applyMasks, hasMasks } from './masks.js';
 
 export const evalParams = (fx, local) => { const o = {}; for (const [k, p] of Object.entries(fx.params)) o[k] = val(p, local); return o; };
 
@@ -47,15 +51,23 @@ export function renderFrame(target, project, t, opts = {}) {
   const scale = opts.scale ?? target.width / W;
   const ctx = target.getContext('2d');
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
-  ctx.fillStyle = background || '#000'; ctx.fillRect(0, 0, target.width, target.height);
-  const env = { project, assets: project.assets, W, H, scale, playing: !!opts.playing, exact: !!opts.exact, beats: project.markers.filter((m) => m.type === 'beat').map((m) => m.time), target };
-  const tracks = project.tracks.filter((tr) => tr.kind !== 'audio' && !tr.hidden).reverse(); // bottom → top
+  if (opts.transparent) ctx.clearRect(0, 0, target.width, target.height); // alpha export (WebM alpha / PNG)
+  else { ctx.fillStyle = background || '#000'; ctx.fillRect(0, 0, target.width, target.height); }
+  const env = { project, assets: project.assets, W, H, scale, playing: !!opts.playing, exact: !!opts.exact, beats: (project.markers || []).filter((m) => m.type === 'beat').map((m) => m.time), target, depth: opts.depth || 0 };
+  const hide = matteTracks(project); // tracks used as a Track Matte don't draw by themselves
+  const tracks = project.tracks.filter((tr) => tr.kind !== 'audio' && !tr.hidden && !hide.has(tr.id)).reverse(); // bottom → top
   for (const tr of tracks) {
     for (const e of trackEntries(project, tr, t)) {
       if (e.kind === 'single') drawClip(ctx, e.clip, t, env);
       else drawTransition(ctx, e, t, env);
     }
   }
+}
+
+function matteTracks(project) {
+  const s = new Set();
+  for (const c of Object.values(project.clips)) if (c.effects?.length) for (const f of c.effects) if (f.type === 'trackMatte' && f.enabled && f.data?.track && f.data.hideMatte !== false) s.add(f.data.track);
+  return s;
 }
 
 function drawTransition(ctx, e, t, env) {
@@ -79,25 +91,16 @@ function getSource(clip, local, env) {
   switch (clip.type) {
     case 'video': {
       if (!a) return null;
-      const r = runtime(a.id); if (!r) { ensureRuntime(a); return null; } if (!r.url) return null;
-      const st = srcTime(clip, local);
-      const v = videoFor(env.exact ? clip.id + '!x' : clip.id, a);
-      if (!env.exact) syncVideo(v, st, env.playing, Math.abs(val(clip.props.speed, local)) * (clip.reverse ? 1 : 1));
-      if (clip.reverse && env.playing && !env.exact) { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - st) > 0.05 && !v.seeking) v.currentTime = st; }
-      if (v.readyState < 2) return r.poster ? { img: r.poster, w: a.width, h: a.height } : null;
-      if (clip.frameBlend && Math.abs(val(clip.props.speed, local)) < 0.99) {
-        const fps = 30, f = st * fps, frac = f - Math.floor(f);
-        const v2 = videoFor(clip.id + (env.exact ? ':fb!x' : ':fb'), a);
-        const t2 = (Math.floor(f) + 1) / fps;
-        if (!env.exact) syncVideo(v2, t2, false);
-        if (v2.readyState >= 2 && frac > 0.02) {
-          const c = scratch('fb', a.width, a.height);
-          c._ctx.drawImage(v, 0, 0, a.width, a.height); c._ctx.globalAlpha = frac; c._ctx.drawImage(v2, 0, 0, a.width, a.height);
-          return { img: c, w: a.width, h: a.height };
-        }
-      }
-      return { img: v, w: v.videoWidth || a.width, h: v.videoHeight || a.height };
+      return videoSource(clip, clip.id, a, srcTime(clip, local), Math.abs(val(clip.props.speed, local)), env, { reverse: clip.reverse, slow: clip.frameBlend && Math.abs(val(clip.props.speed, local)) < 0.99 });
     }
+    case 'multicam': {
+      const ms = multicamSource(env.project, clip, local);
+      if (!ms) return null;
+      if (ms.t == null) return { img: blackFrame(), w: env.W, h: env.H, solid: true };
+      return videoSource(clip, clip.id + '#' + ms.angle, ms.asset, ms.t, Math.abs(val(clip.props.speed, local)), env, {});
+    }
+    case 'compound': return compoundSource(clip, local, env);
+    case 'null': return null;
     case 'image': {
       if (!a) return null;
       const r = runtime(a.id); if (!r) { ensureRuntime(a); return null; } if (!r.img) return null;
@@ -110,11 +113,70 @@ function getSource(clip, local, env) {
   return null;
 }
 
+/** A video asset at source time st: exact decoded frame when it matters, else the pooled <video>. */
+function videoSource(clip, key, a, st, speed, env, { reverse = false, slow = false } = {}) {
+  const r = runtime(a.id); if (!r) { ensureRuntime(a); return null; } if (!r.url) return null;
+  // frame-exact WebCodecs decode: export, paused preview / scrubbing, reverse playback, smooth slow-mo
+  if (env.exact || !env.playing || reverse || slow) {
+    const fr = peekFrame(a, st, { dir: reverse && env.playing ? -1 : 1 });
+    if (fr) {
+      if (slow) { const b = blendFrames(clip, a, st, fr, env); if (b) return b; }
+      return { img: fr, w: fr.width, h: fr.height };
+    }
+  }
+  const v = videoFor(env.exact ? key + '!x' : key, a);
+  if (!env.exact) syncVideo(v, st, env.playing, speed);
+  if (reverse && env.playing && !env.exact) { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - st) > 0.05 && !v.seeking) v.currentTime = st; }
+  if (v.readyState < 2) return r.poster ? { img: r.poster, w: a.width, h: a.height } : null;
+  if (slow) {
+    const fd = frameDuration(a.id) || 1 / (a.fps || env.project?.settings?.fps || 30), f = st / fd, frac = f - Math.floor(f);
+    const v2 = videoFor(key + (env.exact ? ':fb!x' : ':fb'), a);
+    const t2 = (Math.floor(f) + 1) * fd;
+    if (!env.exact) syncVideo(v2, t2, false);
+    if (v2.readyState >= 2 && frac > 0.02) {
+      const c = scratch('fb', a.width, a.height);
+      c._ctx.drawImage(v, 0, 0, a.width, a.height); c._ctx.globalAlpha = frac; c._ctx.drawImage(v2, 0, 0, a.width, a.height);
+      return { img: c, w: a.width, h: a.height };
+    }
+  }
+  return { img: v, w: v.videoWidth || a.width, h: v.videoHeight || a.height };
+}
+let _black = null;
+function blackFrame() { if (!_black) { _black = canvas(8, 8); const x = _black.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 8, 8); } return _black; }
+
+/** A compound clip: its nested timeline rendered at the current output scale (own scratch namespace). */
+function compoundSource(clip, local, env) {
+  const comp = env.project?.compounds?.[clip.compoundId];
+  const depth = env.depth || 0;
+  if (!comp?.tracks || depth > 4) return null;
+  const w = Math.max(2, Math.round(env.W * env.scale)), h = Math.max(2, Math.round(env.H * env.scale));
+  const out = scratch(`cmp:${clip.id}:${depth}`, w, h);
+  const prev = scratchNS(`n${depth + 1}:`);
+  try { renderFrame(out, { ...env.project, tracks: comp.tracks, clips: comp.clips }, srcTime(clip, local), { scale: env.scale, exact: env.exact, playing: env.playing, transparent: true, depth: depth + 1 }); }
+  finally { scratchNS(prev); }
+  return { img: out, w: env.W, h: env.H, nested: true };
+}
+
+/** Slow motion between two decoded frames: cross-fade, or motion-compensated (optical flow). */
+function blendFrames(clip, a, st, fr, env) {
+  const fd = frameDuration(a.id) || 1 / (a.fps || env.project?.settings?.fps || 30);
+  const f = st / fd, frac = f - Math.floor(f); if (frac < 0.02 || frac > 0.98) return null;
+  const fr2 = peekFrame(a, (Math.floor(f) + 1) * fd + 1e-4); if (!fr2) return null;
+  const w = fr.width, h = fr.height;
+  if (clip.frameBlend === 'optical') { const o = interpolate(fr, fr2, frac, a.id + ':' + Math.floor(f)); if (o) return { img: o, w, h }; }
+  const c = scratch('fb', w, h);
+  c._ctx.drawImage(fr, 0, 0, w, h); c._ctx.globalAlpha = frac; c._ctx.drawImage(fr2, 0, 0, w, h); c._ctx.globalAlpha = 1;
+  return { img: c, w, h };
+}
+
 /** Source size + transform for gizmos/hit tests (project px, origin at frame centre). */
 export function clipGeometry(clip, local, env) {
   let w = 0, h = 0, fit = [1, 1];
   const a = clip.assetId ? env.assets[clip.assetId] : null;
   if (clip.type === 'video' || clip.type === 'image') { w = a?.width || 1920; h = a?.height || 1080; fit = fitScale(w, h, env.W, env.H, clip.fit); }
+  else if (clip.type === 'multicam') { const ms = env.project && multicamSource(env.project, clip, local); w = ms?.asset?.width || env.W; h = ms?.asset?.height || env.H; fit = fitScale(w, h, env.W, env.H, clip.fit); }
+  else if (clip.type === 'compound') { w = env.W; h = env.H; }
+  else if (clip.type === 'null') { w = 200; h = 200; }
   else if (clip.type === 'solid') { w = env.W; h = env.H; }
   else if (clip.type === 'shape') { w = clip.shape.w; h = clip.shape.h; }
   else { const s = textCache.get(clip.id); w = s?.w || 400; h = s?.h || 100; }
@@ -257,6 +319,10 @@ function clipAnim(m, style, lin, env) {
 export function drawClip(ctx, clip, t, env, isolated = false) {
   const local = t - clip.start;
   if (clip.type === 'adjustment') { drawAdjustment(ctx, clip, local, env); return; }
+  if (!env.noMatte && clip.effects.length && (env.matteDepth || 0) < 2) {
+    const tm = clip.effects.find((f) => f.enabled && f.type === 'trackMatte' && f.data?.track);
+    if (tm) { drawWithMatte(ctx, clip, t, env, isolated, tm); return; }
+  }
   const src = getSource(clip, local, env); if (!src) return;
   const g = clipGeometry(clip, local, env);
   if (src.solid) { g.w = env.W; g.h = env.H; }
@@ -268,26 +334,122 @@ export function drawClip(ctx, clip, t, env, isolated = false) {
   if (sw <= 0 || sh <= 0) return;
 
   let img = src.img, ix = sx0, iy = sy0, iW = sw, iH = sh;
-  const pix = clip.effects.filter((f) => f.enabled && !EFFECT_DEFS[f.type]?.motion);
-  if (pix.length || g.px) {
+  const pix = clip.effects.filter((f) => f.enabled && !EFFECT_DEFS[f.type]?.motion && f.type !== 'trackMatte');
+  const masked = hasMasks(clip);
+  if (pix.length || g.px || masked) {
     // process at roughly the on-screen resolution (never upsample beyond source)
     const k = clamp(Math.max(Math.abs(g.sx), Math.abs(g.sy)) * env.scale * g.w / iw, 0.05, 1);
     const pc = scratch('proc', sw * k, sh * k);
     pc._ctx.drawImage(img, sx0, sy0, sw, sh, 0, 0, pc.width, pc.height);
-    if (pix.length) applyEffects(pc, pix, local, env, k * (iw / (g.w || iw)), clip);
+    const pxs = k * (iw / (g.w || iw));
+    if (pix.length) applyEffects(pc, pix, local, env, pxs, clip);
+    if (masked) applyMasks(pc, clip, local, (x, y) => [(x * iw - sx0) * (pc.width / sw), (y * ih - sy0) * (pc.height / sh)], pxs);
     if (g.px) applyAnimPx(pc, g.px, clip.start + local);
     img = pc; ix = 0; iy = 0; iW = pc.width; iH = pc.height;
   }
+  const parents = clip.parentId ? parentChain(clip, t, env) : null;
+  if (clip.motionBlur?.on && motionBlurDraw(ctx, clip, t, env, isolated, g, parents, img, ix, iy, iW, iH)) return;
 
   ctx.save();
-  ctx.setTransform(env.scale, 0, 0, env.scale, (env.W * env.scale) / 2, (env.H * env.scale) / 2);
-  ctx.translate(g.x, g.y); ctx.rotate(deg2rad(g.rot)); ctx.scale(g.sx, g.sy); ctx.translate(-g.ax, -g.ay);
+  placeClip(ctx, env, parents, g);
   ctx.globalAlpha = g.opacity;
   ctx.globalCompositeOperation = isolated ? 'source-over' : BLEND_MODES[clip.blend] || 'source-over';
   if (g.blur > 0.3) ctx.filter = `blur(${g.blur * env.scale}px)`;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, ix, iy, iW, iH, -g.cw / 2 + g.cx, -g.ch / 2 + g.cy, g.cw, g.ch);
   ctx.restore();
+}
+
+/** Position a clip: frame centre → parents (null objects / parent clips) → the clip's own transform. */
+function placeClip(ctx, env, parents, g) {
+  ctx.setTransform(env.scale, 0, 0, env.scale, (env.W * env.scale) / 2, (env.H * env.scale) / 2);
+  if (parents) for (const q of parents) { ctx.translate(q.x, q.y); ctx.rotate(deg2rad(q.rot)); ctx.scale(q.s, q.s); ctx.translate(-q.x0, -q.y0); }
+  ctx.translate(g.x, g.y); ctx.rotate(deg2rad(g.rot)); ctx.scale(g.sx, g.sy); ctx.translate(-g.ax, -g.ay);
+}
+/** Parent transforms (outermost first), each relative to the parent's state when the link was made. */
+export function parentChain(clip, t, env) {
+  const out = [], clips = env.project?.clips; if (!clip.parentId || !clips) return out;
+  let c = clip, guard = 0;
+  while (c.parentId && guard++ < 8) {
+    const p = clips[c.parentId]; if (!p || p === clip) break;
+    const ref = c.parentRef || { x: 0, y: 0, rot: 0, s: 1 };
+    const lp = clamp(t - p.start, 0, p.duration), P = p.props, m = motionMods(p, lp, env);
+    out.push({ x: val(P.x, lp) + m.dx, y: val(P.y, lp) + m.dy, rot: val(P.rotation, lp) + m.drot - (ref.rot || 0), s: ((val(P.scaleX, lp) / 100) * m.s) / (ref.s || 1), x0: ref.x || 0, y0: ref.y || 0 });
+    c = p;
+  }
+  return out.reverse();
+}
+const mulM = (A, B) => [A[0] * B[0] + A[2] * B[1], A[1] * B[0] + A[3] * B[1], A[0] * B[2] + A[2] * B[3], A[1] * B[2] + A[3] * B[3], A[0] * B[4] + A[2] * B[5] + A[4], A[1] * B[4] + A[3] * B[5] + A[5]];
+const trM = (x, y) => [1, 0, 0, 1, x, y], scM = (x, y) => [x, 0, 0, y, 0, 0], roM = (d) => { const r = deg2rad(d), c = Math.cos(r), s = Math.sin(r); return [c, s, -s, c, 0, 0]; };
+/** Affine [a,b,c,d,e,f]: clip-local px → project px (origin at frame centre), parents included. */
+export function clipMatrix(clip, t, env, g = clipGeometry(clip, t - clip.start, env)) {
+  let m = [1, 0, 0, 1, 0, 0];
+  for (const q of clip.parentId ? parentChain(clip, t, env) : []) m = mulM(mulM(mulM(mulM(m, trM(q.x, q.y)), roM(q.rot)), scM(q.s, q.s)), trM(-q.x0, -q.y0));
+  return mulM(mulM(mulM(mulM(m, trM(g.x, g.y)), roM(g.rot)), scM(g.sx, g.sy)), trM(-g.ax, -g.ay));
+}
+export const applyM = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+export function invertM(m) { const d = m[0] * m[3] - m[1] * m[2] || 1e-9; return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d]; }
+
+/** Layer motion blur: average the clip over the shutter interval (transform changes only). */
+function motionBlurDraw(ctx, clip, t, env, isolated, g, parents, img, ix, iy, iW, iH) {
+  const mb = clip.motionBlur, n = clamp(Math.round(mb.samples || 8), 2, 32), fps = env.project?.settings?.fps || 30;
+  const span = clamp(mb.shutter ?? 180, 1, 720) / 360 / fps, local = t - clip.start;
+  const geos = []; let moving = false;
+  for (let i = 0; i < n; i++) {
+    const dt = (i / (n - 1) - 0.5) * span;
+    const gi = clipGeometry(clip, local + dt, env); Object.assign(gi, { w: g.w, h: g.h, cw: g.cw, ch: g.ch, cx: g.cx, cy: g.cy });
+    const pi = parents ? parentChain(clip, t + dt, env) : null;
+    if (!moving && (Math.abs(gi.x - g.x) > 0.05 || Math.abs(gi.y - g.y) > 0.05 || Math.abs(gi.rot - g.rot) > 0.01 || Math.abs(gi.sx - g.sx) > 1e-4 || Math.abs(gi.sy - g.sy) > 1e-4 || (pi && JSON.stringify(pi) !== JSON.stringify(parents)))) moving = true;
+    geos.push([gi, pi]);
+  }
+  if (!moving) return false;
+  const L = scratch('mbL', ctx.canvas.width, ctx.canvas.height), lx = L._ctx;
+  lx.globalCompositeOperation = 'lighter'; lx.imageSmoothingQuality = 'high';
+  for (const [gi, pi] of geos) {
+    lx.save(); placeClip(lx, env, pi, gi); lx.globalAlpha = gi.opacity / n;
+    if (gi.blur > 0.3) lx.filter = `blur(${gi.blur * env.scale}px)`;
+    lx.drawImage(img, ix, iy, iW, iH, -gi.cw / 2 + gi.cx, -gi.ch / 2 + gi.cy, gi.cw, gi.ch); lx.restore();
+  }
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = isolated ? 'source-over' : BLEND_MODES[clip.blend] || 'source-over';
+  ctx.drawImage(L, 0, 0); ctx.restore();
+  return true;
+}
+
+/** Track Matte Key: the clip shows only where another track's picture (alpha or luma) allows. */
+function drawWithMatte(ctx, clip, t, env, isolated, fx) {
+  const w = ctx.canvas.width, h = ctx.canvas.height, d = env.matteDepth || 0;
+  const L = scratch('tmL' + d, w, h), M = scratch('tmM' + d, w, h);
+  const sub = { ...env, matteDepth: d + 1 };
+  drawClip(L._ctx, clip, t, { ...sub, noMatte: true }, true);
+  const tr = env.project?.tracks.find((x) => x.id === fx.data.track);
+  if (tr) for (const e of trackEntries(env.project, tr, t)) drawClip(M._ctx, e.kind === 'single' ? e.clip : e.b, t, sub, true);
+  const mode = fx.data.mode || 'alpha';
+  if (mode === 'luma' || mode === 'lumaInv') gpuPass('lumaKey', M, { invert: mode === 'lumaInv' }, {}, t);
+  L._ctx.save(); L._ctx.setTransform(1, 0, 0, 1, 0, 0); L._ctx.globalCompositeOperation = mode === 'alphaInv' ? 'destination-out' : 'destination-in'; L._ctx.drawImage(M, 0, 0); L._ctx.restore();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = isolated ? 'source-over' : BLEND_MODES[clip.blend] || 'source-over';
+  ctx.drawImage(L, 0, 0); ctx.restore();
+}
+
+/** A frame of another video asset (baked AI matte / depth) at its source time. */
+function assetFrame(a, st, env, key) {
+  st = Math.max(0, st);
+  const fr = peekFrame(a, st); if (fr) return fr;
+  const r = runtime(a.id); if (!r) { ensureRuntime(a); return null; } if (!r.url) return null;
+  const v = videoFor(env.exact ? key + '!x' : key, a); if (!env.exact) syncVideo(v, st, env.playing, 1);
+  return v.readyState >= 2 ? v : null;
+}
+function stillOf(a) { const r = runtime(a.id); if (!r) { ensureRuntime(a); return null; } return r.img || null; }
+function drawCropped(x, img, cr, w, h) {
+  const iw = img.videoWidth || img.naturalWidth || img.width, ih = img.videoHeight || img.naturalHeight || img.height;
+  const l = cr?.l || 0, r = cr?.r || 0, t = cr?.t || 0, b = cr?.b || 0;
+  x.drawImage(img, (iw * l) / 100, (ih * t) / 100, iw * (1 - (l + r) / 100), ih * (1 - (t + b) / 100), 0, 0, w, h);
+}
+/** Matte / depth picture for a clip at clip-local time (video assets are baked per frame). */
+export function auxFrame(assetId, clip, local, env) {
+  const a = assetId && env.assets[assetId]; if (!a) return null;
+  if (a.kind !== 'video') return stillOf(a);
+  const st = (clip && clip.type !== 'adjustment' ? srcTime(clip, local) : (clip?.start || 0) + local) - (a.srcOffset || 0);
+  return assetFrame(a, st, env, a.id + '#aux');
 }
 
 function drawAdjustment(ctx, clip, local, env) {
@@ -310,8 +472,13 @@ function drawAdjustment(ctx, clip, local, env) {
 export function applyEffects(c, effects, local, env, pxScale = 1, clip) {
   const time = (clip?.start || 0) + local;
   for (const fx of effects) {
-    const def = EFFECT_DEFS[fx.type]; if (!def) continue;
+    const def = EFFECT_DEFS[fx.type]; if (!def || fx.type === 'trackMatte') continue;
     const p = evalParams(fx, local);
+    if (def.depth) {
+      const dimg = auxFrame(fx.data.depthAssetId, clip, local, env); if (!dimg) continue;
+      const dw = Math.min(c.width, 640), dh = Math.max(1, Math.round((dw * c.height) / c.width)), dc = scratch('depthMap', dw, dh);
+      drawCropped(dc._ctx, dimg, clip?.crop, dw, dh); p.__depth = dc; p.__pxScale = pxScale;
+    }
     if (def.gpu) { gpuPass(fx.type, c, p, fx.data, time); continue; }
     if (EXTRA_FX.has(fx.type)) { applyExtra(c, fx, p, time, pxScale); continue; }
     const ctx = c._ctx || c.getContext('2d');
@@ -410,13 +577,15 @@ export function applyEffects(c, effects, local, env, pxScale = 1, clip) {
       const k = (p.amount / 100) * Math.exp(-12 * (time % Math.max(0.05, p.period))); if (k < 0.01) continue;
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = k; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.restore();
     } else if (fx.type === 'cutout') {
-      const r = fx.data.matteAssetId && runtime(fx.data.matteAssetId);
-      if (!r) { if (fx.data.matteAssetId && env.assets[fx.data.matteAssetId]) ensureRuntime(env.assets[fx.data.matteAssetId]); continue; }
-      if (!r.img) continue;
+      const ma = fx.data.matteAssetId && env.assets[fx.data.matteAssetId];
+      const mimg = ma && auxFrame(ma.id, clip, local, env); if (!mimg) continue;
+      const m = scratch('matteA', c.width, c.height);
+      drawCropped(m._ctx, mimg, clip?.crop, c.width, c.height);
+      if (ma.kind === 'video' || fx.data.luma) gpuPass('lumaKey', m, { invert: false }, {}, time); // baked mattes are grey video: luma → alpha
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
       if (p.feather > 0) ctx.filter = `blur(${p.feather * pxScale}px)`;
       ctx.globalCompositeOperation = fx.data.invert ? 'destination-out' : 'destination-in';
-      ctx.drawImage(r.img, 0, 0, c.width, c.height); ctx.restore();
+      ctx.drawImage(m, 0, 0); ctx.restore();
     }
   }
 }

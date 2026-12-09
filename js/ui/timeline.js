@@ -13,12 +13,16 @@ import { clipGainAt, audio } from '../engine/audio.js';
 import { transport } from '../engine/playback.js';
 import { contextMenu, promptDlg, toast } from './common.js';
 import { TRANSITIONS } from '../core/defs.js';
+import { openCompound, closeCompound, makeCompound, breakApart, makeMulticam, flattenMulticam, autoSwitch, navPath, angleAt } from '../core/compound.js';
+import { targets, setTarget } from './proPanels.js';
+import { BUS_DEFS } from '../engine/audiofx.js';
+const fxUI = () => import('./audioFxUI.js');
 
 const RULER = 28;
-const COLORS = { video: '#5065e6', image: '#3484d6', audio: '#16946d', text: '#a95ce0', caption: '#c0549e', adjustment: '#c98d2a', shape: '#c9557f', solid: '#6a6a86' };
-const TOOLS = [['select', '⬉', 'Selection (V)'], ['razor', '✂', 'Razor (C)'], ['ripple', '⇤', 'Ripple trim (B)'], ['roll', '⇹', 'Roll edit (N)'], ['slip', '⇿', 'Slip (Y)'], ['hand', '✋', 'Hand (H)']];
+const COLORS = { video: '#5065e6', image: '#3484d6', audio: '#16946d', text: '#a95ce0', caption: '#c0549e', adjustment: '#c98d2a', shape: '#c9557f', solid: '#6a6a86', compound: '#7d5fd6', multicam: '#c8643a', null: '#6b6f7a' };
+const TOOLS = [['select', '⬉', 'Selection (V)'], ['razor', '✂', 'Razor (C)'], ['ripple', '⇤', 'Ripple trim (B)'], ['roll', '⇹', 'Roll edit (N)'], ['slip', '⇿', 'Slip (Y)'], ['slide', '⇆', 'Slide (U): move a clip between its neighbours'], ['hand', '✋', 'Hand (H)']];
 
-let root, cv, ctx, scroller, spacer, headsInner, meterEls = {}, toolBtns = {}, toggles = {};
+let root, cv, ctx, scroller, spacer, headsInner, crumb, meterEls = {}, toolBtns = {}, toggles = {};
 let drag = null, hover = null, snapLine = null, marquee = null, razorX = null;
 const W = () => cv.width / devicePixelRatio, Hh = () => cv.height / devicePixelRatio;
 const pps = () => store.ui.pxPerSec;
@@ -66,7 +70,8 @@ export function initTimeline(el) {
   spacer = h('div.tl-spacer');
   scroller = h('div.tl-scroll', spacer, cv);
   const meters = buildMeters();
-  root.append(bar, h('div.tl-main', heads, scroller, meters));
+  crumb = h('div.tl-crumb.hidden');
+  root.append(bar, crumb, h('div.tl-main', heads, scroller, meters));
   heads.addEventListener('wheel', (e) => { scroller.scrollTop += e.deltaY; }, { passive: true });
 
   new ResizeObserver(resize).observe(scroller);
@@ -83,10 +88,10 @@ export function initTimeline(el) {
   cv.addEventListener('dragleave', () => { dropHint = null; draw(); });
   cv.addEventListener('drop', onDrop);
 
-  store.on('project', () => { renderHeads(); draw(); });
+  store.on('project', () => { renderHeads(); renderCrumb(); draw(); });
   store.on('selection', draw);
   store.on('time', (src) => { if (src === 'play') followPlayhead(); draw(); });
-  store.on('ui', () => { syncToolbar(); draw(); });
+  store.on('ui', (u) => { if (u && 'target' in u) renderHeads(); syncToolbar(); draw(); });
   mediaEvents.on('updated', draw);
   renderHeads(); syncToolbar(); resize();
   meterLoop();
@@ -107,7 +112,7 @@ function resize() {
 function syncToolbar() {
   for (const [id, b] of Object.entries(toolBtns)) b.classList.toggle('on', store.ui.tool === id);
   for (const [k, b] of Object.entries(toggles)) b.classList.toggle('on', !!store.ui[k]);
-  cv.style.cursor = { razor: 'crosshair', hand: 'grab', slip: 'ew-resize', roll: 'col-resize', ripple: 'w-resize' }[store.ui.tool] || 'default';
+  cv.style.cursor = { razor: 'crosshair', hand: 'grab', slip: 'ew-resize', slide: 'ew-resize', roll: 'col-resize', ripple: 'w-resize' }[store.ui.tool] || 'default';
 }
 
 export function zoom(f, anchorT = store.ui.time) {
@@ -137,6 +142,19 @@ function onWheel(e) {
   else if (e.altKey) { e.preventDefault(); scroller.scrollLeft += e.deltaY; }
 }
 
+/** "Main timeline › Compound 1": shown while editing inside a compound clip. */
+let crumbSig = '';
+function renderCrumb() {
+  const path = navPath(store.project); const sig = path.map((x) => x.id + x.name).join('|');
+  if (sig === crumbSig) return; crumbSig = sig;
+  crumb.classList.toggle('hidden', !path.length); crumb.innerHTML = '';
+  if (!path.length) return;
+  crumb.append(h('button.btn.small', { title: 'Back to the parent timeline (Esc)', onclick: () => closeCompound(1) }, '◀ Back'),
+    h('a.crumb', { onclick: () => closeCompound(path.length) }, '🎬 Main timeline'),
+    ...path.map((x, i) => [h('span.faint', ' › '), i === path.length - 1 ? h('b', '▣ ' + x.name) : h('a.crumb', { onclick: () => closeCompound(path.length - 1 - i) }, '▣ ' + x.name)]).flat(),
+    h('span.small.faint', { style: { marginLeft: '10px' } }, 'Editing inside a compound clip: changes show everywhere it is used'));
+}
+
 // ── headers ──────────────────────────────────────────────────────────
 function renderHeads() {
   const p = store.project;
@@ -144,6 +162,7 @@ function renderHeads() {
   headsInner.appendChild(h('div.tl-ruler-spacer', h('span.faint.small', 'Tracks'), h('span', { style: { flex: 1 } }), h('span.tc.dur', { style: { fontSize: '11px' } }, fmtTC(projectDuration(p), p.settings.fps))));
   meterEls = {};
   const kindColor = { video: 'var(--video)', text: 'var(--text-clip)', adjustment: 'var(--adj)', audio: 'var(--audio)' };
+  const T = targets(p);
   for (const t of p.tracks) {
     const isA = t.kind === 'audio';
     const upd = (patch, label) => store.commit(label, (pp) => Object.assign(getTrack(pp, t.id), patch));
@@ -151,6 +170,9 @@ function renderHeads() {
     meterEls[t.id] = meter.firstChild;
     const row = h('div.th-row' + (store.ui.selectedTrack === t.id ? '.sel' : ''), { style: { height: t.height + 'px' } },
       h('span.nm', { style: { background: kindColor[t.kind] }, title: 'Double-click to rename', ondblclick: async () => { const n = await promptDlg('Track name', t.name); if (n) upd({ name: n }, 'Rename track'); } }, t.name),
+      (() => { const on = isA ? T.a === t.id && T.useA : T.v === t.id && T.useV, cur = isA ? T.a === t.id : T.v === t.id;
+        return h('button.tgt' + (on ? '.on' : ''), { title: `Source patch: insert / overwrite edits land on this ${isA ? 'audio' : 'video'} track${cur ? ' (click to switch off)' : ''}`, onclick: () => setTarget(isA ? (cur ? { useA: !T.useA } : { a: t.id, useA: true }) : (cur ? { useV: !T.useV } : { v: t.id, useV: true })) }, isA ? 'A' : 'V'); })(),
+      t.bus ? h('span.bus', { title: `Output: ${BUS_DEFS[t.bus]} bus (click for buses)`, onclick: () => fxUI().then((m) => m.openBuses()) }, BUS_DEFS[t.bus]?.[0]) : null,
       h('button.ibtn.l' + (t.locked ? '.on' : ''), { title: 'Lock track', onclick: () => upd({ locked: !t.locked }, 'Lock track') }, t.locked ? '🔒' : '🔓'),
       !isA ? h('button.ibtn' + (t.hidden ? '' : '.on'), { title: 'Toggle visibility', onclick: () => upd({ hidden: !t.hidden }, 'Toggle track visibility') }, t.hidden ? '◌' : '👁') : null,
       h('button.ibtn.m' + (t.muted ? '.on' : ''), { title: isA ? 'Mute' : 'Mute embedded audio', onclick: () => { upd({ muted: !t.muted }, 'Mute track'); audio.updateBuses(store.project); } }, 'M'),
@@ -163,6 +185,8 @@ function renderHeads() {
       contextMenu(e.clientX, e.clientY, [
         { label: 'Move track up', action: () => ops.moveTrack(t.id, -1) }, { label: 'Move track down', action: () => ops.moveTrack(t.id, 1) },
         '-', { label: 'Height: small', action: () => upd({ height: 40 }, 'Track height') }, { label: 'Height: medium', action: () => upd({ height: isA ? 64 : 58 }, 'Track height') }, { label: 'Height: large', action: () => upd({ height: 110 }, 'Track height') },
+        '-', { label: `Track effects…${t.fx?.length ? ` (${t.fx.length})` : ''}`, action: () => fxUI().then((m) => m.openTrackFx(t.id)) },
+        ...[['', 'Master'], ...Object.entries(BUS_DEFS)].map(([b, n]) => ({ label: `${(t.bus || '') === b ? '● ' : '○ '}Output → ${n}${b ? ' bus' : ''}`, action: () => fxUI().then((m) => m.setTrackBus(t.id, b)) })),
         '-', { label: 'Close gaps on track', action: () => store.commit('Close gaps', (pp) => ops.compact(pp, t.id)) },
         { label: 'Delete track', action: () => ops.deleteTrack(t.id) },
       ]);
@@ -340,6 +364,18 @@ function drawClipBox(c, x0, x1, y, hh, track) {
       ctx.fillRect(x0 + fi - 4, ar.top, 8, 8); ctx.fillRect(x1 - fo - 4, ar.top, 8, 8);
     }
   }
+  // multicam: one band per shot with its camera number
+  if (c.type === 'multicam') {
+    const mc = p.multicams?.[c.multicamId], sp = Math.max(0.01, c.props.speed.v);
+    const bounds = [c.in, ...(c.cuts || []).map((k) => k.t).filter((t) => t > c.in && t < c.in + c.duration * sp), c.in + c.duration * sp];
+    for (let i = 0; i < bounds.length - 1; i++) {
+      const a = angleAt(c, bounds[i] + 1e-4), xa = x0 + ((bounds[i] - c.in) / sp) * pps(), xb = x0 + ((bounds[i + 1] - c.in) / sp) * pps();
+      ctx.fillStyle = `hsla(${(a * 67) % 360},60%,45%,0.55)`; ctx.fillRect(xa, y + 14, xb - xa, hh - 14);
+      ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillRect(xa, y + 14, 1, hh - 14);
+      if (xb - xa > 18) { ctx.font = '700 11px Inter'; ctx.textBaseline = 'middle'; ctx.fillText(String(a + 1), xa + 4, y + 14 + (hh - 14) / 2, xb - xa - 6); }
+    }
+    void mc;
+  }
   // caption preview
   if (c.type === 'caption' && c.caption.words.length) {
     ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '10px Inter';
@@ -354,7 +390,7 @@ function drawClipBox(c, x0, x1, y, hh, track) {
   const sp = c.props.speed; if (sp.k?.length) badges += ' ⏩ramp'; else if (Math.abs(sp.v - 1) > 0.001) badges += ` ${+sp.v.toFixed(2)}x`;
   if (c.reverse) badges += ' ⟲'; if (c.audio.stem && c.audio.stem !== 'full') badges += ` [${c.audio.stem}]`;
   if (c.type === 'video' && c.audio.detached) badges += ' 🔇';
-  const label = (c.type === 'text' ? '𝐓 ' + (c.text.content || '').split('\n')[0] : c.type === 'caption' ? '💬 Captions' : c.type === 'adjustment' ? '◐ Adjustment' : c.name) + badges;
+  const label = (c.type === 'text' ? '𝐓 ' + (c.text.content || '').split('\n')[0] : c.type === 'caption' ? '💬 Captions' : c.type === 'adjustment' ? '◐ Adjustment' : c.type === 'compound' ? '▣ ' + c.name : c.type === 'multicam' ? '🎥 ' + c.name : c.type === 'null' ? '⊕ ' + c.name : c.name) + (c.parentId ? ' ⛓' : '') + badges;
   ctx.fillText(label, Math.max(x0, 0) + 5, y + 7.5, Math.max(10, w - 10));
   // keyframe diamonds for selected clip
   if (sel && store.ui.showEnvelopes) {
@@ -559,6 +595,13 @@ function onDown(e) {
     drag = { type: 'envLine', ar: hit.ar, v0: val(c.props.volume, (info.x - x0) / pps()), ...base }; store.beginGesture('Clip volume'); return bindDrag();
   }
   if (tool === 'slip' && hit.zone === 'body') { drag = { type: 'slip', ...base }; store.beginGesture('Slip'); return bindDrag(); }
+  if (tool === 'slide' && hit.zone === 'body') {
+    const cs = trackClips(p, c.trackId);
+    const a = cs.find((o) => o.id !== c.id && Math.abs(clipEnd(o) - c.start) < 0.02), b = cs.find((o) => o.id !== c.id && Math.abs(o.start - clipEnd(c)) < 0.02);
+    const prevEnd = cs.filter((o) => o.id !== c.id && clipEnd(o) <= c.start + 0.02).reduce((m, o) => Math.max(m, clipEnd(o)), 0);
+    const nextStart = cs.filter((o) => o.id !== c.id && o.start >= clipEnd(c) - 0.02).reduce((m, o) => Math.min(m, o.start), Infinity);
+    drag = { type: 'slide', a: a && structuredClone(a), b: b && structuredClone(b), prevEnd, nextStart, ...base }; store.beginGesture('Slide'); return bindDrag();
+  }
   if (tool === 'roll') {
     const cs = trackClips(p, c.trackId);
     let a, b;
@@ -662,6 +705,25 @@ function onDrag(e) {
       });
       break;
     }
+    case 'slide': {
+      const o = d.orig[d.clip], { a, b } = d, minD = 1 / p.settings.fps;
+      let lo = a ? -(a.duration - minD) : -(o.start - d.prevEnd), hi = b ? b.duration - minD : (isFinite(d.nextStart) ? d.nextStart - clipEnd(o) : 1e9);
+      if (a) hi = Math.min(hi, maxDuration(a, p.assets[a.assetId]) - a.duration);
+      if (b && p.assets[b.assetId] && p.assets[b.assetId].kind !== 'image' && (b.type === 'video' || b.type === 'audio')) lo = Math.max(lo, -b.in / Math.max(0.01, val(b.props.speed, 0)));
+      let { dt: sdt, line } = snapDelta([o.start, clipEnd(o)], dt, new Set([o.id, a?.id, b?.id].filter(Boolean)));
+      const delta = clamp(sdt, lo, Math.max(lo, hi)); snapLine = line;
+      store.commit('Slide', (pp) => {
+        const C = pp.clips[o.id]; C.start = o.start + delta;
+        if (a) { const A = pp.clips[a.id]; Object.assign(A, structuredClone(a)); A.duration = a.duration + delta; }
+        if (b) {
+          const B = pp.clips[b.id]; Object.assign(B, structuredClone(b));
+          if (B.type === 'video' || B.type === 'audio') B.in = Math.max(0, srcTime(b, delta));
+          B.start = b.start + delta; B.duration = b.duration - delta;
+          for (const pr of Object.values(B.props)) pr.k?.forEach((k) => (k.t -= delta));
+        }
+      });
+      break;
+    }
     case 'roll': {
       const { a, b } = d; const minD = 1 / p.settings.fps;
       const aa = p.assets[a.assetId], ba = p.assets[b.assetId];
@@ -736,6 +798,8 @@ function onDbl(e) {
   }
   const hit = hitClip(info);
   if (hit?.zone === 'envKey') { store.commit('Delete volume key', (pp) => { const cl = pp.clips[hit.clip.id]; const ks = cl.props.volume.k; cl.props.volume.k = ks.filter((k) => k !== ks.find((x) => Math.abs(x.t - hit.key.t) < 1e-6)); if (!cl.props.volume.k.length) cl.props.volume.v = hit.key.v; }); return; }
+  if (hit?.clip.type === 'compound') { openCompound(hit.clip.id); return; }
+  if (hit?.clip.type === 'multicam') { store.setTime(clamp(info.t, hit.clip.start, clipEnd(hit.clip) - 0.001)); import('./proPanels.js').then((m) => m.openAngleViewer(hit.clip.id)); return; }
   if (hit) { store.setTime(clamp(info.t, hit.clip.start, clipEnd(hit.clip) - 0.001)); }
   else if (info.row) ops.rippleDeleteGap(info.row.t.id, info.t);
 }
@@ -776,7 +840,22 @@ function onContext(e) {
     '-', { label: 'Add Cross Dissolve', action: () => ops.setTransition('dissolve') }, { label: 'Remove transition', disabled: !c.transitionIn, action: () => ops.setTransition(null) },
     { label: 'Ken Burns (auto pan & zoom)', disabled: !(c.type === 'image' || c.type === 'video'), action: () => ops.kenBurns() },
     { label: 'Rename…', action: async () => { const n = await promptDlg('Clip name', c.name); if (n) store.commit('Rename clip', (p) => (p.clips[c.id].name = n)); } },
+    '-', ...proItems(c),
   ]);
+}
+/** Compound / multicam / pro items for the clip context menu. */
+function proItems(c) {
+  const sel = store.selectedClips, vids = sel.filter((x) => x.type === 'video');
+  const tryRun = (fn) => { try { fn(); } catch (e) { toast(e.message, 'err', 5000); } };
+  const items = [{ label: 'Nest into compound clip', key: 'Alt+C', action: () => tryRun(() => makeCompound()) }];
+  if (c.type === 'compound') items.push({ label: 'Open compound clip', key: 'dbl-click', action: () => openCompound(c.id) }, { label: 'Break apart', action: () => breakApart(c.id) });
+  if (vids.length >= 2) items.push({ label: '🎥 Create multicam clip (as synced)', action: () => tryRun(() => makeMulticam()) });
+  if (c.type === 'multicam') items.push({ label: '🎥 Angle viewer…', action: () => import('./proPanels.js').then((m) => m.openAngleViewer(c.id)) },
+    { label: '✨ Auto-switch angles (who is talking)', action: async () => { try { toast('Listening to every camera…'); const n = await autoSwitch(c.id); toast(`${n} camera switches added`, 'ok'); } catch (e) { toast(e.message, 'err', 5000); } } },
+    { label: 'Flatten multicam to clips', action: () => flattenMulticam(c.id) });
+  if (c.type === 'video' || c.type === 'audio' || c.type === 'image') items.push({ label: 'Open in source monitor', key: 'Shift+F', action: () => import('./proPanels.js').then((m) => m.matchFrame(c.id)) });
+  if (c.type !== 'audio') items.push({ label: c.parentId ? 'Unparent' : 'Parent to…', action: () => import('./proPanels.js').then((m) => m.parentDialog(c.id)) });
+  return items;
 }
 
 async function onDrop(e) {
@@ -784,7 +863,9 @@ async function onDrop(e) {
   const info = posInfo(e); const dt = e.dataTransfer;
   const assetId = dt.getData('fc/asset'), fx = dt.getData('fc/effect'), tr = dt.getData('fc/transition'), txt = dt.getData('fc/text'), gen = dt.getData('fc/gen'), flt = dt.getData('fc/filter');
   const hit = hitClip(info);
-  if (assetId) {
+  const subId = dt.getData('fc/subclip'), sub = subId && store.project.subclips?.find((x) => x.id === subId);
+  if (sub) { const { addSubclip } = await import('./mediaBin.js'); addSubclip(sub, info.row?.t.id || null, snapX(info.t, null).t); }
+  else if (assetId) {
     let trackId = info.row?.t.id;
     if (!info.row && info.y > RULER) trackId = null;
     ops.addAssetClip(assetId, trackId, snapX(info.t, null).t);

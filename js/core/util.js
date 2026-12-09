@@ -85,7 +85,11 @@ export function canvas(w = 1, h = 1) {
 
 /** Pool of scratch canvases keyed by slot name, resized on demand. */
 const _pool = new Map();
+let _ns = '';
+/** Switch the scratch namespace (nested timelines render with their own canvases). Returns the previous one. */
+export function scratchNS(ns) { const p = _ns; _ns = ns; return p; }
 export function scratch(slot, w, h) {
+  if (_ns) slot = _ns + slot;
   let c = _pool.get(slot);
   if (!c) { c = canvas(w, h); c._ctx = c.getContext('2d', { willReadFrequently: false }); _pool.set(slot, c); }
   w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));

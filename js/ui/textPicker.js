@@ -147,7 +147,7 @@ export function insertTemplate(key, words = ['', '']) {
   });
   if (titleId) store.select([titleId]);
   document.dispatchEvent(new CustomEvent('fc:inspector'));
-  setTimeout(() => { const ta = document.querySelector('#right textarea'); if (ta) { ta.focus(); ta.select(); } }, 60);
+  setTimeout(() => { const ta = [...document.querySelectorAll('#right textarea')].find((t) => t.offsetParent); if (ta) { ta.focus(); ta.select(); } }, 60);
   toast(`${TEXT_TEMPLATES[key].name} added for 5 s. The layers are grouped; click a word to change it`, 'ok', 5000);
 }
 
@@ -161,7 +161,7 @@ export function insertText(key, words = '') {
   if (id && words.trim()) { store.commit('Edit text', (p) => { if (p.clips[id]) p.clips[id].text.content = words.trim(); }); clearTextCache(id); }
   document.dispatchEvent(new CustomEvent('fc:inspector'));
   setTimeout(() => {
-    const ta = document.querySelector('#right textarea');
+    const ta = [...document.querySelectorAll('#right textarea')].find((t) => t.offsetParent);
     if (ta) { ta.focus(); ta.select(); ta.scrollIntoView({ block: 'nearest' }); }
   }, 60);
   toast(`${TEXT_PRESETS[key]?.name || 'Text'} added at ${fmtTC(store.ui.time, store.project.settings.fps).slice(0, 8)} for 4 s. ${words.trim() ? 'Change it any time' : 'Type your words'} in the Inspector`, 'ok', 4000);

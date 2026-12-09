@@ -3,7 +3,7 @@ import { uid, clamp } from './util.js';
 import { P, val } from './keyframes.js';
 import { EFFECT_DEFS } from './defs.js';
 
-export const VISUAL_TYPES = new Set(['video', 'image', 'text', 'caption', 'shape', 'solid', 'adjustment']);
+export const VISUAL_TYPES = new Set(['video', 'image', 'text', 'caption', 'shape', 'solid', 'adjustment', 'compound', 'multicam', 'null']);
 export const isVisual = (c) => VISUAL_TYPES.has(c.type);
 
 export function newProject(name = 'Untitled Project') {
@@ -107,6 +107,8 @@ export function maxDuration(clip, asset) {
 
 export function clipHasAudio(p, c) {
   if (c.type === 'audio') return true;
+  if (c.type === 'compound') return !!p.compounds?.[c.compoundId] && !c.audio?.muted;
+  if (c.type === 'multicam') { const mc = p.multicams?.[c.multicamId], a = mc && p.assets[mc.angles[mc.audioAngle ?? 0]?.assetId]; return !!(a && (a.kind === 'audio' || a.hasAudio)) && !c.audio?.muted; }
   if (c.type !== 'video' || c.audio.detached) return false;
   return !!p.assets[c.assetId]?.hasAudio;
 }

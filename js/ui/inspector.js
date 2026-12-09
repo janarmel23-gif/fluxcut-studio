@@ -15,30 +15,42 @@ import { animCard } from './fxPreview.js';
 import { srcTime } from '../core/model.js';
 import { VOICE_PRESETS } from '../engine/loudness.js';
 import { VOICE_FX } from '../engine/audio.js';
+import { afxStack, afxSig } from './audioFxUI.js';
+import { proSignature, masksPanel, curvesEditor, qualifierExtras, cornerPinExtras, trackMatteExtras, depthExtras, cutoutExtras, aiVisualPanel, motionBlurPanel, parentPanel } from './inspectorPro.js';
 
-let body, refreshers = [], sig = '';
+let body, refreshers = [], sig = '', vsig = '';
 
 export function initInspector(el) {
   body = h('div.tab-body');
   el.appendChild(body);
   store.on('selection', () => rebuild());
-  store.on('project', () => { const s = signature(); if (s !== sig) rebuild(); else refresh(); });
+  // Rebuild only when the set of controls changes. Value changes (typing, sliders) never rebuild while
+  // the user is working in the panel; changes from elsewhere (undo, viewer edits) rebuild when idle.
+  store.on('project', () => { const s = signature(); if (s !== sig || (valueSig() !== vsig && !body.contains(document.activeElement))) rebuild(); else { vsig = valueSig(); refresh(); } });
   store.on('time', () => refresh());
-  store.on('ui', (p) => { if (p && 'graphProp' in p) refresh(); });
+  // new text clip → cursor straight into its text box with the placeholder selected, so typing replaces it
+  store.on('focusText', (id) => setTimeout(() => {
+    if (store.primaryClip?.id !== id) return;
+    const ta = [...body.querySelectorAll('textarea')].find((t) => t.offsetParent); if (!ta) return;
+    ta.scrollIntoView({ block: 'nearest' }); ta.focus(); ta.select();
+  }, 60));
+  store.on('ui', (p) => { if (!p) return; if ('maskEdit' in p || 'viewerTool' in p) { const sg = signature(); if (sg !== sig) { rebuild(); return; } } if ('graphProp' in p) refresh(); });
   rebuild();
 }
 function refresh() { for (const r of refreshers) r(); }
 function signature() {
   const c = store.primaryClip;
   if (!c) { const p = store.project; return 'none' + JSON.stringify(p.settings) + p.master.gainDb; }
-  return [c.id, c.type, c.effects.map((f) => f.id + f.enabled + f.type + (f.data?.preset || '') + (f.data?.shape || '') + (f.data?.cubeName || '') + (f.data?.matteAssetId || '') + (f.data?.mode || '') + (f.data?.style || '') + (f.data?.regions ? JSON.stringify(f.data.regions) : '')).join(), JSON.stringify(c.audio.voice || null), c.audio.vfx || '', c.transitionIn?.type, !!c.transitionIn, c.audio.detached, c.audio.stem, c.uniform, c.fit, c.blend, c.reverse, c.frameBlend, c.props.speed.k?.length, store.ui.selection.size, c.text ? JSON.stringify(c.text) : '', c.caption ? c.caption.words.length + c.caption.style : '', c.shape ? JSON.stringify(c.shape) : '', c.solid?.color, c.linkId, c.audio.fadeCurve, c.enabled].join('|');
+  return [c.id, c.type, c.effects.map((f) => f.id + f.enabled + f.type + (f.data?.preset || '') + (f.data?.shape || '') + (f.data?.cubeName || '') + (f.data?.matteAssetId || '') + (f.data?.mode || '') + (f.data?.style || '') + (f.data?.regions ? JSON.stringify(f.data.regions) : '')).join(), JSON.stringify(c.audio.voice || null), c.audio.vfx || '', c.transitionIn?.type, !!c.transitionIn, c.audio.detached, c.audio.stem, c.uniform, c.fit, c.blend, c.reverse, c.frameBlend, c.props.speed.k?.length, store.ui.selection.size, c.text ? [c.text.fill, c.text.letters, c.text.motion, !!c.text.grad, !!c.text.glow].join(':') : '', c.caption ? c.caption.words.length + c.caption.style : '', c.shape ? c.shape.kind : '', c.solid?.color, c.linkId, c.audio.fadeCurve, c.enabled, proSignature(c), afxSig(c, { clipId: c.id })].join('|');
 }
 
+/** Values shown in text / shape controls (not refreshed live, so they rebuild when changed elsewhere). */
+function valueSig() { const c = store.primaryClip; return c ? JSON.stringify([c.text || null, c.shape || null]) : ''; }
 const cid = () => store.primaryClip?.id;
 const upd = (label, fn) => store.commit(label, (p) => { const c = p.clips[cid()]; if (c) fn(c, p); });
 
 export function rebuild() {
-  refreshers = []; sig = signature();
+  refreshers = []; sig = signature(); vsig = valueSig();
   body.innerHTML = '';
   const c = store.primaryClip;
   if (!c) {
@@ -79,6 +91,9 @@ export function rebuild() {
       field('Blend mode', selectEl(Object.fromEntries(Object.keys(BLEND_MODES).map((k) => [k, k.replace(/([A-Z])/g, ' $1').replace(/^./, (s) => s.toUpperCase())])), c.blend, (v) => upd('Blend mode', (cl) => (cl.blend = v)))),
     ], { key: 'opacity' }));
     if (c.type === 'video' || c.type === 'image') body.appendChild(cropPanel(c));
+    if (c.type !== 'null') body.appendChild(masksPanel(c, refreshers));
+    body.appendChild(motionBlurPanel(c, refreshers));
+    body.appendChild(parentPanel(c));
   }
   if (c.type === 'adjustment') {
     body.appendChild(section('Adjustment Layer', [
@@ -90,7 +105,8 @@ export function rebuild() {
   if (c.type === 'video' || c.type === 'audio') body.appendChild(speedPanel(c, ref));
   if (isVisual(c) && c.type !== 'adjustment') body.appendChild(animationPanel(c));
   if (isVisual(c)) body.appendChild(effectsPanel(c));
-  if (clipHasAudio(store.project, c) || c.type === 'audio') body.appendChild(audioPanel(c, ref));
+  if (c.type === 'video' || c.type === 'image') { const ai = aiVisualPanel(c); if (ai) body.appendChild(ai); }
+  if (clipHasAudio(store.project, c) || c.type === 'audio') { body.appendChild(audioPanel(c, ref)); body.appendChild(section(`Audio Effects (${c.audio.fx?.length || 0})`, afxStack({ clipId: c.id }, refreshers), { key: 'afx' })); }
   else if (c.type === 'video' && c.audio.detached) body.appendChild(section('Audio', h('div.small.muted', 'Audio is detached to an audio track. Select the linked audio clip to edit it.'), { key: 'audio' }));
   body.appendChild(transitionPanel(c));
 }
@@ -159,7 +175,7 @@ function speedPanel(c, ref) {
       ramp ? h('button.btn.small', { onclick: () => upd('Clear speed ramp', (cl) => (cl.props.speed = { v: 1, k: [] })) }, 'Clear ramp') : null),
     h('div.row', { style: { marginTop: '6px', gap: '14px' } },
       checkbox('Reverse', c.reverse, (v) => upd('Reverse', (cl) => (cl.reverse = v))),
-      c.type === 'video' ? checkbox('Frame blend (smooth slow-mo)', c.frameBlend, (v) => upd('Frame blending', (cl) => (cl.frameBlend = v))) : null),
+      c.type === 'video' ? h('label.chk', { title: 'How slow motion fills the in-between frames' }, 'Slow-mo frames ', selectEl({ off: 'Repeat', blend: 'Blend', optical: 'Optical flow' }, c.frameBlend === 'optical' ? 'optical' : c.frameBlend ? 'blend' : 'off', (v) => upd('Slow-motion frames', (cl) => (cl.frameBlend = v === 'off' ? false : v === 'blend' ? true : 'optical')))) : null),
   ], { key: 'speed' });
 }
 function speedRamp(c, kind) {
@@ -203,6 +219,9 @@ function effectsPanel(c) {
   const quick = h('div.row.wrap', { style: { marginBottom: '6px' } },
     h('button.btn.small', { onclick: () => ops.addEffect('color', [c.id]) }, '🎨 Color'),
     h('button.btn.small', { onclick: () => ops.addEffect('lut', [c.id]) }, '🎞 LUT'),
+    h('button.btn.small', { onclick: () => ops.addEffect('curves', [c.id]) }, '📈 Curves'),
+    h('button.btn.small', { title: 'Select one colour and correct only it', onclick: () => ops.addEffect('qualifier', [c.id]) }, '🎯 Qualifier'),
+    h('button.btn.small', { onclick: () => ops.addEffect('cornerPin', [c.id]) }, '⌗ Corner pin'),
     h('button.btn.small', { onclick: () => ops.addEffect('chromaKey', [c.id]) }, '🟩 Key'),
     h('button.btn.small', { onclick: () => ops.addEffect('mask', [c.id]) }, '◯ Mask'),
     h('button.btn.small', { onclick: () => ops.addEffect('gaussianBlur', [c.id]) }, '💧 Blur'),
@@ -243,7 +262,12 @@ function fxBody(c, fx, ref, upFx) {
   }
   if (fx.type === 'chromaKey') out.push(field('Key color', h('div.row', colorInput(fx.data.color, (v) => upFx('Key color', (f) => (f.data.color = v))), h('button.btn.small', { onclick: () => upFx('Key color', (f) => (f.data.color = '#00ff00')) }, 'Green'), h('button.btn.small', { onclick: () => upFx('Key color', (f) => (f.data.color = '#0047bb')) }, 'Blue'))));
   if (fx.type === 'mask') out.push(field('Shape', h('div.row', selectEl({ ellipse: 'Ellipse', rect: 'Rectangle' }, fx.data.shape, (v) => upFx('Mask shape', (f) => (f.data.shape = v))), checkbox('Invert', fx.data.invert, (v) => upFx('Invert mask', (f) => (f.data.invert = v))))));
-  if (fx.type === 'cutout') out.push(h('div.small.muted', fx.data.matteAssetId ? 'AI matte applied. Toggle the effect to compare; delete it to restore the original.' : 'No matte yet — run AI → Remove Background.'), checkbox('Invert (keep background)', fx.data.invert, (v) => upFx('Invert cutout', (f) => (f.data.invert = v))));
+  if (fx.type === 'cutout') out.push(cutoutExtras(c, fx, upFx));
+  if (fx.type === 'curves') out.push(curvesEditor(c, fx, refreshers));
+  if (fx.type === 'qualifier') out.push(qualifierExtras(c, fx, upFx));
+  if (fx.type === 'cornerPin') out.push(cornerPinExtras(c, fx, upFx));
+  if (fx.type === 'trackMatte') out.push(trackMatteExtras(c, fx, upFx));
+  if (def.depth) out.push(depthExtras(c, fx, upFx));
   if (fx.type === 'redact') out.push(redactRegions(c, fx, upFx));
   for (const [k, ch] of Object.entries(def.choices || {})) out.push(field(ch.label, selectEl(ch.options, fx.data[k] ?? Object.keys(ch.options)[0], (v) => upFx(ch.label, (f) => (f.data[k] = v)))));
   if (fx.type === 'zoomPunch') out.push(checkbox('Punch on beat markers', fx.data.onBeats, (v) => upFx('Punch on beats', (f) => (f.data.onBeats = v))));

@@ -1,5 +1,6 @@
 // AI panel: prompt/style-driven auto-edit + smart tools + suggestions.
 import { h } from '../core/util.js';
+import { WHISPER_MODELS, whisperModel, setWhisperModel } from '../ai/models.js';
 import { store } from '../core/store.js';
 import * as AI from '../ai/ai.js';
 import { section, toast, selectEl, confirmDlg } from './common.js';
@@ -32,7 +33,7 @@ export function initAIPanel(el) {
     run('AI Auto-Edit', () => AI.autoEdit({ prompt: prompt.value, presetKey: preset, options: capOpt.checked ? {} : { captions: false }, log, progress }));
   } }, '✨ Generate editable rough cut');
   const capStyle = selectEl(CAPTION_STYLES, 'highlight', () => {});
-  const model = selectEl({ 'Xenova/whisper-tiny.en': 'Whisper tiny (EN, fast)', 'Xenova/whisper-base.en': 'Whisper base (EN)', 'Xenova/whisper-tiny': 'Whisper tiny (multilingual)', 'Xenova/whisper-small': 'Whisper small (multi, slow)' }, 'Xenova/whisper-tiny.en', () => {});
+  const model = selectEl(Object.fromEntries(Object.entries(WHISPER_MODELS).map(([k, v]) => [k, `Whisper ${v.name}`])), whisperModel(), (v) => setWhisperModel(v));
   const aspect = selectEl(Object.fromEntries(Object.keys(ASPECTS).map((k) => [k, k])), '9:16', () => {});
   const duck = h('input', { type: 'number', value: -15, step: 1, style: { width: '56px' } });
   const sfx = h('input', { type: 'checkbox' });

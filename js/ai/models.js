@@ -8,13 +8,68 @@ import { reportDownload, repoCached } from './offline.js';
 const TRANSFORMERS = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
 let tf = null; const pipes = {};
 
-/** Any transformers.js pipeline, created once and cached (model files are cached by the browser). */
-export async function getPipeline(task, model, { dtype = 'q8', onStatus = () => {} } = {}) {
-  const { pipeline } = await lib(); const key = task + ':' + model;
+// ── accelerator: WebGPU first, WASM (CPU) fallback ───────────────────
+// Vision / speech models run on the GPU when the browser has WebGPU (5–20× faster), with float or
+// 4-bit weights; on the CPU (WASM) they use int8 weights, which is also what the offline pack saves.
+const DEV_KEY = 'fluxcut.aiDevice';
+export const aiDevicePref = () => { try { return localStorage.getItem(DEV_KEY) || 'auto'; } catch { return 'auto'; } };
+export const setAiDevicePref = (v) => { try { localStorage.setItem(DEV_KEY, v); } catch {} for (const k of Object.keys(pipes)) if (!k.endsWith(':' + v)) releasePipelines([k]); };
+let gpuInfo;
+/** { ok, f16 } — is WebGPU usable here (adapter found), and does it do 16-bit floats? */
+export async function webgpuInfo() {
+  if (gpuInfo) return gpuInfo;
+  try { const ad = navigator.gpu && (await navigator.gpu.requestAdapter()); gpuInfo = { ok: !!ad, f16: !!ad?.features?.has?.('shader-f16'), name: ad?.info?.description || ad?.info?.vendor || '' }; }
+  catch { gpuInfo = { ok: false, f16: false }; }
+  return gpuInfo;
+}
+const gpuFailed = new Set();
+/** Weights of a precision in transformers.js's browser cache (so the GPU path also works offline)? */
+async function variantCached(repo, re) {
+  try { if (!('caches' in self)) return false; const keys = await (await caches.open('transformers-cache')).keys(); return keys.some((k) => k.url.includes('/' + repo + '/') && re.test(k.url)); } catch { return false; }
+}
+/** Which device a model should run on: 'webgpu' or 'wasm'. */
+export async function pickDevice(model, { gpu = true } = {}) {
+  const pref = aiDevicePref();
+  if (!gpu || pref === 'wasm' || gpuFailed.has(model)) return 'wasm';
+  if (!(await webgpuInfo()).ok) return 'wasm';
+  if (pref !== 'webgpu' && typeof navigator !== 'undefined' && navigator.onLine === false && !(await variantCached(model, /\/onnx\/[^/]*(?<!_quantized|_int8|_uint8)\.onnx/))) return 'wasm';
+  return 'webgpu';
+}
+/** GPU weight precision per task. Whisper: float encoder + 4-bit decoder (the documented fast combo). */
+async function gpuDtype(task, model, wanted) {
+  if (wanted && typeof wanted === 'object') return wanted;
+  const { f16 } = await webgpuInfo();
+  if (task === 'automatic-speech-recognition') return /large|medium/.test(model) ? { encoder_model: f16 ? 'fp16' : 'q4', decoder_model_merged: 'q4' } : { encoder_model: 'fp32', decoder_model_merged: 'q4' };
+  return wanted || 'fp32';
+}
+const progressFn = (onStatus) => (p) => { reportDownload(p); if (p.status === 'progress' && p.total) onStatus(`Downloading ${p.file}: ${Math.round((p.loaded / p.total) * 100)}%`); };
+
+/** Any transformers.js pipeline, created once and cached (model files are cached by the browser).
+ *  gpu: true → WebGPU when available (falls back to WASM if the GPU path fails). */
+export async function getPipeline(task, model, { dtype = 'q8', gpu = false, gpuDtype: gd, onStatus = () => {} } = {}) {
+  const { pipeline } = await lib();
+  const device = await pickDevice(model, { gpu });
+  const key = task + ':' + model + ':' + device;
   if (!pipes[key]) {
     onStatus(`Downloading ${model.split('/').pop()} (first run only)…`);
-    pipes[key] = pipeline(task, model, { dtype, progress_callback: (p) => { reportDownload(p); if (p.status === 'progress' && p.total) onStatus(`Downloading ${p.file}: ${Math.round((p.loaded / p.total) * 100)}%`); } })
-      .catch((e) => { delete pipes[key]; throw e; });
+    const opts = { device, dtype: device === 'webgpu' ? await gpuDtype(task, model, gd) : dtype, progress_callback: progressFn(onStatus) };
+    pipes[key] = pipeline(task, model, opts).catch((e) => {
+      delete pipes[key];
+      if (device !== 'webgpu') throw e;
+      console.warn(`WebGPU failed for ${model}, using the CPU instead`, e); gpuFailed.add(model);
+      return getPipeline(task, model, { dtype, gpu: false, onStatus });
+    });
+  }
+  return pipes[key];
+}
+/** Load a model class (SAM, CLIP…) with the same GPU-first policy. Returns { model, device }. */
+export async function loadModel(Cls, model, { dtype = 'q8', gpu = true, gpuDtype: gd, onStatus = () => {} } = {}) {
+  const T = await lib(); const device = await pickDevice(model, { gpu });
+  const key = 'model:' + Cls + ':' + model + ':' + device;
+  if (!pipes[key]) {
+    onStatus(`Downloading ${model.split('/').pop()} (first run only)…`);
+    pipes[key] = T[Cls].from_pretrained(model, { device, dtype: device === 'webgpu' ? await gpuDtype('', model, gd) : dtype, progress_callback: progressFn(onStatus) })
+      .catch((e) => { delete pipes[key]; if (device !== 'webgpu') throw e; console.warn(`WebGPU failed for ${model}, using the CPU`, e); gpuFailed.add(model); return loadModel(Cls, model, { dtype, gpu: false, onStatus }); });
   }
   return pipes[key];
 }
@@ -33,6 +88,7 @@ async function lib() {
   tf.env.allowLocalModels = false;
   return tf;
 }
+export const transformers = () => lib();
 
 /** Decode → mono 16 kHz Float32Array for [from, to] seconds of an AudioBuffer. */
 export async function toMono16k(buffer, from = 0, to = buffer.duration) {
@@ -43,20 +99,30 @@ export async function toMono16k(buffer, from = 0, to = buffer.duration) {
   return out.getChannelData(0);
 }
 
+// ── speech model choice ──────────────────────────────────────────────
+export const WHISPER_MODELS = {
+  'Xenova/whisper-tiny.en': { name: 'Tiny · English · fastest', mb: 41 },
+  'Xenova/whisper-base.en': { name: 'Base · English · better', mb: 77 },
+  'Xenova/whisper-tiny': { name: 'Tiny · 99 languages', mb: 41 },
+  'onnx-community/whisper-base': { name: 'Base · 99 languages', mb: 80 },
+  'onnx-community/whisper-small': { name: 'Small · 99 languages · accurate', mb: 250 },
+  'onnx-community/whisper-large-v3-turbo': { name: 'Large v3 Turbo · 99 languages · best (needs WebGPU)', mb: 870, gpu: true },
+};
+const WKEY = 'fluxcut.whisperModel', WDEF = 'Xenova/whisper-tiny.en';
+/** The speech model picked in AI → Speech model (used whenever a caller doesn't name one). */
+export const whisperModel = () => { try { const m = localStorage.getItem(WKEY); return m && WHISPER_MODELS[m] ? m : WDEF; } catch { return WDEF; } };
+export const setWhisperModel = (m) => { try { if (WHISPER_MODELS[m]) localStorage.setItem(WKEY, m); } catch {} };
+/** Cache key part for transcripts: the default model keeps the historic key. */
+export const whisperCacheTag = (model) => model || (whisperModel() === WDEF ? 'default' : whisperModel());
+
 /** Whisper transcription → [{text, start, end}] (seconds relative to `from`). */
-export async function transcribe(buffer, { from = 0, to, model = 'Xenova/whisper-tiny.en', language, task, onStatus = () => {} } = {}) {
-  const { pipeline } = await lib();
+export async function transcribe(buffer, { from = 0, to, model, language, task, device, onStatus = () => {} } = {}) {
+  model ||= whisperModel();
+  if (WHISPER_MODELS[model]?.gpu && !(await webgpuInfo()).ok) { onStatus('No WebGPU on this device — using Whisper small instead of large'); model = 'onnx-community/whisper-small'; }
   // English-only model not saved but the 99-language one is (e.g. offline): use that one in English
-  if (model.endsWith('.en') && !pipes['asr:' + model] && !(await repoCached(model)) && (await repoCached(model.slice(0, -3)))) { model = model.slice(0, -3); language ||= 'en'; }
-  const key = 'asr:' + model;
-  if (!pipes[key]) {
-    onStatus('Downloading Whisper model (first run only)…');
-    pipes[key] = await pipeline('automatic-speech-recognition', model, {
-      dtype: 'q8',
-      progress_callback: (p) => { reportDownload(p); if (p.status === 'progress' && p.total) onStatus(`Downloading ${p.file}: ${Math.round((p.loaded / p.total) * 100)}%`); },
-    });
-  }
-  const asr = pipes[key];
+  if (model.endsWith('.en') && !(await repoCached(model)) && (await repoCached(model.slice(0, -3)))) { model = model.slice(0, -3); language ||= 'en'; }
+  onStatus('Loading the speech model…');
+  const asr = await getPipeline('automatic-speech-recognition', model, { dtype: 'q8', gpu: device !== 'wasm', onStatus });
   onStatus('Preparing audio…');
   const pcm = await toMono16k(buffer, from, to ?? buffer.duration);
   onStatus('Transcribing…');
@@ -80,11 +146,11 @@ export async function transcribe(buffer, { from = 0, to, model = 'Xenova/whisper
 export async function removeBackground(img, { onStatus = () => {} } = {}) {
   try {
     const { pipeline, RawImage } = await lib();
-    if (!pipes.bg) { onStatus('Downloading matting model (first run only)…'); pipes.bg = await pipeline('background-removal', 'Xenova/modnet', { dtype: 'fp32', progress_callback: (p) => { reportDownload(p); if (p.status === 'progress' && p.total) onStatus(`Downloading ${p.file}: ${Math.round((p.loaded / p.total) * 100)}%`); } }); }
+    const bg = await getPipeline('background-removal', 'Xenova/modnet', { dtype: 'fp32', gpu: true, onStatus: (m) => onStatus(m.replace(/^Downloading modnet/, 'Downloading matting model')) });
     onStatus('Segmenting subject…');
     const src = canvas(img.naturalWidth || img.width, img.naturalHeight || img.height); src.getContext('2d').drawImage(img, 0, 0);
     const raw = RawImage.fromCanvas ? await RawImage.fromCanvas(src) : await RawImage.fromURL(src.toDataURL());
-    const out = await pipes.bg(raw);
+    const out = await bg(raw);
     const res = Array.isArray(out) ? out[0] : out;
     const c = res.toCanvas ? res.toCanvas() : null;
     if (!c) throw new Error('Unexpected matting output');
