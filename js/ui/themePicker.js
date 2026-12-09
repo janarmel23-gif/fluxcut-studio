@@ -7,6 +7,7 @@ import * as ops from '../core/ops.js';
 import { renderFrame, clearTextCache } from '../engine/renderer.js';
 import { THEMES } from '../engine/themes.js';
 import { modal, toast } from './common.js';
+import { ensureFont } from '../core/fonts.js';
 
 const fitSize = (txt, max, maxW) => Math.round(Math.min(max, maxW / (Math.max(1, String(txt).length) * 0.6)));
 let seq = 0;
@@ -49,7 +50,7 @@ function themeCard(key, { getWords = () => [], onPick, compact = false } = {}) {
   el._refresh = () => { build(); if (!raf) draw(1.6); };
   el._stop = () => { cancelAnimationFrame(raf); raf = 0; };
   draw(1.6);
-  document.fonts?.load?.(`${T.title.weight || 400} 40px "${T.title.font}"`).then(() => el._refresh()).catch(() => {});
+  Promise.all([ensureFont(T.title.font, T.title.weight || 400), ensureFont(T.sub.font, T.sub.weight || 400)]).then(() => el._refresh()).catch(() => {});
   return el;
 }
 

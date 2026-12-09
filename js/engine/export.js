@@ -15,6 +15,7 @@ import { frameAt, frameDuration } from './frames.js';
 import { transport } from './playback.js';
 import { GifWriter } from './gif.js';
 import { ZipWriter } from './zip.js';
+import { ensureProjectFonts } from '../core/fonts.js';
 
 const MP4_MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/+esm';
 const WEBM_MUXER = 'https://cdn.jsdelivr.net/npm/webm-muxer@5.1.4/+esm';
@@ -137,6 +138,7 @@ export async function exportVideo(opts) {
   const t0 = opts.t0 ?? 0, t1 = opts.t1 ?? projectDuration(p);
   if (t1 - t0 <= 0) throw new Error('Nothing to export — the timeline is empty.');
   if (store.ui.playing) transport.pause();
+  await ensureProjectFonts(p); // titles use their real font from the first frame
   for (const a of Object.values(p.assets)) await ensureRuntime(a);
   if (!canWebCodecs()) { if (writable) await writable.abort?.(); return exportRealtime({ ...opts, project: p }); }
   onProgress(0, 'Loading muxer…');
@@ -217,6 +219,7 @@ export async function exportGif(opts) {
   if (t1 - t0 > 60) throw new Error('GIFs are limited to 60 seconds — set In/Out points to export a part');
   const width = Math.round(clamp(opts.width || 480, 64, 1280) / 2) * 2, height = Math.round((width * p.settings.height) / p.settings.width / 2) * 2;
   if (store.ui.playing) transport.pause();
+  await ensureProjectFonts(p); // titles use their real font from the first frame
   for (const a of Object.values(p.assets)) await ensureRuntime(a);
   const cv = canvas(width, height), x = cv.getContext('2d', { willReadFrequently: true }), scale = width / p.settings.width;
   const gif = new GifWriter(width, height, { loop: opts.loop ?? 0 });
@@ -243,6 +246,7 @@ export async function exportImageSequence(opts) {
   const total = Math.max(1, Math.round((t1 - t0) * fps));
   if (!dir && total > 900) throw new Error(`${total} frames is too many for a ZIP download — pick a folder instead (Chrome / Edge) or export a shorter range`);
   if (store.ui.playing) transport.pause();
+  await ensureProjectFonts(p); // titles use their real font from the first frame
   for (const a of Object.values(p.assets)) await ensureRuntime(a);
   const cv = canvas(width, height), scale = width / p.settings.width; const zip = dir ? null : new ZipWriter();
   const ext = type === 'image/jpeg' ? 'jpg' : type === 'image/webp' ? 'webp' : 'png', digits = String(total).length < 5 ? 5 : String(total).length;
@@ -295,6 +299,7 @@ export async function exportAudio(opts) {
   const t0 = opts.t0 ?? 0, t1 = opts.t1 ?? projectDuration(p);
   if (t1 - t0 <= 0) throw new Error('Nothing to export — the timeline is empty.');
   if (store.ui.playing) transport.pause();
+  await ensureProjectFonts(p); // titles use their real font from the first frame
   for (const a of Object.values(p.assets)) await ensureRuntime(a);
   const prog = (f, m) => opts.onProgress?.(f, m);
   if (opts.format === 'wav') return exportWav(p, t0, t1, { bits: opts.bits || 24, signal: opts.signal, onProgress: prog, writable: opts.writable });
@@ -340,6 +345,7 @@ async function exportRealtime({ format, width, height, fps, bitrate, t0 = 0, t1,
 
 export async function exportStill({ width, height, type = 'image/png', quality = 0.92, t = store.ui.time, transparent = false }) {
   const p = store.project; const cv = canvas(width, height);
+  await ensureProjectFonts(p);
   await prepareFrame(p, t);
   store.ui.exporting = true;
   try { renderFrame(cv, p, t, { exact: true, scale: width / p.settings.width, transparent }); } finally { store.ui.exporting = false; }

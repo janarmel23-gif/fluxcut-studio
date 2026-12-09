@@ -295,6 +295,15 @@ export const EFFECT_DEFS = {
   goldDustFx: { name: 'Gold Dust', cat: 'Sparkle', params: { amount: { label: 'Amount %', min: 0, max: 200, step: 1, def: 100 } } },
   confettiFx: { name: 'Confetti', cat: 'Celebrate', params: { amount: { label: 'Amount %', min: 0, max: 200, step: 1, def: 100 } } },
   fireworksFx: { name: 'Fireworks', cat: 'Celebrate', params: { amount: { label: 'Amount %', min: 0, max: 200, step: 1, def: 100 } } },
+  leavesFx: { name: 'Autumn Leaves', cat: 'Decor', params: { amount: { label: 'Amount %', min: 0, max: 200, step: 1, def: 100 } } },
+  sakuraFx: { name: 'Cherry Blossoms', cat: 'Decor', params: { amount: { label: 'Amount %', min: 0, max: 200, step: 1, def: 100 } } },
+  butterfliesFx: { name: 'Butterflies', cat: 'Decor', params: { amount: { label: 'Amount %', min: 0, max: 200, step: 1, def: 100 } } },
+  lanternsFx: { name: 'Floating Lanterns', cat: 'Decor', params: { amount: { label: 'Amount %', min: 0, max: 200, step: 1, def: 100 } } },
+  balloonsFx: { name: 'Balloons', cat: 'Celebrate', params: { amount: { label: 'Amount %', min: 0, max: 200, step: 1, def: 100 } } },
+  glitterFx: { name: 'Glitter', cat: 'Sparkle', params: { amount: { label: 'Amount %', min: 0, max: 200, step: 1, def: 100 } } },
+  shootingStarsFx: { name: 'Shooting Stars', cat: 'Sparkle', params: { amount: { label: 'Amount %', min: 0, max: 200, step: 1, def: 100 } } },
+  sunbeamsFx: { name: 'Sunbeams', cat: 'Overlay', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 100 } } },
+  lightningFx: { name: 'Lightning', cat: 'Overlay', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 100 } } },
   paperFx: { name: 'Old Paper', cat: 'Texture', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 80 } } },
   dustFx: { name: 'Dust & Scratches', cat: 'Texture', params: { amount: { label: 'Amount %', min: 0, max: 200, step: 1, def: 100 } } },
   halftoneFx: { name: 'Comic Dots', cat: 'Comics', params: { size: { label: 'Dot size', min: 3, max: 30, step: 0.5, def: 9 } }, data: { mode: 'color' }, choices: { mode: { label: 'Colors', options: { color: 'Color', mono: 'Black & white', pop: 'Pop art' } } } },
@@ -342,8 +351,8 @@ export const LUT_PRESETS = {
   mono: 'Mono Contrast', crossProcess: 'Cross Process', moody: 'Moody Green', golden: 'Golden Hour', cyber: 'Cyber Neon',
 };
 
-export const TEXT_ANIMS = { none: 'None', fade: 'Fade', pop: 'Pop', slideUp: 'Slide Up', slideLeft: 'Slide Left', typewriter: 'Typewriter', zoom: 'Zoom', bounce: 'Bounce', blur: 'Blur In' };
-export const LETTER_MOTIONS = { none: 'Still', wave: '〰 Wave', bounce: '⤒ Bounce', swing: '↻ Swing', popIn: '✦ Pop in one by one' };
+export const TEXT_ANIMS = { none: 'None', fade: 'Fade', pop: 'Pop', slideUp: 'Slide Up', slideDown: 'Slide Down', slideLeft: 'Slide Left', slideRight: 'Slide Right', typewriter: 'Typewriter', zoom: 'Zoom', bounce: 'Bounce', blur: 'Blur In', rise: 'Rise', drop: 'Drop & bounce', spin: 'Spin', swing: 'Swing', elastic: 'Elastic', flash: 'Flash', blurZoom: 'Blur zoom', glitch: 'Glitch' };
+export const LETTER_MOTIONS = { none: 'Still', wave: '〰 Wave', bounce: '⤒ Bounce', swing: '↻ Swing', float: '☁ Float', jelly: '◍ Jelly', zigzag: '⚡ Zigzag', shake: '〜 Shake', flicker: '💡 Flicker', popIn: '✦ Pop in one by one', dropIn: '⬇ Drop in one by one', spinIn: '🌀 Spin in one by one', riseIn: '⬆ Rise in one by one' };
 export const TILE_MOTIONS = { none: 'Still', drift: '➜ Drift', shuffle: '🎲 Shuffle', colors: '🌈 Color shift' };
 export const CAPTION_STYLES = { highlight: 'Word Highlight', karaoke: 'Karaoke Fill', pop: 'Word Pop', boxed: 'Boxed Word', plain: 'Plain' };
 export const FONTS = ['Inter', 'Montserrat', 'Bebas Neue', 'Fredoka', 'Baloo 2', 'Lilita One', 'Luckiest Guy', 'Titan One', 'Paytone One', 'Bungee', 'Righteous', 'Chewy', 'Bangers', 'Pacifico', 'Poppins', 'Playfair Display', 'Roboto Mono', 'Arial', 'Georgia', 'Impact'];

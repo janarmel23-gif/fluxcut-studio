@@ -193,6 +193,81 @@ function pattern(g, w, h, t, color, kind = 'dots', alpha = 0.12) {
   g.globalAlpha = 1;
 }
 
+
+// ── more building blocks (new backgrounds & decorations) ─────────────
+function leaf(colors) {
+  return (g, x, y, s, i, t) => { g.save(); g.translate(x, y); g.rotate(t * (0.7 + rnd(i, 8)) + i); g.scale(1, 0.6 + 0.4 * Math.cos(t * 1.7 + i)); g.fillStyle = colors[i % colors.length]; g.globalAlpha = 0.9;
+    g.beginPath(); g.moveTo(0, -s); g.quadraticCurveTo(s * 0.8, -s * 0.2, 0, s); g.quadraticCurveTo(-s * 0.8, -s * 0.2, 0, -s); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = Math.max(1, s * 0.06); g.beginPath(); g.moveTo(0, -s * 0.9); g.lineTo(0, s * 0.9); g.stroke(); g.restore(); };
+}
+function butterfly(colors) {
+  return (g, x, y, s, i, t) => { const f = 0.35 + 0.65 * Math.abs(Math.sin(t * 9 + i)); g.save(); g.translate(x, y); g.rotate(Math.sin(t + i) * 0.4); g.fillStyle = colors[i % colors.length]; g.globalAlpha = 0.92;
+    for (const sx of [-1, 1]) { g.save(); g.scale(sx * f, 1); g.beginPath(); g.ellipse(s * 0.45, -s * 0.25, s * 0.45, s * 0.35, -0.5, 0, TAU); g.fill(); g.beginPath(); g.ellipse(s * 0.35, s * 0.3, s * 0.3, s * 0.25, 0.5, 0, TAU); g.fill(); g.restore(); }
+    g.fillStyle = '#222'; g.fillRect(-s * 0.05, -s * 0.45, s * 0.1, s * 0.9); g.restore(); };
+}
+function lantern(g, x, y, s, i, t) {
+  const fl = 0.85 + 0.15 * Math.sin(t * 7 + i * 3); radialGlow(g, x, y, s * 2.2, `rgba(255,170,60,${0.35 * fl})`);
+  const gr = g.createLinearGradient(x, y - s, x, y + s); gr.addColorStop(0, '#ffcf70'); gr.addColorStop(1, '#ff7b22');
+  g.fillStyle = gr; g.beginPath(); g.moveTo(x - s * 0.55, y - s * 0.7); g.lineTo(x + s * 0.55, y - s * 0.7); g.lineTo(x + s * 0.42, y + s * 0.7); g.lineTo(x - s * 0.42, y + s * 0.7); g.closePath(); g.fill();
+  g.fillStyle = `rgba(255,250,210,${0.8 * fl})`; g.beginPath(); g.ellipse(x, y + s * 0.45, s * 0.18, s * 0.12, 0, 0, TAU); g.fill();
+}
+function shootingStars(g, w, h, t, n = 4, color = '255,255,255') {
+  const u = Math.min(w, h);
+  for (let k = 0; k < n; k++) {
+    const P = 2.5 + rnd(k, 1) * 2.5, c = Math.floor((t + rnd(k, 2) * P) / P), ph = ((t + rnd(k, 2) * P) % P) / P; if (ph > 0.35) continue;
+    const q = ph / 0.35, x0 = rnd(k * 9 + c, 3) * w * 0.9, y0 = rnd(k * 7 + c, 4) * h * 0.45, L = u * 0.25, x = x0 + q * u * 0.5, y = y0 + q * u * 0.25;
+    const gr = g.createLinearGradient(x - L, y - L * 0.5, x, y); gr.addColorStop(0, `rgba(${color},0)`); gr.addColorStop(1, `rgba(${color},${1 - q})`);
+    g.strokeStyle = gr; g.lineWidth = Math.max(1, u * 0.004); g.lineCap = 'round'; g.beginPath(); g.moveTo(x - L, y - L * 0.5); g.lineTo(x, y); g.stroke();
+    sparkle(g, x, y, u * 0.012, '#ffffff', 1 - q);
+  }
+}
+function blobs(g, w, h, t, colors, n = 6) {
+  const u = Math.min(w, h); g.save(); g.filter = `blur(${Math.round(u * 0.06)}px)`;
+  for (let i = 0; i < n; i++) { const x = (0.5 + 0.42 * Math.sin(t * (0.15 + rnd(i, 1) * 0.2) + i * 2)) * w, y = (0.5 + 0.42 * Math.cos(t * (0.12 + rnd(i, 2) * 0.2) + i * 3)) * h, r = u * (0.22 + rnd(i, 3) * 0.18);
+    g.fillStyle = colors[i % colors.length]; g.globalAlpha = 0.75; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
+  g.restore(); g.globalAlpha = 1;
+}
+function auroraBands(g, w, h, t, colors) {
+  g.save(); g.globalCompositeOperation = 'screen';
+  for (let b = 0; b < colors.length; b++) {
+    g.beginPath(); g.moveTo(0, h);
+    for (let k = 0; k <= 40; k++) { const x = (k / 40) * w, y = h * (0.25 + b * 0.12) + Math.sin(k * 0.35 + t * (0.5 + b * 0.2) + b) * h * 0.08 + Math.sin(k * 0.9 - t * 0.7) * h * 0.03; g.lineTo(x, y); }
+    g.lineTo(w, h); g.closePath();
+    const gr = g.createLinearGradient(0, h * 0.15, 0, h); gr.addColorStop(0, colors[b]); gr.addColorStop(0.6, clear(colors[b])); g.fillStyle = gr; g.globalAlpha = 0.55; g.fill();
+  }
+  g.restore(); g.globalAlpha = 1;
+}
+function synthGrid(g, w, h, t, color = '#ff4fd8') {
+  const hor = h * 0.6; g.save(); g.strokeStyle = color; g.lineWidth = Math.max(1, Math.min(w, h) * 0.003); g.globalAlpha = 0.85;
+  for (let k = -12; k <= 12; k++) { g.beginPath(); g.moveTo(w / 2 + k * w * 0.02, hor); g.lineTo(w / 2 + k * w * 0.16, h); g.stroke(); }
+  for (let k = 0; k < 14; k++) { const q = ((k + (t * 0.8) % 1) / 14), y = hor + (h - hor) * q * q; g.globalAlpha = 0.85 * q + 0.1; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+  g.restore(); g.globalAlpha = 1;
+}
+function waves(g, w, h, t, colors) {
+  colors.forEach((c, b) => { g.fillStyle = c; g.beginPath(); g.moveTo(0, h);
+    for (let k = 0; k <= 48; k++) { const x = (k / 48) * w; g.lineTo(x, h * (0.62 + b * 0.1) + Math.sin(k * 0.4 + t * (1 + b * 0.4) + b * 2) * h * 0.025); }
+    g.lineTo(w, h); g.closePath(); g.fill(); });
+}
+function geoShapes(g, w, h, t, colors, n = 16) {
+  const u = Math.min(w, h);
+  for (let i = 0; i < n; i++) { const x = (rnd(i, 1) * w + t * u * 0.02 * (rnd(i, 2) - 0.5) * 3 + w) % w, y = (rnd(i, 3) * h + Math.sin(t * 0.6 + i) * u * 0.03), s = u * (0.03 + rnd(i, 4) * 0.05);
+    g.save(); g.translate(x, y); g.rotate(t * (rnd(i, 5) - 0.5) + i); g.strokeStyle = g.fillStyle = colors[i % colors.length]; g.lineWidth = Math.max(2, s * 0.18); g.globalAlpha = 0.8;
+    const k = i % 4; g.beginPath(); if (k === 0) g.arc(0, 0, s * 0.6, 0, TAU); else if (k === 1) { g.moveTo(0, -s * 0.7); g.lineTo(s * 0.6, s * 0.45); g.lineTo(-s * 0.6, s * 0.45); g.closePath(); } else if (k === 2) g.rect(-s * 0.5, -s * 0.5, s, s); else { g.moveTo(-s * 0.7, 0); g.lineTo(s * 0.7, 0); g.moveTo(0, -s * 0.7); g.lineTo(0, s * 0.7); }
+    if (k === 3 || i % 3 === 0) g.stroke(); else g.fill(); g.restore(); }
+  g.globalAlpha = 1;
+}
+function stripes(g, w, h, t, a, b) {
+  g.fillStyle = a; g.fillRect(0, 0, w, h); const u = Math.min(w, h), st = u * 0.08, off = (t * u * 0.05) % (st * 2);
+  g.save(); g.fillStyle = b; g.translate(w / 2, h / 2); g.rotate(-Math.PI / 5); const R = Math.hypot(w, h);
+  for (let x = -R - off; x < R; x += st * 2) g.fillRect(x, -R, st, R * 2); g.restore();
+}
+function lightningFlash(g, w, h, t) {
+  const P = 3.2, ph = (t % P) / P, c = Math.floor(t / P); if (ph > 0.12) return;
+  const a = ph < 0.04 ? 1 : ph < 0.07 ? 0.3 : 0.8; g.fillStyle = `rgba(220,230,255,${0.25 * a})`; g.fillRect(0, 0, w, h);
+  let x = (0.2 + rnd(c, 1) * 0.6) * w, y = 0; g.strokeStyle = `rgba(255,255,255,${a})`; g.lineWidth = Math.max(2, Math.min(w, h) * 0.006); g.beginPath(); g.moveTo(x, y);
+  for (let k = 1; k <= 9; k++) { x += (rnd(c * 13 + k, 2) - 0.5) * w * 0.08; y = (k / 9) * h * 0.7; g.lineTo(x, y); } g.stroke();
+}
+
 // ── the themes ──────────────────────────────────────────────────────
 export const THEMES = {
   christmas: {
@@ -279,7 +354,92 @@ export const THEMES = {
     title: { font: 'Montserrat', color: '#e9c46a', stroke: '#000000', strokeWidth: 0, shadow: 20, shadowColor: '#d4af3766', weight: 800, letterSpacing: 6 },
     sub: { font: 'Montserrat', color: '#f8f0dc', weight: 500, letterSpacing: 5 },
   },
+  aurora: {
+    name: 'Aurora night sky', emoji: '🌌', words: ['Under the Northern Lights', 'A night to remember'],
+    bg(g, w, h, t) { gradient(g, w, h, ['#020617', '#0b1d3a', '#062a2a'], 90); twinkles(g, w, h, t, 50, '#ffffff', 0.006, 19, [0, 0, 1, 0.6]); auroraBands(g, w, h, t, ['#34d399', '#22d3ee', '#a78bfa']); },
+    overlay(g, w, h, t) { shootingStars(g, w, h, t, 3); twinkles(g, w, h, t, 20, '#e0f2fe', 0.01, 23, [0, 0, 1, 0.5]); },
+    title: { font: 'Cinzel Decorative', color: '#ecfeff', stroke: '#000000', strokeWidth: 0, shadow: 24, shadowColor: '#22d3ee88', weight: 700, letterSpacing: 3 },
+    sub: { font: 'Montserrat', color: '#a7f3d0', weight: 600, letterSpacing: 4 },
+  },
+  galaxy: {
+    name: 'Galaxy & space', emoji: '🪐', words: ['To the Stars', 'Explore the universe'],
+    bg(g, w, h, t) { gradient(g, w, h, ['#05010f', '#1a0b3d', '#000000'], 120); radialGlow(g, w * 0.3, h * 0.4, Math.min(w, h) * 0.5, 'rgba(147,51,234,0.35)'); radialGlow(g, w * 0.75, h * 0.6, Math.min(w, h) * 0.45, 'rgba(14,165,233,0.3)'); twinkles(g, w, h, t, 90, '#ffffff', 0.005, 29); },
+    overlay(g, w, h, t) { shootingStars(g, w, h, t, 5); },
+    title: { font: 'Orbitron', color: '#e0e7ff', stroke: '#000000', strokeWidth: 0, shadow: 26, shadowColor: '#818cf8aa', weight: 700, letterSpacing: 6 },
+    sub: { font: 'Montserrat', color: '#c7d2fe', weight: 500, letterSpacing: 5 },
+  },
+  synthwave: {
+    name: 'Retro synthwave', emoji: '🌆', words: ['RETRO NIGHTS', 'Press play'],
+    bg(g, w, h, t) { gradient(g, w, h, ['#12002e', '#3b0764', '#be185d'], 90); const r = Math.min(w, h) * 0.22; const gr = g.createLinearGradient(0, h * 0.6 - r * 2, 0, h * 0.6); gr.addColorStop(0, '#fde047'); gr.addColorStop(1, '#f43f5e'); g.fillStyle = gr; g.beginPath(); g.arc(w / 2, h * 0.6, r, Math.PI, 0); g.fill(); g.fillStyle = '#12002e'; g.fillRect(0, h * 0.6, w, h * 0.4); synthGrid(g, w, h, t); },
+    overlay(g, w, h, t) { twinkles(g, w, h, t, 24, '#f0abfc', 0.008, 31, [0, 0, 1, 0.45]); },
+    title: { font: 'Monoton', color: '#f0abfc', stroke: '#000000', strokeWidth: 0, shadow: 30, shadowColor: '#ff4fd8', weight: 400, letterSpacing: 4 },
+    sub: { font: 'Audiowide', color: '#67e8f9', weight: 400, letterSpacing: 4 },
+  },
+  pastel: {
+    name: 'Pastel dream (moving)', emoji: '🫧', words: ['Hello there', 'Soft and sweet'],
+    bg(g, w, h, t) { gradient(g, w, h, ['#fdf2f8', '#ede9fe', '#e0f2fe'], 120); blobs(g, w, h, t, ['#fbcfe8', '#c4b5fd', '#a5f3fc', '#fde68a']); },
+    overlay(g, w, h, t) { bubbles(g, w, h, t, 16); },
+    title: { font: 'Quicksand', color: '#7c3aed', stroke: '#ffffff', strokeWidth: 6, shadow: 8, shadowColor: '#00000022', weight: 700 },
+    sub: { font: 'Quicksand', color: '#db2777', weight: 600 },
+  },
+  ocean: {
+    name: 'Ocean waves', emoji: '🌊', words: ['Ocean Dreams', 'Salt in the air'],
+    bg(g, w, h, t) { gradient(g, w, h, ['#7dd3fc', '#bae6fd', '#fef3c7'], 90); radialGlow(g, w * 0.5, h * 0.5, Math.min(w, h) * 0.18, 'rgba(255,237,160,1)'); waves(g, w, h, t, ['#38bdf8cc', '#0ea5e9dd', '#0369a1']); },
+    overlay(g, w, h, t) { bubbles(g, w, h, t, 14); },
+    title: { font: 'Pacifico', color: '#ffffff', stroke: '#0369a1', strokeWidth: 6, shadow: 12, weight: 400 },
+    sub: { font: 'Fredoka', color: '#075985', weight: 700, stroke: '#ffffff', strokeWidth: 4 },
+  },
+  autumn: {
+    name: 'Autumn leaves', emoji: '🍂', words: ['Hello Autumn', 'Cozy days ahead'],
+    bg(g, w, h, t) { gradient(g, w, h, ['#7c2d12', '#c2410c', '#f59e0b'], 110); radialGlow(g, w / 2, h * 0.45, Math.min(w, h) * 0.55, 'rgba(255,220,150,0.35)'); },
+    overlay(g, w, h, t) { particles(g, w, h, t, 34, { speed: 0.06, size: 0.028, sway: 0.05, seed: 41 }, leaf(['#ea580c', '#f59e0b', '#b91c1c', '#facc15'])); },
+    title: { font: 'Kaushan Script', color: '#fff7ed', stroke: '#7c2d12', strokeWidth: 5, shadow: 14, weight: 400 },
+    sub: { font: 'Montserrat', color: '#ffedd5', weight: 600, letterSpacing: 3 },
+  },
+  sakura: {
+    name: 'Cherry blossom', emoji: '🌸', words: ['Spring is here', 'Bloom where you are'],
+    bg(g, w, h, t) { gradient(g, w, h, ['#fff1f2', '#fce7f3', '#e0f2fe'], 100); },
+    overlay(g, w, h, t) { particles(g, w, h, t, 40, { speed: 0.05, size: 0.02, sway: 0.05, seed: 43 }, petal('#f9a8d4')); particles(g, w, h, t, 20, { speed: 0.04, size: 0.016, sway: 0.04, seed: 47 }, petal('#fbcfe8')); },
+    title: { font: 'Great Vibes', color: '#be185d', stroke: '#ffffff', strokeWidth: 4, shadow: 6, shadowColor: '#00000022', weight: 400 },
+    sub: { font: 'Montserrat', color: '#9d174d', weight: 500, letterSpacing: 4 },
+  },
+  lanterns: {
+    name: 'Floating lanterns', emoji: '🏮', words: ['Make a Wish', 'Light up the night'],
+    bg(g, w, h, t) { gradient(g, w, h, ['#0b1026', '#1e1b4b', '#3b1d5a'], 90); twinkles(g, w, h, t, 40, '#fff7d6', 0.006, 51, [0, 0, 1, 0.5]); },
+    overlay(g, w, h, t) { particles(g, w, h, t, 18, { speed: 0.04, size: 0.035, dir: -1, sway: 0.02, seed: 53 }, lantern); },
+    title: { font: 'Cinzel', color: '#fde68a', stroke: '#000000', strokeWidth: 0, shadow: 24, shadowColor: '#f59e0b88', weight: 700, letterSpacing: 4 },
+    sub: { font: 'Montserrat', color: '#fef3c7', weight: 500, letterSpacing: 4 },
+  },
+  geometric: {
+    name: 'Fun geometric shapes', emoji: '🔷', words: ['LET’S GO!', 'Something new'],
+    bg(g, w, h, t) { gradient(g, w, h, ['#fef9c3', '#fde68a', '#fdba74'], 135); geoShapes(g, w, h, t, ['#ef4444', '#3b82f6', '#22c55e', '#a855f7', '#111827']); },
+    overlay(g, w, h, t) { geoShapes(g, w, h, t + 50, ['#ffffff', '#111827'], 6); },
+    title: { font: 'Dela Gothic One', color: '#111827', stroke: '#ffffff', strokeWidth: 8, shadow: 0, weight: 400 },
+    sub: { font: 'Poppins', color: '#1d4ed8', weight: 700, stroke: '#ffffff', strokeWidth: 4 },
+  },
+  sale: {
+    name: 'Sale & promo stripes', emoji: '🏷', words: ['BIG SALE', 'Up to 50% off'],
+    bg(g, w, h, t) { stripes(g, w, h, t, '#facc15', '#fde047'); radialGlow(g, w / 2, h / 2, Math.min(w, h) * 0.5, 'rgba(255,255,255,0.5)'); },
+    overlay(g, w, h, t) { particles(g, w, h, t, 40, { speed: 0.12, size: 0.012, seed: 57 }, confettiPiece(['#ef4444', '#111827', '#ffffff', '#2563eb'])); },
+    title: { font: 'Anton', color: '#dc2626', stroke: '#111827', strokeWidth: 6, shadow: 0, weight: 400, letterSpacing: 4 },
+    sub: { font: 'Poppins', color: '#111827', weight: 800 },
+  },
+  storm: {
+    name: 'Stormy night', emoji: '⛈', words: ['The Storm', 'Something is coming'],
+    bg(g, w, h, t) { gradient(g, w, h, ['#0f172a', '#1e293b', '#334155'], 90); clouds(g, w, h, t, 'rgba(71,85,105,0.85)'); },
+    overlay(g, w, h, t) { decor(g, 'rain', w, h, t, 1); lightningFlash(g, w, h, t); },
+    title: { font: 'Creepster', color: '#e2e8f0', stroke: '#000000', strokeWidth: 4, shadow: 20, shadowColor: '#000000cc', weight: 400, letterSpacing: 3 },
+    sub: { font: 'Montserrat', color: '#94a3b8', weight: 600, letterSpacing: 4 },
+  },
+  garden: {
+    name: 'Butterfly garden', emoji: '🦋', words: ['Spread Your Wings', 'A beautiful day'],
+    bg(g, w, h, t) { gradient(g, w, h, ['#ecfccb', '#d9f99d', '#bbf7d0'], 100); cornerFlowers(g, w, h, t, ['#f472b6', '#fbbf24', '#a78bfa', '#fb7185']); },
+    overlay(g, w, h, t) { particles(g, w, h, t, 10, { speed: 0.03, size: 0.04, dir: -1, sway: 0.08, seed: 59 }, butterfly(['#f472b6', '#60a5fa', '#fbbf24', '#a78bfa'])); },
+    title: { font: 'Dancing Script', color: '#166534', stroke: '#ffffff', strokeWidth: 6, shadow: 8, shadowColor: '#00000022', weight: 700 },
+    sub: { font: 'Fredoka', color: '#be185d', weight: 600, stroke: '#ffffff', strokeWidth: 4 },
+  },
 };
+
 
 /** Draw part 'bg' or 'overlay' of a theme into g (w×h px) at time t seconds. */
 export function drawTheme(g, key, part, w, h, t) {
@@ -312,6 +472,15 @@ export function decor(g, kind, w, h, t, amt = 1, emoji = '❤️') {
       g.restore(); break;
     }
     case 'goldDust': particles(g, w, h, t, N(90), { speed: 0.05, size: 0.005, dir: -1, sway: 0.02, seed: 61 }, (g2, x, y, s, i) => { g2.globalAlpha = 0.5 + 0.5 * Math.sin(t * 3 + i); g2.fillStyle = i % 3 ? '#ffd43b' : '#fff3bf'; g2.beginPath(); g2.arc(x, y, s, 0, TAU); g2.fill(); g2.globalAlpha = 1; }); break;
+    case 'leaves': particles(g, w, h, t, N(30), { speed: 0.06, size: 0.026, sway: 0.05, seed: 41 }, leaf(['#ea580c', '#f59e0b', '#b91c1c', '#facc15'])); break;
+    case 'sakura': particles(g, w, h, t, N(40), { speed: 0.05, size: 0.02, sway: 0.05, seed: 43 }, petal('#f9a8d4')); break;
+    case 'balloons': balloons(g, w, h, t, ['#ff6b6b', '#ffd43b', '#51cf66', '#339af0', '#cc5de8', '#ff922b'], N(9)); break;
+    case 'butterflies': particles(g, w, h, t, N(10), { speed: 0.03, size: 0.04, dir: -1, sway: 0.08, seed: 59 }, butterfly(['#f472b6', '#60a5fa', '#fbbf24', '#a78bfa'])); break;
+    case 'shootingStars': shootingStars(g, w, h, t, N(5)); break;
+    case 'lanterns': particles(g, w, h, t, N(14), { speed: 0.04, size: 0.032, dir: -1, sway: 0.02, seed: 53 }, lantern); break;
+    case 'glitter': for (let i = 0; i < N(120); i++) { const a = Math.pow(Math.max(0, Math.sin(t * (3 + rnd(i, 81) * 4) + i * 1.7)), 6); if (a < 0.05) continue; sparkle(g, rnd(i, 82) * w, rnd(i, 83) * h, u * 0.012 * (0.4 + rnd(i, 84)), ['#ffffff', '#ffe066', '#ffc9e0', '#a5d8ff'][i % 4], a); } break;
+    case 'lightning': lightningFlash(g, w, h, t); break;
+    case 'sunbeams': { g.save(); g.globalCompositeOperation = 'screen'; sunRays(g, w, h, t, w * 0.85, -h * 0.1, 'rgba(255,240,190,0.14)'); radialGlow(g, w * 0.85, 0, u * 0.35, 'rgba(255,236,170,0.55)'); g.restore(); break; }
     case 'rain': {
       g.save(); g.strokeStyle = 'rgba(200,220,255,0.55)'; g.lineCap = 'round';
       for (let i = 0; i < N(120); i++) { const len = u * (0.03 + 0.03 * rnd(i, 71)), sp = h * (1.6 + rnd(i, 72)), y = (rnd(i, 73) * (h + len) + t * sp) % (h + len) - len, x = (rnd(i, 74) * (w + h * 0.2) - y * 0.15); g.lineWidth = Math.max(1, u * 0.0015 * (1 + rnd(i, 75))); g.beginPath(); g.moveTo(x, y); g.lineTo(x - len * 0.15, y + len); g.stroke(); }

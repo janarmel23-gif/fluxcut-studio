@@ -4,7 +4,7 @@ import { scratch, hash, clamp } from '../core/util.js';
 import { splitRGB } from './transitions.js';
 import { decor } from './themes.js';
 
-const DECOR = { heartsFx: 'hearts', snowFx: 'snow', petalsFx: 'petals', bubblesFx: 'bubbles', emojiRainFx: 'emoji', rainFx: 'rain', bokehFx: 'bokeh', starsFx: 'stars', goldDustFx: 'goldDust', confettiFx: 'confetti', fireworksFx: 'fireworks' };
+const DECOR = { heartsFx: 'hearts', snowFx: 'snow', petalsFx: 'petals', bubblesFx: 'bubbles', emojiRainFx: 'emoji', rainFx: 'rain', bokehFx: 'bokeh', starsFx: 'stars', goldDustFx: 'goldDust', confettiFx: 'confetti', fireworksFx: 'fireworks', leavesFx: 'leaves', sakuraFx: 'sakura', balloonsFx: 'balloons', butterfliesFx: 'butterflies', shootingStarsFx: 'shootingStars', lanternsFx: 'lanterns', glitterFx: 'glitter', lightningFx: 'lightning', sunbeamsFx: 'sunbeams' };
 export const EXTRA_FX = new Set([...Object.keys(DECOR), 'paperFx', 'dustFx', 'halftoneFx', 'comicFx', 'sketchFx', 'splitFx', 'scanlinesFx', 'rgbScreenFx', 'recFx', 'film8mmFx', 'duotoneFx', 'rippleFx', 'fisheyeFx', 'reflectionFx', 'neonEdgeFx']);
 
 const ctxOf = (c) => c._ctx || c.getContext('2d');

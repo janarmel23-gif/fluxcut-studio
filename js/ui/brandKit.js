@@ -7,6 +7,7 @@ import { FONTS } from '../core/defs.js';
 import * as storage from '../core/storage.js';
 import { importFile } from '../engine/media.js';
 import { modal, toast, selectEl, checkbox, colorInput, rangeInput } from './common.js';
+import { fontButton } from './fontPicker.js';
 
 const DEF = { watermark: null, wmPos: 'br', wmSize: 12, wmOpacity: 80, intro: null, outro: null, font: 'Montserrat', colors: ['#6c5ce7', '#ffd400', '#ffffff'], restyle: true };
 export async function loadBrandKit() { return { ...DEF, ...((await storage.getMeta('brandKit').catch(() => null)) || {}) }; }
@@ -28,7 +29,7 @@ export async function brandKitDialog() {
     h('div.field', h('label', 'Placement'), h('div.row.wrap', selectEl({ tl: 'Top-left', tr: 'Top-right', bl: 'Bottom-left', br: 'Bottom-right' }, kit.wmPos, (v) => (kit.wmPos = v)), h('span.small.muted', 'size %'), rangeInput(kit.wmSize, 4, 30, 1, (v) => (kit.wmSize = v)), h('span.small.muted', 'opacity'), rangeInput(kit.wmOpacity, 10, 100, 1, (v) => (kit.wmOpacity = v)))),
     assetField('Intro clip', kit, 'intro', ['video', 'image'], 'video/*,image/*'),
     assetField('Outro / end screen', kit, 'outro', ['video', 'image'], 'video/*,image/*'),
-    h('div.field', h('label', 'Brand font'), selectEl(Object.fromEntries(FONTS.map((f) => [f, f])), kit.font, (v) => (kit.font = v))),
+    h('div.field', h('label', 'Brand font'), fontButton(kit.font || 'Inter', (v) => { kit.font = v; })),
     h('div.field', h('label', 'Brand colours'), h('div.row', kit.colors.map((c, i) => colorInput(c, (v) => (kit.colors[i] = v))), h('span.small.faint', 'primary · accent · text'))),
     checkbox('Restyle existing titles with brand font & colours when applying', kit.restyle, (v) => (kit.restyle = v)),
     h('div.small.faint', { style: { marginTop: '6px' } }, 'Saved in this browser only. Apply it to any project from File → Apply brand kit.'));

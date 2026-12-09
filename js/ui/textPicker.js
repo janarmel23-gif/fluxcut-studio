@@ -7,6 +7,8 @@ import { newClip, newTrack } from '../core/model.js';
 import * as ops from '../core/ops.js';
 import { renderFrame, clearTextCache } from '../engine/renderer.js';
 import { modal, toast } from './common.js';
+import { ensureFont } from '../core/fonts.js';
+import { DESIGN_COUNT, DESIGN_FAMILIES, designKey, designSpec, designTags, isDesignKey } from '../core/textDesigns.js';
 
 export const TEXT_GROUPS = [
   ['🧩 LOVE-style mosaic font (no background, goes on your photo)', ['loveFont', 'loveFontPop', 'loveFontBounce', 'loveSub', 'mosaic', 'mosaicPop', 'mosaicBubble', 'mosaicBlock']],
@@ -16,7 +18,7 @@ export const TEXT_GROUPS = [
 ];
 const grouped = () => {
   const seen = new Set(TEXT_GROUPS.flatMap(([, ks]) => ks));
-  const more = Object.keys(TEXT_PRESETS).filter((k) => !seen.has(k));
+  const more = Object.keys(TEXT_PRESETS).filter((k) => !seen.has(k) && !isDesignKey(k));
   return [...TEXT_GROUPS.map(([n, ks]) => [n, ks.filter((k) => TEXT_PRESETS[k])]), ...(more.length ? [['More', more]] : [])];
 };
 
@@ -102,7 +104,7 @@ export function textCard(key, { getText = () => '', onPick, compact = false } = 
   el._card = card; cards.add(card);
   draw(STILL_AT);
   // fonts may still be loading: redraw once this style's font is ready
-  document.fonts?.load?.(`${pr.text.weight || 400} 40px "${pr.text.font}"`).then(() => card.refresh()).catch(() => {});
+  ensureFont(pr.text.font, pr.text.weight || 400).then(() => card.refresh()).catch(() => {});
   return el;
 }
 /** Preview card for a multi-layer template. getWords() → [line1, line2]. */
@@ -185,9 +187,43 @@ export function openTextPicker() {
     h('div.txt-grid', keys.map((k) => { const el = textCard(k, { getText: () => wordsFor(k), onPick: pick }); all.push(el); return el; }))));
   let tm = 0;
   for (const i of [inp, inp2]) i.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => all.forEach((el) => el._card.refresh()), 120); });
-  const body = h('div.txt-picker', inp, inp2, at, groups[0], tplGroup, groups.slice(1));
+  const lib = designLibrary({ getText: () => inp.value, onPick: pick, all });
+  const body = h('div.txt-picker', inp, inp2, at, lib, groups[0], tplGroup, groups.slice(1));
   modal('𝐓 Add text', body, [{ label: 'Cancel' }], {
     width: 'min(960px, 96vw)',
     onOpen: (bg, c) => { close = c; setTimeout(() => inp.focus(), 30); },
   }).then(() => forget(body));
+}
+
+/** 🎨 Design library: thousands of animated designs, filtered by family or search, loaded as you scroll. */
+export function designLibrary({ getText = () => '', onPick, all = [], compact = false } = {}) {
+  const MIXED = [...Array(DESIGN_COUNT).keys()].map((j) => (j * 1015) % DESIGN_COUNT); // varied looks, colors and fonts side by side
+  let fam = 'all', q = '', order = MIXED, shown = 0;
+  const grid = h('div.txt-grid' + (compact ? '.lib-txt' : ''));
+  const more = h('div.design-more.small.muted', 'Loading more…');
+  const count = h('span.small.muted');
+  const search = h('input.design-search', { type: 'search', placeholder: `🔎 Search ${DESIGN_COUNT.toLocaleString()} designs: neon, gold, 3D, mosaic, christmas, pop…` });
+  search.addEventListener('keydown', (e) => e.stopPropagation());
+  const chips = h('div.design-chips');
+  const BATCH = compact ? 12 : 16;
+  const add = () => {
+    const next = order.slice(shown, shown + BATCH); shown += next.length;
+    for (const i of next) { const key = designKey(i); const el = textCard(key, { getText, onPick, compact }); el.draggable = true; el.addEventListener('dragstart', (e) => e.dataTransfer.setData('fc/text', key)); grid.append(el); all.push(el); }
+    more.style.display = shown < order.length ? '' : 'none';
+  };
+  const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting) && shown < order.length) add(); }, { rootMargin: '400px' });
+  const reset = () => {
+    grid.querySelectorAll('.txt-card').forEach((el) => { el._card?.stop(); cards.delete(el._card); const k = all.indexOf(el); if (k >= 0) all.splice(k, 1); });
+    grid.innerHTML = ''; shown = 0;
+    const s = q.toLowerCase().split(/\s+/).filter(Boolean);
+    order = MIXED.filter((i) => (fam === 'all' || designSpec(i).family === fam) && (!s.length || ((t) => s.every((w) => t.includes(w)))(designTags(i))));
+    count.textContent = `${order.length.toLocaleString()} design${order.length === 1 ? '' : 's'}`;
+    add();
+  };
+  const renderChips = () => { chips.innerHTML = ''; for (const [k, label] of [['all', 'All'], ...Object.entries(DESIGN_FAMILIES)]) chips.append(h('button.btn.small' + (fam === k ? '.on' : ''), { onclick: () => { fam = k; renderChips(); reset(); } }, label)); };
+  let tm = 0;
+  search.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => { q = search.value.trim(); reset(); }, 200); });
+  const shuffle = h('button.btn.small', { title: 'Show the designs in a random order', onclick: () => { for (let k = order.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [order[k], order[j]] = [order[j], order[k]]; } grid.querySelectorAll('.txt-card').forEach((el) => { el._card?.stop(); cards.delete(el._card); }); grid.innerHTML = ''; shown = 0; add(); } }, '🎲 Shuffle');
+  renderChips(); reset(); io.observe(more);
+  return h('div.txt-group.design-lib', h('div.txt-gh', `🎨 Design library: ${DESIGN_COUNT.toLocaleString()} animated text designs`), h('div.row', { style: { gap: '6px', marginBottom: '6px' } }, search, shuffle, count), chips, grid, more);
 }

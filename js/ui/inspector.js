@@ -17,6 +17,7 @@ import { VOICE_PRESETS } from '../engine/loudness.js';
 import { VOICE_FX } from '../engine/audio.js';
 import { afxStack, afxSig } from './audioFxUI.js';
 import { proSignature, masksPanel, curvesEditor, qualifierExtras, cornerPinExtras, trackMatteExtras, depthExtras, cutoutExtras, aiVisualPanel, motionBlurPanel, parentPanel } from './inspectorPro.js';
+import { fontButton } from './fontPicker.js';
 
 let body, refreshers = [], sig = '', vsig = '';
 
@@ -421,7 +422,7 @@ function textPanel(c) {
       (T.wrap ?? 90) > 0 ? rangeInput(T.wrap ?? 90, 20, 100, 1, (v) => ut('Wrap width', (t) => (t.wrap = v)), 'Wrap width (% of the frame)') : null,
       (T.wrap ?? 90) > 0 ? h('span.small.muted', `${T.wrap ?? 90}%`) : null,
       h('button.btn.small', { title: 'Wrap the text so it fits inside the photo under it', onclick: () => fitWrapToPicture(c.id) }, '⧉ Fit photo'))) : null,
-    field('Font', selectEl(Object.fromEntries(FONTS.map((f) => [f, f])), T.font, (v) => ut('Font', (t) => (t.font = v)))),
+    field('Font', fontButton(T.font, (v) => ut('Font', (t) => (t.font = v)), T.content)),
     field('Size / weight', h('div.row', numInput(T.size, (v) => ut('Font size', (t) => (t.size = clamp(v, 6, 600))), { step: 1 }), selectEl({ 400: 'Regular', 500: 'Medium', 600: 'Semi', 700: 'Bold', 800: 'Extra', 900: 'Black' }, String(T.weight), (v) => ut('Weight', (t) => (t.weight = Number(v)))))),
     field('Color', h('div.row', colorInput(T.color, (v) => ut('Text color', (t) => (t.color = v))), checkbox('Italic', T.italic, (v) => ut('Italic', (t) => (t.italic = v))), selectEl({ left: 'Left', center: 'Center', right: 'Right' }, T.align, (v) => ut('Align', (t) => (t.align = v))))),
     c.type === 'text' ? field('Fill', h('div.row', selectEl({ solid: 'Solid color', mosaic: '🧩 Mosaic tiles' }, T.fill || 'solid', (v) => ut('Text fill', (t) => (t.fill = v))),

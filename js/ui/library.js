@@ -10,6 +10,7 @@ import { newEffect } from '../core/model.js';
 import * as ops from '../core/ops.js';
 import { section, toast } from './common.js';
 import { textCard, insertText, openTextPicker, TEXT_GROUPS, TEXT_TEMPLATES, templateCard, insertTemplate } from './textPicker.js';
+import { isDesignKey, DESIGN_COUNT } from '../core/textDesigns.js';
 
 export function initLibrary(el) {
   const body = h('div.tab-body');
@@ -22,10 +23,10 @@ export function initLibrary(el) {
   const needSel = () => { if (!store.ui.selection.size) { toast('Select a clip on the timeline first'); return false; } return true; };
 
   const textSect = () => {
-    const order = [...new Set([...TEXT_GROUPS.flatMap(([, ks]) => ks), ...Object.keys(TEXT_PRESETS)])].filter((k) => TEXT_PRESETS[k]);
+    const order = [...new Set([...TEXT_GROUPS.flatMap(([, ks]) => ks), ...Object.keys(TEXT_PRESETS)])].filter((k) => TEXT_PRESETS[k] && !isDesignKey(k));
     const tpl = h('div.txt-grid.lib-txt', Object.keys(TEXT_TEMPLATES).map((k) => templateCard(k, { compact: true, onPick: (key) => insertTemplate(key) })));
     const grid = h('div.txt-grid.lib-txt', order.map((k) => { const el = textCard(k, { compact: true, onPick: (key) => insertText(key) }); el.draggable = true; el.addEventListener('dragstart', (e) => e.dataTransfer.setData('fc/text', k)); return el; }));
-    return section('Text & Titles', [h('button.btn.primary.txt-open', { onclick: openTextPicker, title: 'Type your words and see them in every style' }, '𝐓 Add text… (type & preview)'), h('div.small.faint', { style: { margin: '6px 0' } }, 'Click a style to add it at the playhead · hover to see it move · drag onto the timeline'), h('div.txt-gh', 'Text styles (no background)'), grid, h('div.txt-gh', { style: { marginTop: '10px' } }, '✨ Animated posters (with background)'), tpl], { key: 'lib-text' });
+    return section('Text & Titles', [h('button.btn.primary.txt-open', { onclick: openTextPicker, title: 'Type your words and see them in every style' }, '𝐓 Add text… (type & preview)'), h('button.btn.txt-open', { onclick: () => { openTextPicker(); setTimeout(() => document.querySelector('.design-lib .design-search')?.focus(), 80); }, title: 'Thousands of animated designs: search, filter, shuffle' }, `🎨 Browse ${DESIGN_COUNT.toLocaleString()} designs…`), h('div.small.faint', { style: { margin: '6px 0' } }, 'Click a style to add it at the playhead · hover to see it move · drag onto the timeline'), h('div.txt-gh', 'Text styles (no background)'), grid, h('div.txt-gh', { style: { marginTop: '10px' } }, '✨ Animated posters (with background)'), tpl], { key: 'lib-text' });
   };
   let txt = textSect(); body.appendChild(txt);
   store.on('project', () => { const s = store.project.settings; const k = s.width + 'x' + s.height; if (k !== txt._k) { const n = textSect(); n._k = k; txt.replaceWith(n); txt = n; } });

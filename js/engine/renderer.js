@@ -224,7 +224,7 @@ export function motionMods(clip, local, env) {
     }
   }
   if (clip.type === 'text' || clip.type === 'caption') {
-    const a = textAnim(clip, local); m.alpha *= a.alpha; m.s *= a.scale; m.dx += a.dx; m.dy += a.dy; m.blur += a.blur;
+    const a = textAnim(clip, local); m.alpha *= a.alpha; m.s *= a.scale; m.dx += a.dx; m.dy += a.dy; m.blur += a.blur; m.drot += a.rot;
   }
   return m;
 }
@@ -613,9 +613,10 @@ function filterPass(c, filter, amt, tint, tintA) {
 }
 
 // ── text & captions ──────────────────────────────────────────────────
+const ONE_BY_ONE = new Set(['popIn', 'dropIn', 'spinIn', 'riseIn']);
 export function textAnim(clip, local) {
   const T = clip.text; const d = Math.min(T.animDur || 0.4, clip.duration / 2);
-  const o = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, chars: 1 };
+  const o = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, chars: 1, rot: 0 };
   const apply = (type, u, isIn) => { // u: 0 → hidden, 1 → fully shown
     const e = 1 - Math.pow(1 - u, 3);
     switch (type) {
@@ -627,6 +628,16 @@ export function textAnim(clip, local) {
       case 'zoom': o.scale *= 0.2 + 0.8 * e; o.alpha *= u; break;
       case 'bounce': o.dy -= isIn ? Math.abs(Math.sin(u * Math.PI * 2.5)) * (1 - u) * 120 : 0; o.alpha *= Math.min(1, u * 4); break;
       case 'blur': o.blur += (1 - e) * 24; o.alpha *= u; break;
+      case 'slideDown': o.dy -= (1 - e) * 80; o.alpha *= u; break;
+      case 'slideRight': o.dx += (1 - e) * (isIn ? 200 : -200); o.alpha *= u; break;
+      case 'rise': o.dy += (1 - e) * 220; o.scale *= 0.9 + 0.1 * e; o.alpha *= u; break;
+      case 'drop': o.dy -= (1 - (isIn ? bounceOut(u) : e)) * 240; o.alpha *= Math.min(1, u * 4); break;
+      case 'spin': o.rot += (1 - e) * (isIn ? -200 : 200); o.scale *= 0.3 + 0.7 * e; o.alpha *= u; break;
+      case 'swing': o.rot += isIn ? Math.sin(u * Math.PI * 3) * (1 - u) * 28 : (1 - e) * 20; o.alpha *= Math.min(1, u * 3); break;
+      case 'elastic': o.scale *= isIn ? Math.max(0.01, elasticOut(u)) : 0.5 + 0.5 * e; o.alpha *= Math.min(1, u * 4); break;
+      case 'flash': o.alpha *= u >= 1 ? 1 : (Math.floor(u * 9) % 2 ? 1 : 0.15); break;
+      case 'blurZoom': o.blur += (1 - e) * 20; o.scale *= 1 + (1 - e) * 0.5; o.alpha *= u; break;
+      case 'glitch': o.dx += u < 1 ? (hash(Math.floor(u * 30)) - 0.5) * 60 * (1 - u) : 0; o.alpha *= u < 1 ? (hash(Math.floor(u * 30) + 7) < 0.25 ? 0.2 : 1) : 1; break;
     }
   };
   if (T.animIn && T.animIn !== 'none' && local < d) apply(T.animIn, clamp(local / d, 0, 1), true);
@@ -634,6 +645,7 @@ export function textAnim(clip, local) {
   return o;
 }
 const backOut = (u) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2); };
+const elasticOut = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : Math.pow(2, -10 * u) * Math.sin((u * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1);
 
 function fontStr(T, size) { return `${T.italic ? 'italic ' : ''}${T.weight} ${size}px "${T.font}", Inter, sans-serif`; }
 
@@ -732,6 +744,13 @@ function renderText(clip, local, env) {
   } else {
     const at = (i) => { const py = pad + lh * (i + 0.5) + size * 0.1; if (T.align === 'left') return ['left', pad, py]; if (T.align === 'right') return ['right', c.width - pad, py]; return ['center', c.width / 2, py]; };
     const LM = moving ? T.letters : 'none', spd = T.motionSpeed || 1, tt = local * spd;
+    // letter pop-in follows Motion speed, and always finishes by the middle of the clip so long captions stay readable
+    let popStep = 0.09 / spd, popDur = 0.35 / spd;
+    if (ONE_BY_ONE.has(LM)) {
+      const half = clip.duration / 2, lastN = Math.max(0, ...lines.map((l, i) => i * 3 + [...l].length - 1));
+      popDur = Math.min(popDur, half * 0.5);
+      if (lastN > 0 && lastN * popStep + popDur > half) popStep = Math.max(0, (half - popDur) / lastN);
+    }
     // one line, whole or letter by letter (each letter gets its own little transform)
     const line = (g, l, i, draw) => {
       const [al, px, py] = at(i);
@@ -743,7 +762,15 @@ function renderText(clip, local, env) {
         if (LM === 'wave') dy = Math.sin(tt * 4 - n * 0.6) * size * 0.12;
         else if (LM === 'bounce') dy = -Math.abs(Math.sin(tt * 3 - n * 0.5)) * size * 0.2;
         else if (LM === 'swing') rot = Math.sin(tt * 3 - n * 0.7) * 0.18;
-        else if (LM === 'popIn') { const u = clamp((local - n * 0.09) / 0.35, 0, 1); sc = u < 1 ? backOut(u) : 1; a = Math.min(1, u * 3); }
+        else if (LM === 'popIn') { const u = clamp((local - n * popStep) / popDur, 0, 1); sc = u < 1 ? backOut(u) : 1; a = Math.min(1, u * 3); }
+        else if (LM === 'dropIn') { const u = clamp((local - n * popStep) / popDur, 0, 1); dy = -(1 - bounceOut(u)) * size * 1.2; a = Math.min(1, u * 4); }
+        else if (LM === 'spinIn') { const u = clamp((local - n * popStep) / popDur, 0, 1), e = 1 - Math.pow(1 - u, 3); rot = (1 - e) * -Math.PI * 1.5; sc = 0.2 + 0.8 * e; a = Math.min(1, u * 3); }
+        else if (LM === 'riseIn') { const u = clamp((local - n * popStep) / popDur, 0, 1), e = 1 - Math.pow(1 - u, 3); dy = (1 - e) * size * 0.6; a = u; }
+        else if (LM === 'float') dy = Math.sin(tt * 1.6 - n * 0.35) * size * 0.07;
+        else if (LM === 'jelly') sc = 1 + Math.sin(tt * 6 - n * 0.8) * 0.12;
+        else if (LM === 'shake') { dy = (hash(Math.floor(tt * 14) * 13 + n) - 0.5) * size * 0.08; rot = (hash(Math.floor(tt * 14) * 7 + n) - 0.5) * 0.15; }
+        else if (LM === 'flicker') a = hash(Math.floor(tt * 10) * 31 + n) < 0.12 ? 0.25 : 1;
+        else if (LM === 'zigzag') dy = (n % 2 ? 1 : -1) * Math.sin(tt * 3) * size * 0.1;
         if (a > 0.01 && sc > 0.01) { g.save(); g.globalAlpha *= a; g.translate(mid, py + dy); g.rotate(rot); g.scale(sc, sc); draw(ch, 0, 0); g.restore(); }
         cx += cw[k];
       });
