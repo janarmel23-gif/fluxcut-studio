@@ -8,19 +8,32 @@ export const ANIM_LABELS = {
   flash: 'Flash', dazzle: 'Dazzle', glitch: 'Glitch', shakeIn: 'Shake', jelly: 'Jelly',
   wipeLeft: 'Wipe →', wipeRight: 'Wipe ←', wipeUp: 'Wipe ↑', wipeDown: 'Wipe ↓', circleOpen: 'Circle', diamondOpen: 'Diamond',
   flipX: 'Flip ↔', flipY: 'Flip ↕', turn3d: '3D Turn',
+  rollLeft: 'Roll in (left)', rollRight: 'Roll in (right)', zoomSpin: 'Zoom spin', elastic: 'Elastic', squash: 'Squash & stretch', stretchIn: 'Stretch up', skate: 'Skate', whip: 'Whip pan', zoomBlur: 'Zoom blur', slideBounce: 'Slide & bounce', tilt: 'Tilt', fallIn: 'Fall in', grow: 'Grow from bottom',
+  glowIn: 'Glow', strobeIn: 'Strobe', rgbIn: 'RGB split',
+  barnDoor: 'Barn door ↔', splitV: 'Split ↕', clockWipe: 'Clock wipe', blinds: 'Blinds', stripesIn: 'Stripes', heartOpen: 'Heart', starOpen: 'Star', cornerWipe: 'Corner wipe',
+  swingDoor: 'Swing door', tumble: 'Tumble', cubeTurn: 'Cube turn', foldIn: 'Fold',
+  earthquake: 'Earthquake', wobbleIn: 'Wobble',
 };
 export const ANIM_GROUPS = [
   ['Basic', ['fade', 'zoomIn', 'zoomOut', 'pop', 'rise', 'drop', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'spin', 'twist', 'bounce', 'swing', 'blur']],
-  ['Light', ['flash', 'dazzle']], ['Glitch', ['glitch']], ['Mask', ['wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'circleOpen', 'diamondOpen']],
-  ['3D', ['flipX', 'flipY', 'turn3d']], ['Vibration', ['shakeIn', 'jelly']],
+  ['Dynamic', ['rollLeft', 'rollRight', 'zoomSpin', 'elastic', 'squash', 'stretchIn', 'skate', 'whip', 'zoomBlur', 'slideBounce', 'tilt', 'fallIn', 'grow']],
+  ['Light', ['flash', 'dazzle', 'glowIn', 'strobeIn']], ['Glitch', ['glitch', 'rgbIn']],
+  ['Mask', ['wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'circleOpen', 'diamondOpen', 'barnDoor', 'splitV', 'clockWipe', 'blinds', 'stripesIn', 'heartOpen', 'starOpen', 'cornerWipe']],
+  ['3D', ['flipX', 'flipY', 'turn3d', 'swingDoor', 'tumble', 'cubeTurn', 'foldIn']], ['Vibration', ['shakeIn', 'jelly', 'earthquake', 'wobbleIn']],
 ];
 export const COMBO_LABELS = {
   pendulum: 'Pendulum', swingDrop: 'Pendulum 2', bounce: 'Bounce', zoomBeat: 'Zoom beat', heartbeat: 'Heartbeat', rock: 'Rock', floatSpin: 'Float', smaller: 'Smaller', pushIn: 'Push in',
   flipLoop: 'Flip loop', jellyLoop: 'Jelly', stretch: 'Stretch', spinFall: 'Spin fall', fallRight: 'Fall right', camPan: 'Camera pan', camOrbit: 'Camera orbit', shakeLoop: 'Handheld shake',
+  spinLoop: 'Spin forever', breathe: 'Breathe', hover: 'Hover', wave: 'Wave side to side', wobble: 'Wobble', tiltLoop: 'Tilt back & forth', popLoop: 'Pop beat', zigzag: 'Zigzag', figure8: 'Figure 8', swingWide: 'Big swing', dutch: 'Dutch angle',
+  kenBurnsIn: 'Ken Burns in', kenBurnsOut: 'Ken Burns out', panLeft: 'Pan left', panRight: 'Pan right', panUp: 'Pan up', zoomInSlow: 'Slow push in', zoomOutSlow: 'Slow pull out',
+  earthquakeLoop: 'Earthquake', glitchLoop: 'Glitch jumps', strobeLoop: 'Strobe flash', dropBounce: 'Drop & bounce', riseAway: 'Rise away', shrinkAway: 'Shrink away',
 };
 export const COMBO_GROUPS = [
   ['Basic', ['pendulum', 'swingDrop', 'bounce', 'zoomBeat', 'heartbeat', 'rock', 'floatSpin', 'smaller', 'pushIn']],
-  ['3D', ['flipLoop', 'jellyLoop', 'stretch']], ['Fall', ['spinFall', 'fallRight']], ['Cam Motion', ['camPan', 'camOrbit', 'shakeLoop']],
+  ['Loop', ['spinLoop', 'breathe', 'hover', 'wave', 'wobble', 'tiltLoop', 'popLoop', 'zigzag', 'figure8', 'swingWide', 'dutch']],
+  ['3D', ['flipLoop', 'jellyLoop', 'stretch']], ['Fall', ['spinFall', 'fallRight', 'dropBounce', 'riseAway', 'shrinkAway']],
+  ['Ken Burns', ['kenBurnsIn', 'kenBurnsOut', 'panLeft', 'panRight', 'panUp', 'zoomInSlow', 'zoomOutSlow']],
+  ['Cam Motion', ['camPan', 'camOrbit', 'shakeLoop', 'earthquakeLoop']], ['Flash', ['glitchLoop', 'strobeLoop']],
 ];
 
 // Filters library (CapCut-style Filters tab): a named look + intensity. f = CSS filter, tint/tintA =

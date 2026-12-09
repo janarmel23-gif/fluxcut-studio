@@ -189,6 +189,7 @@ export function exportDialog(initialTab = 'video') {
         const isDefault = (st.format === 'mp4' && st.codec === 'h264') || (st.format === 'webm' && st.codec === 'vp9');
         const writable = st.disk ? await pickSaveFile(safe, st.format, st.format === 'mp4' ? 'video/mp4' : 'video/webm') : null;
         const blob = await exportVideo({ project: proj || undefined, format: st.format, codec: isDefault && !st.alpha ? undefined : st.codec, quality: st.quality, alpha: st.alpha && st.format === 'webm', width: w, height: hh, fps: Number(st.fps), bitrate: bitrate(), t0, t1, includeAudio: st.audio, writable, signal: ctrl.signal, onProgress });
+        document.dispatchEvent(new CustomEvent('fc:exported'));
         if (blob) { downloadBlob(blob, `${safe}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`); toast(`Exported ${(blob.size / 1e6).toFixed(1)} MB`, 'ok'); }
         else toast('Video saved to disk', 'ok');
         return true;

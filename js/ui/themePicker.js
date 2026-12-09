@@ -5,7 +5,7 @@ import { store } from '../core/store.js';
 import { newClip, newTrack, projectDuration } from '../core/model.js';
 import * as ops from '../core/ops.js';
 import { renderFrame, clearTextCache } from '../engine/renderer.js';
-import { THEMES } from '../engine/themes.js';
+import { THEMES, THEME_CATS } from '../engine/themes.js';
 import { modal, toast } from './common.js';
 import { ensureFont } from '../core/fonts.js';
 
@@ -26,6 +26,8 @@ export function themeClips(key, mode, W, H, words = [], start = 0, dur = 5) {
   return [layer('bg'), layer('overlay'), { kind: 'text', clip: title }, { kind: 'text', clip: sub }];
 }
 
+// previews are drawn only once they scroll into view (there are 200+ themes)
+const lazy = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { lazy.unobserve(e.target); e.target._show?.(); } }, { rootMargin: '300px' });
 /** Live preview of a theme as a title card; hover to play. */
 function themeCard(key, { getWords = () => [], onPick, compact = false } = {}) {
   const T = THEMES[key];
@@ -47,10 +49,11 @@ function themeCard(key, { getWords = () => [], onPick, compact = false } = {}) {
     onpointerleave: () => { cancelAnimationFrame(raf); raf = 0; draw(1.6); },
   }, h('div.txt-stage', cv), h('div.txt-nm', `${T.emoji} ${T.name}`),
   h('div.theme-btns', btn('🖼 Background', 'bg', 'A moving background behind your photos (fills the black bars around them)'), btn('✨ Overlay', 'overlay', 'See-through decorations on top of your photos'), btn('🎬 Title card', 'card', 'Background + decorations + your words, as a 5 s title')));
-  el._refresh = () => { build(); if (!raf) draw(1.6); };
+  let seen = false;
+  el._refresh = () => { if (!seen) return; build(); if (!raf) draw(1.6); };
   el._stop = () => { cancelAnimationFrame(raf); raf = 0; };
-  draw(1.6);
-  Promise.all([ensureFont(T.title.font, T.title.weight || 400), ensureFont(T.sub.font, T.sub.weight || 400)]).then(() => el._refresh()).catch(() => {});
+  el._show = () => { if (seen) return; seen = true; draw(1.6); Promise.all([ensureFont(T.title.font, T.title.weight || 400), ensureFont(T.sub.font, T.sub.weight || 400)]).then(() => el._refresh()).catch(() => {}); };
+  lazy.observe(el);
   return el;
 }
 
@@ -86,15 +89,29 @@ export function openThemePicker() {
   const i2 = h('input.txt-words.second', { type: 'text', placeholder: 'Second line (optional), e.g. from our family', maxlength: 160 });
   for (const i of [i1, i2]) i.addEventListener('keydown', (e) => e.stopPropagation());
   const note = h('div.small.muted', 'Each theme has three ways to use it: 🖼 Background behind your photos · ✨ Overlay of moving decorations on top · 🎬 Title card with your words. Hover a theme to see it move.');
-  let close = () => {};
-  const cards = Object.keys(THEMES).map((k) => themeCard(k, { getWords: () => [i1.value, i2.value], onPick: (key, mode) => { const w = [i1.value, i2.value]; cards.forEach((c) => c._stop()); close(); insertTheme(key, mode, w); } }));
+  let close = () => {}, cat = 'all', q = '';
+  const keys = Object.keys(THEMES);
+  const cards = keys.map((k) => { const c = themeCard(k, { getWords: () => [i1.value, i2.value], onPick: (key, mode) => { const w = [i1.value, i2.value]; cards.forEach((x) => x._stop()); close(); insertTheme(key, mode, w); } }); c._key = k; return c; });
   let tm = 0;
   for (const i of [i1, i2]) i.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => cards.forEach((c) => c._refresh()), 150); });
-  const body = h('div.txt-picker', i1, i2, note, h('div.txt-grid.theme-grid', cards));
+  const search = h('input.design-search', { type: 'search', placeholder: `🔎 Search ${keys.length} themes: christmas, snow, gold, birthday, night…` });
+  search.addEventListener('keydown', (e) => e.stopPropagation());
+  const count = h('span.small.muted');
+  const chips = h('div.design-chips');
+  const counts = Object.fromEntries(THEME_CATS.map((c) => [c, keys.filter((k) => THEMES[k].cat === c).length]));
+  const filter = () => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean); let n = 0;
+    for (const c of cards) { const T = THEMES[c._key], text = `${T.name} ${T.cat || ''} ${T.tags || ''} ${(T.words || []).join(' ')}`.toLowerCase(); const ok = (cat === 'all' || T.cat === cat) && words.every((w) => text.includes(w)); c.style.display = ok ? '' : 'none'; if (ok) n++; }
+    count.textContent = `${n} theme${n === 1 ? '' : 's'}`;
+  };
+  const renderChips = () => { chips.innerHTML = ''; for (const [k, label] of [['all', `All (${keys.length})`], ...THEME_CATS.filter((c) => counts[c]).map((c) => [c, `${c === 'Christmas' ? '🎄 ' : ''}${c} (${counts[c]})`])]) chips.append(h('button.btn.small' + (cat === k ? '.on' : ''), { onclick: () => { cat = k; renderChips(); filter(); } }, label)); };
+  search.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => { q = search.value.trim(); if (q && cat !== 'all') { cat = 'all'; renderChips(); } filter(); }, 150); });
+  renderChips(); filter();
+  const body = h('div.txt-picker', i1, i2, note, h('div.row', { style: { gap: '6px', margin: '6px 0' } }, search, count), chips, h('div.txt-grid.theme-grid', cards));
   modal('🎨 Themes & backgrounds', body, [{ label: 'Close' }], { width: 'min(1040px, 96vw)', onOpen: (bg, c) => { close = c; } }).then(() => cards.forEach((c) => c._stop()));
 }
 
 /** Small cards for the Library. */
 export function themeLibraryCards() {
-  return Object.keys(THEMES).map((k) => themeCard(k, { compact: true, onPick: (key, mode) => insertTheme(key, mode) }));
+  return Object.keys(THEMES).filter((k) => THEMES[k].cat !== 'More backgrounds').map((k) => themeCard(k, { compact: true, onPick: (key, mode) => insertTheme(key, mode) }));
 }

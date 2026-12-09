@@ -21,6 +21,7 @@ import { initInspector } from './inspector.js';
 import { initGraph } from './graph.js';
 import { initMixer } from './mixer.js';
 import { initAIPanel } from './aiPanel.js';
+import { initAIEditorPanel } from './aiEditorPanel.js';
 import { initLibrary } from './library.js';
 import { openTextPicker, insertText } from './textPicker.js';
 import { openThemePicker } from './themePicker.js';
@@ -214,12 +215,12 @@ function buildLeft() {
   const left = document.getElementById('left');
   const tabs = h('div.tabs.left-tabs');
   const bodies = {};
-  for (const [k, label] of [['media', 'Media'], ['ai', '✨ AI'], ['director', '🎬 Director'], ['highlights', '🎮 Highlights'], ['tutorial', '🎓 Tutorial'], ['library', 'Library']]) {
+  for (const [k, label] of [['media', 'Media'], ['aieditor', '🤖 AI Editor'], ['ai', '✨ AI'], ['director', '🎬 Director'], ['highlights', '🎮 Highlights'], ['tutorial', '🎓 Tutorial'], ['library', 'Library']]) {
     leftTabs[k] = h('button', { onclick: () => showLeft(k) }, label); tabs.appendChild(leftTabs[k]);
     bodies[k] = h('div.tab-body.hidden', { style: { display: 'flex', flexDirection: 'column' } });
   }
   left.append(tabs, ...Object.values(bodies));
-  initMediaBin(bodies.media); initAIPanel(bodies.ai); initDirectorPanel(bodies.director); initHighlightsPanel(bodies.highlights); initTutorialPanel(bodies.tutorial); initLibrary(bodies.library);
+  initMediaBin(bodies.media); initAIEditorPanel(bodies.aieditor); initAIPanel(bodies.ai); initDirectorPanel(bodies.director); initHighlightsPanel(bodies.highlights); initTutorialPanel(bodies.tutorial); initLibrary(bodies.library);
   leftTabs._bodies = bodies;
   showLeft('media');
 }

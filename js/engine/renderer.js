@@ -253,6 +253,30 @@ function comboAnim(m, style, t, dur, sp, a, env) {
     case 'camOrbit': m.s *= 1 + 0.1 * a; m.dx += 60 * a * k * Math.cos(TAU * 0.3 * sp * t); m.dy += 40 * a * k * Math.sin(TAU * 0.3 * sp * t); break;
     case 'shakeLoop': m.dx += noise1(t * 8 * sp) * 30 * a * k; m.dy += noise1(t * 8 * sp + 50) * 30 * a * k; break;
     case 'floatSpin': m.dy += 30 * a * k * Math.sin(TAU * 0.5 * sp * t); m.drot += 8 * a * Math.sin(TAU * 0.25 * sp * t); break;
+    case 'spinLoop': m.drot += 360 * 0.25 * sp * t * a; break;
+    case 'breathe': m.s *= 1 + 0.05 * a * Math.sin(TAU * 0.25 * sp * t); break;
+    case 'hover': m.dy += 18 * a * k * Math.sin(TAU * 0.4 * sp * t); break;
+    case 'wave': m.dx += 40 * a * k * Math.sin(TAU * 0.5 * sp * t); break;
+    case 'wobble': m.drot += 4 * a * Math.sin(TAU * 2 * sp * t); m.s *= 1 + 0.02 * a * Math.sin(TAU * 2 * sp * t + 1); break;
+    case 'tiltLoop': m.drot += 8 * a * Math.sin(TAU * 0.35 * sp * t); break;
+    case 'popLoop': m.s *= 1 + 0.12 * a * Math.max(0, 1 - ((sp * t) % 1) * 4); break;
+    case 'zigzag': { const ph = (sp * t * 1.5) % 1; m.dx += (ph < 0.5 ? ph * 4 - 1 : 3 - ph * 4) * 40 * a * k; break; }
+    case 'figure8': m.dx += 50 * a * k * Math.sin(TAU * 0.3 * sp * t); m.dy += 25 * a * k * Math.sin(TAU * 0.6 * sp * t); break;
+    case 'swingWide': m.drot += 25 * a * Math.sin(TAU * 0.4 * sp * t); break;
+    case 'dutch': m.drot += 8 * a; m.s *= 1 + 0.1 * a; break;
+    case 'kenBurnsIn': m.s *= 1 + 0.18 * a * u; m.dx += 40 * a * k * u; m.dy -= 25 * a * k * u; break;
+    case 'kenBurnsOut': m.s *= 1 + 0.18 * a * (1 - u); m.dx -= 40 * a * k * (1 - u); m.dy += 25 * a * k * (1 - u); break;
+    case 'panLeft': m.s *= 1 + 0.15 * a; m.dx += (0.5 - u) * 0.12 * env.W * a; break;
+    case 'panRight': m.s *= 1 + 0.15 * a; m.dx -= (0.5 - u) * 0.12 * env.W * a; break;
+    case 'panUp': m.s *= 1 + 0.15 * a; m.dy += (0.5 - u) * 0.12 * env.H * a; break;
+    case 'zoomInSlow': m.s *= 1 + 0.12 * a * u; break;
+    case 'zoomOutSlow': m.s *= 1 + 0.12 * a * (1 - u); break;
+    case 'earthquakeLoop': { const burst = Math.pow(Math.max(0, Math.sin(TAU * 0.4 * sp * t)), 6); m.dx += noise1(t * 25) * 50 * a * k * burst; m.dy += noise1(t * 25 + 40) * 50 * a * k * burst; m.drot += noise1(t * 20 + 9) * 3 * a * burst; break; }
+    case 'glitchLoop': { const f = Math.floor(t * 12 * sp), on = hash(f * 3.1) < 0.18 * a; if (on) { px(m).glitch = Math.max(px(m).glitch, 0.7 * a); m.dx += (hash(f) - 0.5) * 40 * k; } break; }
+    case 'strobeLoop': { const ph = (t * sp * 2) % 1; if (ph < 0.12) px(m).flash = Math.max(px(m).flash, 0.7 * a * (1 - ph / 0.12)); break; }
+    case 'dropBounce': { const P = 1.6 / sp, ph = (t % P) / P; m.dy -= (1 - bounceOut(ph)) * 120 * a * k; break; }
+    case 'riseAway': m.dy -= 220 * a * k * u * u; m.alpha *= 1 - 0.5 * u * u * a; break;
+    case 'shrinkAway': m.s *= 1 - 0.6 * a * u * u; m.alpha *= 1 - 0.3 * u * a; break;
   }
 }
 /** Pixel part of clip animations (flash, glitch, mask wipes), run on the clip's own canvas. */
@@ -277,6 +301,14 @@ export function applyAnimPx(c, P, time) {
       case 'wipeUp': ctx.rect(0, hh * (1 - u), w, hh * u); break;
       case 'wipeDown': ctx.rect(0, 0, w, hh * u); break;
       case 'diamondOpen': { const r = u * (w + hh) / 2; ctx.moveTo(w / 2, hh / 2 - r); ctx.lineTo(w / 2 + r, hh / 2); ctx.lineTo(w / 2, hh / 2 + r); ctx.lineTo(w / 2 - r, hh / 2); ctx.closePath(); break; }
+      case 'barnDoor': ctx.rect(w / 2 * (1 - u), 0, w * u, hh); break;
+      case 'splitV': ctx.rect(0, hh / 2 * (1 - u), w, hh * u); break;
+      case 'clockWipe': { const R = Math.hypot(w, hh); ctx.moveTo(w / 2, hh / 2); ctx.arc(w / 2, hh / 2, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * u); ctx.closePath(); break; }
+      case 'blinds': { const n = 8, bh = hh / n; for (let k = 0; k < n; k++) ctx.rect(0, k * bh, w, bh * u); break; }
+      case 'stripesIn': { const n = 10, bw = w / n; for (let k = 0; k < n; k++) { const v = Math.max(0, Math.min(1, u * 1.6 - (k / n) * 0.6)); ctx.rect(k * bw, 0, bw, hh * v); } break; }
+      case 'heartOpen': { const s = u * Math.hypot(w, hh) * 0.9, x = w / 2, y = hh / 2; ctx.moveTo(x, y + s * 0.35); ctx.bezierCurveTo(x - s * 0.6, y - s * 0.05, x - s * 0.35, y - s * 0.55, x, y - s * 0.2); ctx.bezierCurveTo(x + s * 0.35, y - s * 0.55, x + s * 0.6, y - s * 0.05, x, y + s * 0.35); break; }
+      case 'starOpen': { const R = u * Math.hypot(w, hh) * 0.85; for (let k = 0; k < 10; k++) { const rr = k % 2 ? R * 0.5 : R, an = -Math.PI / 2 + (k * Math.PI) / 5; ctx.lineTo(w / 2 + Math.cos(an) * rr, hh / 2 + Math.sin(an) * rr); } ctx.closePath(); break; }
+      case 'cornerWipe': { const d = u * (w + hh) * 1.02; ctx.moveTo(0, 0); ctx.lineTo(Math.min(d, w), 0); if (d > w) ctx.lineTo(w, d - w); ctx.lineTo(d > hh ? d - hh : 0, Math.min(d, hh)); if (d > hh) ctx.lineTo(0, hh); ctx.closePath(); break; }
       default: ctx.arc(w / 2, hh / 2, Math.max(0.1, u * Math.hypot(w, hh) / 2), 0, Math.PI * 2);
     }
     ctx.fill(); ctx.restore();
@@ -306,6 +338,29 @@ function clipAnim(m, style, lin, env) {
     case 'glitch': px(m).glitch = Math.max(px(m).glitch, r); m.dx += (hash(Math.floor(lin * 24)) - 0.5) * env.H * 0.08 * r; m.alpha *= Math.min(1, lin * 8); break;
     case 'shakeIn': m.dx += Math.sin(lin * 60) * env.H * 0.04 * r; m.dy += Math.cos(lin * 47) * env.H * 0.025 * r; m.alpha *= fadeIn; break;
     case 'jelly': { const w = Math.sin(lin * 22) * 0.35 * r; m.kx *= 1 + w; m.ky *= 1 - w; m.alpha *= fadeIn; break; }
+    case 'rollLeft': m.dx -= env.W * 0.6 * r; m.drot -= 360 * r; m.alpha *= fadeIn; break;
+    case 'rollRight': m.dx += env.W * 0.6 * r; m.drot += 360 * r; m.alpha *= fadeIn; break;
+    case 'zoomSpin': m.s *= 0.1 + 0.9 * q; m.drot += 540 * r; m.alpha *= fadeIn; break;
+    case 'elastic': m.s *= Math.max(0.01, elasticOut(lin)); m.alpha *= Math.min(1, lin * 5); break;
+    case 'squash': { const b = bounceOut(lin); m.dy -= env.H * 0.4 * (1 - b); const land = Math.max(0, 1 - Math.abs(lin - 0.36) * 12) + Math.max(0, 1 - Math.abs(lin - 0.73) * 14) * 0.5; m.kx *= 1 + 0.25 * land; m.ky *= 1 - 0.22 * land; m.alpha *= Math.min(1, lin * 6); break; }
+    case 'stretchIn': m.ky *= Math.max(0.01, backOut(lin)); m.dy += env.H * 0.1 * r; m.alpha *= fadeIn; break;
+    case 'skate': m.dx -= env.W * 0.5 * r; m.drot -= 18 * r; m.alpha *= fadeIn; break;
+    case 'whip': m.dx += env.W * 0.9 * Math.pow(r, 2) * (lin < 1 ? 1 : 0); m.blur += 30 * r; m.alpha *= Math.min(1, lin * 4); break;
+    case 'zoomBlur': m.s *= 1 + 1.2 * r; m.blur += 30 * r; m.alpha *= q; break;
+    case 'slideBounce': m.dx += env.W * 0.6 * (1 - bounceOut(lin)); m.alpha *= Math.min(1, lin * 5); break;
+    case 'tilt': m.drot += 25 * r; m.dy += env.H * 0.05 * r; m.alpha *= q; break;
+    case 'fallIn': m.dy -= env.H * 0.8 * Math.pow(r, 2); m.drot += 20 * r; m.alpha *= fadeIn; break;
+    case 'grow': m.ky *= Math.max(0.01, q); m.dy += env.H * 0.25 * r; m.alpha *= fadeIn; break;
+    case 'glowIn': px(m).flash = Math.max(px(m).flash, r * 0.6); m.blur += 18 * r; m.alpha *= q; break;
+    case 'strobeIn': px(m).flash = Math.max(px(m).flash, Math.floor(lin * 10) % 2 ? r : 0); m.alpha *= Math.floor(lin * 10) % 2 || lin > 0.95 ? 1 : 0.2; break;
+    case 'rgbIn': px(m).glitch = Math.max(px(m).glitch, r * 0.8); m.s *= 1 + 0.1 * r; m.alpha *= Math.min(1, lin * 5); break;
+    case 'swingDoor': m.kx *= Math.max(0.01, q); m.dx -= env.W * 0.25 * r; m.alpha *= fadeIn; break;
+    case 'tumble': m.ky *= Math.max(0.01, Math.abs(Math.cos(r * Math.PI))); m.drot += 90 * r; m.alpha *= fadeIn; break;
+    case 'cubeTurn': m.kx *= Math.max(0.01, q); m.dx += env.W * 0.35 * r; m.s *= 0.85 + 0.15 * q; m.alpha *= fadeIn; break;
+    case 'foldIn': m.ky *= Math.max(0.01, q); m.kx *= 0.6 + 0.4 * q; m.alpha *= fadeIn; break;
+    case 'earthquake': m.dx += Math.sin(lin * 80) * env.H * 0.06 * r; m.dy += Math.cos(lin * 67) * env.H * 0.05 * r; m.drot += Math.sin(lin * 53) * 4 * r; m.alpha *= fadeIn; break;
+    case 'wobbleIn': m.drot += Math.sin(lin * 18) * 14 * r; m.s *= 0.8 + 0.2 * q; m.alpha *= fadeIn; break;
+    case 'barnDoor': case 'splitV': case 'clockWipe': case 'blinds': case 'stripesIn': case 'heartOpen': case 'starOpen': case 'cornerWipe':
     case 'wipeLeft': case 'wipeRight': case 'wipeUp': case 'wipeDown': case 'circleOpen': case 'diamondOpen': {
       const P = px(m); if (!P.wipe || q < P.wipe.u) P.wipe = { u: q, dir: style }; break; }
     case 'flipX': m.kx *= Math.max(0.01, Math.sin(q * Math.PI / 2)); m.alpha *= fadeIn; break;

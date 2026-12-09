@@ -53,12 +53,15 @@ export async function analyzeVideo(asset, onProgress = () => {}) {
   const r = await ensureRuntime(asset); if (!r.url) return null;
   const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = r.url;
   await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; });
+  // recorder WebM files report an unknown length (NaN / Infinity) until played through: use the length found at import
+  const D = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : asset.duration;
+  if (!(D > 0) || !Number.isFinite(D)) return null;
   const W = 64, H = Math.max(16, Math.round((64 * v.videoHeight) / v.videoWidth));
   const c = canvas(W, H), x = c.getContext('2d', { willReadFrequently: true });
-  const step = clamp(v.duration / 120, 0.25, 1);
+  const step = clamp(D / 120, 0.25, 1);
   const samples = []; let prev = null;
   let faceDet = null; try { if ('FaceDetector' in window) faceDet = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 1 }); } catch {}
-  for (let t = 0.05; t < v.duration; t += step) {
+  for (let t = 0.05; t < D; t += step) {
     await seekExact(v, t);
     x.drawImage(v, 0, 0, W, H);
     const d = x.getImageData(0, 0, W, H).data;
@@ -82,7 +85,7 @@ export async function analyzeVideo(asset, onProgress = () => {}) {
     if (faceDet) { try { const f = await faceDet.detect(c); if (f[0]) { const b = f[0].boundingBox; cx = (b.x + b.width / 2) / W; cy = (b.y + b.height / 2) / H; } } catch { faceDet = null; } }
     samples.push({ t: Math.round(t * 100) / 100, motion: motion / n, bright: br, sharp: sharp / n, cx, cy });
     prev = lum;
-    onProgress(t / v.duration);
+    onProgress(t / D);
   }
   v.removeAttribute('src'); v.load();
   // shot boundaries: motion spikes vs local median
@@ -92,13 +95,13 @@ export async function analyzeVideo(asset, onProgress = () => {}) {
     const med = loc[Math.floor(loc.length / 2)] || 0;
     if (samples[i].motion > Math.max(0.09, med * 3.2)) { shots.push([s0, samples[i].t]); s0 = samples[i].t; }
   }
-  shots.push([s0, v.duration]);
+  shots.push([s0, D]);
   const scoreRange = (a, b) => {
     const ss = samples.filter((s) => s.t >= a && s.t < b); if (!ss.length) return 0;
     const m = ss.reduce((q, s) => q + s.motion, 0) / ss.length, sh = ss.reduce((q, s) => q + s.sharp, 0) / ss.length, bri = ss.reduce((q, s) => q + s.bright, 0) / ss.length;
     return m * 6 + sh * 8 + (1 - Math.abs(bri - 0.5) * 1.6) * 0.4;
   };
-  return { samples, shots: shots.map(([a, b]) => ({ s: a, e: b, score: scoreRange(a, b) })), duration: v.duration, width: v.videoWidth, height: v.videoHeight, scoreRange: null };
+  return { samples, shots: shots.map(([a, b]) => ({ s: a, e: b, score: scoreRange(a, b) })), duration: D, width: v.videoWidth, height: v.videoHeight, scoreRange: null };
 }
 
 export function scoreSegment(analysis, a, b) {
@@ -110,7 +113,8 @@ export function scoreSegment(analysis, a, b) {
 /** Ensure cached analyses on the asset (stored in project → persisted). */
 export async function getAnalysis(store, asset, kind, onProgress) {
   const key = kind === 'audio' ? 'audioAnalysis' : 'videoAnalysis';
-  if (asset[key]) return asset[key];
+  const ok = (r) => r && (kind === 'audio' || (r.shots?.length && r.shots.every((s) => Number.isFinite(s.e)) && r.samples?.length)); // redo broken old video analyses
+  if (ok(asset[key])) return asset[key];
   const res = kind === 'audio' ? await analyzeAudio(asset) : await analyzeVideo(asset, onProgress);
   if (res) { if (kind === 'audio') delete res.rms; asset[key] = res; store.project.assets[asset.id] && (store.project.assets[asset.id][key] = res); }
   return res;

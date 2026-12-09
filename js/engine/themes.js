@@ -2,6 +2,7 @@
 // top of photos). Everything is drawn with code, stateless in time, so any frame renders the same in
 // preview and export. Original designs.
 import { hash } from '../core/util.js';
+import { moreThemes } from './themesMore.js';
 
 const TAU = Math.PI * 2;
 const rnd = (i, k = 0) => hash(i * 12.9898 + k * 78.233);
@@ -440,6 +441,15 @@ export const THEMES = {
   },
 };
 
+
+// categories for the theme picker, then the Christmas / holiday themes and generated backgrounds
+const CATS = { christmas: 'Christmas', newyear: 'Holidays', birthday: 'Celebrations', valentine: 'Love & family', wedding: 'Love & family', graduation: 'Celebrations', halloween: 'Holidays', fiesta: 'Celebrations', flowers: 'Love & family', summer: 'Nature & seasons', baby: 'Love & family', gold: 'Elegant', aurora: 'Night & space', galaxy: 'Night & space', synthwave: 'Night & space', pastel: 'Modern & fun', ocean: 'Nature & seasons', autumn: 'Nature & seasons', sakura: 'Nature & seasons', lanterns: 'Night & space', geometric: 'Modern & fun', sale: 'Modern & fun', storm: 'Night & space', garden: 'Nature & seasons' };
+for (const [k, c] of Object.entries(CATS)) if (THEMES[k]) THEMES[k].cat = c;
+{
+  const { themes, generated } = moreThemes({ gradient, radialGlow, particles, snowflake, twinkles, star, heart, petal, confettiPiece, balloons, fireworks, sunRays, clouds, pattern, decor, stringLights, goldFrame, pumpkin, stripes, blobs, geoShapes, shootingStars, leaf, auroraBands, waves, synthGrid, bubbles, clear });
+  Object.assign(THEMES, themes, generated);
+}
+export const THEME_CATS = ['Christmas', 'Holidays', 'Celebrations', 'Love & family', 'Nature & seasons', 'Night & space', 'Modern & fun', 'Elegant', 'More backgrounds'];
 
 /** Draw part 'bg' or 'overlay' of a theme into g (w×h px) at time t seconds. */
 export function drawTheme(g, key, part, w, h, t) {
