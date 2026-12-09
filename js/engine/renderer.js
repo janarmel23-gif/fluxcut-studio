@@ -637,6 +637,20 @@ const backOut = (u) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.p
 
 function fontStr(T, size) { return `${T.italic ? 'italic ' : ''}${T.weight} ${size}px "${T.font}", Inter, sans-serif`; }
 
+/** Break lines at spaces so none is wider than maxW (a single long word keeps its own line). */
+function wrapLines(lines, ctx, maxW) {
+  const out = [];
+  for (const line of lines) {
+    if (ctx.measureText(line).width <= maxW) { out.push(line); continue; }
+    let cur = '';
+    for (const w of line.split(/(?<=\s)/)) { // keep the spaces with the words
+      const next = cur + w;
+      if (cur && ctx.measureText(next.trimEnd()).width > maxW) { out.push(cur.trimEnd()); cur = w.trimStart(); } else cur = next;
+    }
+    out.push(cur.trimEnd());
+  }
+  return out;
+}
 function renderText(clip, local, env) {
   const T = clip.text, s = Math.min(2, env.scale * 1.25);
   let lines, words = null, active = -1, chunk = null;
@@ -667,6 +681,8 @@ function renderText(clip, local, env) {
   if (ent && ent.key === key) return ent.src;
   const size = T.size * s, ctx0 = scratch('measure', 4, 4)._ctx;
   ctx0.font = fontStr(T, size); if ('letterSpacing' in ctx0) ctx0.letterSpacing = `${T.letterSpacing * s}px`;
+  // wrap long titles inside the frame (T.wrap = max width in % of the frame; 0 = never wrap)
+  if (clip.type === 'text' && (T.wrap ?? 90) > 0) lines = wrapLines(lines, ctx0, (env.W * ((T.wrap ?? 90) / 100) * s) / Math.max(0.05, (clip.props.scale ? val(clip.props.scale, local) : 100) / 100));
   const lh = size * T.lineHeight, pad = (T.bgOpacity > 0 ? size * 0.35 : size * 0.12) + T.strokeWidth * s + T.shadow * s + ((T.stroke2Width || 0) + (T.extrude || 0)) * s + (T.glow ? size * 0.3 : 0) + (moving && T.letters && T.letters !== 'none' ? size * 0.3 : 0);
   const widths = lines.map((l) => ctx0.measureText(l).width);
   const tw = Math.max(1, ...widths), th = lh * lines.length;

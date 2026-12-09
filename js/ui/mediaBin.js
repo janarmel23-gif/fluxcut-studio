@@ -1,5 +1,5 @@
 // Media bin: import (picker / drag & drop), thumbnails, drag to timeline, asset actions.
-const AI_SEARCH_READY = false; // "✨ Find shot" appears once its window (aiPro.js) is built
+const AI_SEARCH_READY = true; // "✨ Find shot" appears once its window (aiPro.js) is built
 import { h, fmtSec, uid } from '../core/util.js';
 import { store } from '../core/store.js';
 import { importFile, runtime, mediaEvents, ensureRuntime, reconnectMedia, setUseProxies, proxiesOn, thumbAt } from '../engine/media.js';

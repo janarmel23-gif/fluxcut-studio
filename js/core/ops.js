@@ -53,7 +53,40 @@ export function moveTrack(id, dir) {
 }
 
 /** Overwrite-mode: trim/split clips under `c` on the same track. */
+// Titles, captions, shapes and stickers are overlays: they never cut a photo or video on the same track —
+// whichever one is the overlay moves up to a free track, so the text sits on top of the picture.
+const OVERLAY = new Set(['text', 'caption', 'shape']);
+const isOverlay = (c) => OVERLAY.has(c.type);
+const overlaps = (a, b) => clipEnd(a) > b.start + 1e-6 && a.start < clipEnd(b) - 1e-6;
+/** Move an overlay clip to the nearest free track above its own (a new text track if none is free). */
+export function liftAbove(p, c) {
+  const idx = p.tracks.findIndex((t) => t.id === c.trackId);
+  for (let i = idx - 1; i >= 0; i--) {
+    const t = p.tracks[i]; if (t.kind === 'audio' || t.kind === 'adjustment' || t.locked) continue;
+    if (!trackClips(p, t.id).some((o) => o.id !== c.id && overlaps(o, c))) { c.trackId = t.id; return t; }
+  }
+  const t = newTrack('text', `T${p.tracks.filter((x) => x.kind === 'text').length + 1}`);
+  p.tracks.splice(Math.max(0, idx), 0, t); c.trackId = t.id;
+  return t;
+}
+/** A track for a new overlay (title / sticker) from `start`, `dur` long: the nearest free one ABOVE every
+ *  photo or video playing then, so it always shows on top; a new track just above them if none is free. */
+export function overlayTrack(p, start, dur, kind = 'text') {
+  const probe = { start, duration: dur };
+  let top = p.tracks.length; // index of the highest track with a picture under the overlay
+  p.tracks.forEach((t, i) => { if (t.kind !== 'audio' && trackClips(p, t.id).some((o) => !isOverlay(o) && o.type !== 'adjustment' && overlaps(o, probe))) top = Math.min(top, i); });
+  for (let i = Math.min(top, p.tracks.length) - 1; i >= 0; i--) {
+    const t = p.tracks[i]; if (t.locked || !(t.kind === kind || t.kind === 'text' || t.kind === 'video')) continue;
+    if (!trackClips(p, t.id).some((o) => overlaps(o, probe))) return t;
+  }
+  const t = newTrack('text', `T${p.tracks.filter((x) => x.kind === 'text').length + 1}`);
+  p.tracks.splice(top >= p.tracks.length ? 0 : top, 0, t); // nothing under it: titles go to the top
+  return t;
+}
 export function resolveOverlap(p, c) {
+  const hits = trackClips(p, c.trackId).filter((o) => o.id !== c.id && overlaps(o, c));
+  if (isOverlay(c) && hits.some((o) => !isOverlay(o))) { liftAbove(p, c); return resolveOverlap(p, c); }
+  for (const o of hits) if (!isOverlay(c) && isOverlay(o)) liftAbove(p, o);
   for (const o of trackClips(p, c.trackId)) {
     if (o.id === c.id) continue;
     const s = c.start, e = clipEnd(c), os = o.start, oe = clipEnd(o);
@@ -201,8 +234,7 @@ export function addTextClip(presetKey = 'title', at = store.ui.time) {
   const pr = TEXT_PRESETS[presetKey] || TEXT_PRESETS.title;
   let id;
   store.commit(`Add ${pr.name}`, (p) => {
-    let tr = p.tracks.find((t) => t.kind === 'text' && !trackClips(p, t.id).some((c) => c.start < at + 4 && clipEnd(c) > at));
-    if (!tr) tr = addTrackTo(p, 'text');
+    const tr = overlayTrack(p, snapT(at), 4, 'text');
     const c = newClip('text', { trackId: tr.id, start: snapT(at), duration: 4, name: pr.name, text: structuredClone(pr.text) });
     c.props.x.v = pr.x || 0; c.props.y.v = pr.y || 0;
     p.clips[c.id] = c; id = c.id;
@@ -215,7 +247,7 @@ export function addGenerated(type, opts = {}, at = store.ui.time) {
   let id;
   store.commit(`Add ${type}`, (p) => {
     const kind = type === 'adjustment' ? 'adjustment' : 'video';
-    let tr = p.tracks.find((t) => t.kind === kind && !t.locked && !trackClips(p, t.id).some((c) => c.start < at + 5 && clipEnd(c) > at));
+    let tr = OVERLAY.has(type) ? overlayTrack(p, snapT(at), opts.duration || 5, 'video') : p.tracks.find((t) => t.kind === kind && !t.locked && !trackClips(p, t.id).some((c) => c.start < at + 5 && clipEnd(c) > at));
     if (!tr) tr = addTrackTo(p, kind, true);
     const c = newClip(type, { trackId: tr.id, start: snapT(at), duration: opts.duration || 5, name: opts.name || type, ...opts });
     if (type === 'adjustment' && !opts.fx) c.effects.push(newEffect('color'));

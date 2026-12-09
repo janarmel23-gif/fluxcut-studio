@@ -45,7 +45,7 @@ const pro = () => import('./proPanels.js');
 const insp = () => import('./inspectorPro.js');
 const aiPro = () => import('./aiPro.js');
 // The AI windows in aiPro.js are still being built: until then their menu items stay hidden.
-export const AI_PRO_READY = false;
+export const AI_PRO_READY = true;
 const proReady = (items) => (AI_PRO_READY ? items : items.filter((it) => it === '-' || !String(it.action).includes('aiPro('))).filter((it, i, a) => it !== '-' || (i > 0 && a[i - 1] !== '-' && i < a.length - 1));
 const fxUI = () => import('./audioFxUI.js');
 

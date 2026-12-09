@@ -41,7 +41,7 @@ function refresh() { for (const r of refreshers) r(); }
 function signature() {
   const c = store.primaryClip;
   if (!c) { const p = store.project; return 'none' + JSON.stringify(p.settings) + p.master.gainDb; }
-  return [c.id, c.type, c.effects.map((f) => f.id + f.enabled + f.type + (f.data?.preset || '') + (f.data?.shape || '') + (f.data?.cubeName || '') + (f.data?.matteAssetId || '') + (f.data?.mode || '') + (f.data?.style || '') + (f.data?.regions ? JSON.stringify(f.data.regions) : '')).join(), JSON.stringify(c.audio.voice || null), c.audio.vfx || '', c.transitionIn?.type, !!c.transitionIn, c.audio.detached, c.audio.stem, c.uniform, c.fit, c.blend, c.reverse, c.frameBlend, c.props.speed.k?.length, store.ui.selection.size, c.text ? [c.text.fill, c.text.letters, c.text.motion, !!c.text.grad, !!c.text.glow].join(':') : '', c.caption ? c.caption.words.length + c.caption.style : '', c.shape ? c.shape.kind : '', c.solid?.color, c.linkId, c.audio.fadeCurve, c.enabled, proSignature(c), afxSig(c, { clipId: c.id })].join('|');
+  return [c.id, c.type, c.effects.map((f) => f.id + f.enabled + f.type + (f.data?.preset || '') + (f.data?.shape || '') + (f.data?.cubeName || '') + (f.data?.matteAssetId || '') + (f.data?.mode || '') + (f.data?.style || '') + (f.data?.regions ? JSON.stringify(f.data.regions) : '')).join(), JSON.stringify(c.audio.voice || null), c.audio.vfx || '', c.transitionIn?.type, !!c.transitionIn, c.audio.detached, c.audio.stem, c.uniform, c.fit, c.blend, c.reverse, c.frameBlend, c.props.speed.k?.length, store.ui.selection.size, c.text ? [c.text.fill, c.text.letters, c.text.motion, !!c.text.grad, !!c.text.glow, (c.text.wrap ?? 90) > 0].join(':') : '', c.caption ? c.caption.words.length + c.caption.style : '', c.shape ? c.shape.kind : '', c.solid?.color, c.linkId, c.audio.fadeCurve, c.enabled, proSignature(c), afxSig(c, { clipId: c.id })].join('|');
 }
 
 /** Values shown in text / shape controls (not refreshed live, so they rebuild when changed elsewhere). */
@@ -307,6 +307,14 @@ function colorWheels(c, fx, upFx) {
   }
   return wrap;
 }
+/** Center a clip in the frame: x, y or both (keyframed props get a key at the playhead). */
+function centerClip(id, axes) {
+  store.commit(axes === 'xy' ? 'Center' : axes === 'x' ? 'Center horizontally' : 'Center vertically', (p) => {
+    const cl = p.clips[id]; if (!cl) return; const t = store.ui.time - cl.start;
+    if (axes.includes('x')) setV(cl.props.x, t, 0);
+    if (axes.includes('y')) setV(cl.props.y, t, 0);
+  });
+}
 function setV(prop, t, v) { if (prop.k && prop.k.length) { const ex = prop.k.find((k) => Math.abs(k.t - t) < 1 / 120); if (ex) ex.v = v; else { prop.k.push({ t, v, ease: 'linear' }); prop.k.sort((a, b) => a.t - b.t); } } else prop.v = v; }
 
 // ── audio ────────────────────────────────────────────────────────────
@@ -336,6 +344,13 @@ function textPanel(c) {
   const T = c.text; const ut = (label, fn) => { upd(label, (cl) => fn(cl.text)); clearTextCache(c.id); };
   return section(c.type === 'caption' ? 'Caption Style' : 'Text', [
     c.type === 'text' ? textInput(T.content, (v) => ut('Edit text', (t) => (t.content = v)), { multiline: true, rows: 3, live: true }) : null,
+    c.type === 'text' ? field('Position', h('div.row.wrap', { style: { gap: '4px' } },
+      h('button.btn.small', { title: 'Center left–right in the frame', onclick: () => centerClip(c.id, 'x') }, '⬌ Center'),
+      h('button.btn.small', { title: 'Center top–bottom in the frame', onclick: () => centerClip(c.id, 'y') }, '⬍ Middle'),
+      h('button.btn.small.primary', { title: 'Put it in the exact middle of the frame', onclick: () => centerClip(c.id, 'xy') }, '✛ Both'))) : null,
+    c.type === 'text' ? field('Wrap text', h('div.row', checkbox('On', (T.wrap ?? 90) > 0, (v) => ut('Wrap text', (t) => (t.wrap = v ? 90 : 0))),
+      (T.wrap ?? 90) > 0 ? rangeInput(T.wrap ?? 90, 30, 100, 1, (v) => ut('Wrap width', (t) => (t.wrap = v)), 'Wrap width (% of the frame)') : null,
+      (T.wrap ?? 90) > 0 ? h('span.small.muted', `${T.wrap ?? 90}%`) : null)) : null,
     field('Font', selectEl(Object.fromEntries(FONTS.map((f) => [f, f])), T.font, (v) => ut('Font', (t) => (t.font = v)))),
     field('Size / weight', h('div.row', numInput(T.size, (v) => ut('Font size', (t) => (t.size = clamp(v, 6, 600))), { step: 1 }), selectEl({ 400: 'Regular', 500: 'Medium', 600: 'Semi', 700: 'Bold', 800: 'Extra', 900: 'Black' }, String(T.weight), (v) => ut('Weight', (t) => (t.weight = Number(v)))))),
     field('Color', h('div.row', colorInput(T.color, (v) => ut('Text color', (t) => (t.color = v))), checkbox('Italic', T.italic, (v) => ut('Italic', (t) => (t.italic = v))), selectEl({ left: 'Left', center: 'Center', right: 'Right' }, T.align, (v) => ut('Align', (t) => (t.align = v))))),

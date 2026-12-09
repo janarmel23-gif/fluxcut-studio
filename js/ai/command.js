@@ -166,10 +166,26 @@ export const allCommands = () => COMMANDS.map(({ id, title, example, destructive
 export function helpText() { return 'I run on this device — no account needed. Try:\n' + COMMANDS.filter((c) => c.id !== 'help').map((c) => `• ${c.example}  — ${c.title}`).join('\n'); }
 
 /** Run a command line. confirm(msg) is asked before destructive steps. Returns [{clause, ok, result|error}]. */
-export async function runCommand(text, { log = () => {}, progress = () => {}, confirm = async () => true } = {}) {
+export async function runCommand(text, { log = () => {}, progress = () => {}, confirm = async () => true, agent = true } = {}) {
   const steps = parseCommand(text); const out = [];
   if (!steps.length) throw new Error('Type a command, e.g. "remove silences and add captions"');
   const unknown = steps.filter((s) => !s.cmd);
+  // not understood → ask the AI agent (Claude or on-device LLM, if switched on) for a plan of known commands
+  if (unknown.length === steps.length && agent && !/^help$/i.test(text.trim())) {
+    const A = await import('./agent.js');
+    if (A.agentEnabled()) {
+      const plan = await A.planRequest(text, allCommands().filter((c) => c.id !== 'help'), { log, onProgress: (f, m) => { progress(f * 0.2); if (m) log(m); } });
+      if (plan.reply) log('🤖 ' + plan.reply);
+      if (!plan.steps.length) return [{ clause: text, ok: false, error: plan.reply || 'nothing to do' }];
+      log(`Plan: ${plan.steps.map((s, i) => `${i + 1}. ${s}`).join('  ')}`);
+      const all = [];
+      for (let i = 0; i < plan.steps.length; i++) {
+        try { all.push(...(await runCommand(plan.steps[i], { log, confirm, agent: false, progress: (f) => progress(0.2 + ((i + f) / plan.steps.length) * 0.8) }))); }
+        catch (e) { log(`✗ ${plan.steps[i]}: ${e.message}`); all.push({ clause: plan.steps[i], ok: false, error: e.message }); }
+      }
+      return all;
+    }
+  }
   if (unknown.length === steps.length) { const sg = suggest(text, 4); throw new Error(`I didn't get “${unknown[0].raw}”.${sg.length ? ' Try: ' + sg.map((s) => `"${s.example}"`).join(', ') : ' Type "help" to see everything I can do.'}`); }
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
