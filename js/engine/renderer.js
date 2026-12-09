@@ -682,7 +682,7 @@ function renderText(clip, local, env) {
   const size = T.size * s, ctx0 = scratch('measure', 4, 4)._ctx;
   ctx0.font = fontStr(T, size); if ('letterSpacing' in ctx0) ctx0.letterSpacing = `${T.letterSpacing * s}px`;
   // wrap long titles inside the frame (T.wrap = max width in % of the frame; 0 = never wrap)
-  if (clip.type === 'text' && (T.wrap ?? 90) > 0) lines = wrapLines(lines, ctx0, (env.W * ((T.wrap ?? 90) / 100) * s) / Math.max(0.05, (clip.props.scale ? val(clip.props.scale, local) : 100) / 100));
+  if (clip.type === 'text' && (T.wrap ?? 90) > 0) lines = wrapLines(lines, ctx0, (env.W * ((T.wrap ?? 90) / 100) * s) / Math.max(0.05, Math.abs(clip.props.scaleX ? val(clip.props.scaleX, local) : 100) / 100));
   const lh = size * T.lineHeight, pad = (T.bgOpacity > 0 ? size * 0.35 : size * 0.12) + T.strokeWidth * s + T.shadow * s + ((T.stroke2Width || 0) + (T.extrude || 0)) * s + (T.glow ? size * 0.3 : 0) + (moving && T.letters && T.letters !== 'none' ? size * 0.3 : 0);
   const widths = lines.map((l) => ctx0.measureText(l).width);
   const tw = Math.max(1, ...widths), th = lh * lines.length;

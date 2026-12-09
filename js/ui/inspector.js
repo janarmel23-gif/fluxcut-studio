@@ -8,7 +8,7 @@ import { newEffect, clipHasAudio, isVisual, maxDuration } from '../core/model.js
 import * as ops from '../core/ops.js';
 import { section, propRow, field, selectEl, numInput, textInput, colorInput, checkbox, toast, rangeInput } from './common.js';
 import { parseCube } from '../engine/gl.js';
-import { clearTextCache } from '../engine/renderer.js';
+import { clearTextCache, clipGeometry } from '../engine/renderer.js';
 import { MOSAIC_PALETTE_NAMES } from '../engine/mosaic.js';
 import { THEMES } from '../engine/themes.js';
 import { animCard } from './fxPreview.js';
@@ -307,13 +307,67 @@ function colorWheels(c, fx, upFx) {
   }
   return wrap;
 }
-/** Center a clip in the frame: x, y or both (keyframed props get a key at the playhead). */
-function centerClip(id, axes) {
-  store.commit(axes === 'xy' ? 'Center' : axes === 'x' ? 'Center horizontally' : 'Center vertically', (p) => {
-    const cl = p.clips[id]; if (!cl) return; const t = store.ui.time - cl.start;
-    if (axes.includes('x')) setV(cl.props.x, t, 0);
-    if (axes.includes('y')) setV(cl.props.y, t, 0);
+// ── text placement relative to the photo / video under it (or the frame when there is none) ──
+const geoEnv = () => { const p = store.project; return { project: p, assets: p.assets, W: p.settings.width, H: p.settings.height, scale: 1, beats: [] }; };
+/** The topmost photo / video showing under clip `c` at the playhead: its box in frame units, centered coords. */
+function pictureUnder(c) {
+  const p = store.project, t = store.ui.time, myIdx = p.tracks.findIndex((x) => x.id === c.trackId);
+  for (let i = myIdx + 1; i < p.tracks.length; i++) {
+    const tr = p.tracks[i]; if (tr.hidden || tr.kind === 'audio') continue;
+    const o = Object.values(p.clips).find((q) => q.trackId === tr.id && (q.type === 'image' || q.type === 'video') && t >= q.start && t < q.start + q.duration);
+    if (!o) continue;
+    const g = clipGeometry(o, t - o.start, geoEnv()), w = g.cw * Math.abs(g.sx), hh = g.ch * Math.abs(g.sy);
+    const W = p.settings.width, H = p.settings.height;
+    const x0 = Math.max(-W / 2, g.x + g.cx * g.sx - w / 2), x1 = Math.min(W / 2, g.x + g.cx * g.sx + w / 2);
+    const y0 = Math.max(-H / 2, g.y + g.cy * g.sy - hh / 2), y1 = Math.min(H / 2, g.y + g.cy * g.sy + hh / 2);
+    if (x1 - x0 > 10 && y1 - y0 > 10) return { x0, x1, y0, y1 };
+  }
+  return null;
+}
+function refBox(c) { const S = store.project.settings; return pictureUnder(c) || { x0: -S.width / 2, x1: S.width / 2, y0: -S.height / 2, y1: S.height / 2 }; }
+function textHalf(c) { const g = clipGeometry(c, store.ui.time - c.start, geoEnv()); return [g.cw * Math.abs(g.sx) / 2, g.ch * Math.abs(g.sy) / 2]; }
+/** Line the text box up on the left, center or right of the photo under it (text lines follow the same side). */
+function alignClipX(id, side) {
+  const c = store.project.clips[id]; if (!c) return;
+  const b = refBox(c), [hw] = textHalf(c), m = (b.x1 - b.x0) * 0.04;
+  const x = side === 'left' ? b.x0 + m + hw : side === 'right' ? b.x1 - m - hw : (b.x0 + b.x1) / 2;
+  store.commit(side === 'center' ? 'Center text' : `Align text ${side}`, (p) => {
+    const cl = p.clips[id]; setV(cl.props.x, store.ui.time - cl.start, Math.round(x));
+    if (cl.text) cl.text.align = side;
   });
+}
+function alignClipY(id, side) {
+  const c = store.project.clips[id]; if (!c) return;
+  const b = refBox(c), [, hh] = textHalf(c), m = (b.y1 - b.y0) * 0.05;
+  const y = side === 'top' ? b.y0 + m + hh : side === 'bottom' ? b.y1 - m - hh : (b.y0 + b.y1) / 2;
+  store.commit(side === 'middle' ? 'Center text vertically' : `Text to ${side}`, (p) => { const cl = p.clips[id]; setV(cl.props.y, store.ui.time - cl.start, Math.round(y)); });
+}
+function nudgeClip(id, dx, dy) {
+  store.commit('Nudge', (p) => {
+    const cl = p.clips[id]; if (!cl) return; const t = store.ui.time - cl.start;
+    if (dx) setV(cl.props.x, t, Math.round(val(cl.props.x, t) + dx));
+    if (dy) setV(cl.props.y, t, Math.round(val(cl.props.y, t) + dy));
+  });
+}
+/** Set the wrap width so the text fits inside the photo under it, then center it on the photo. */
+function fitWrapToPicture(id) {
+  const c = store.project.clips[id]; if (!c) return;
+  const pic = pictureUnder(c); if (!pic) return toast('No photo or video under this text at the playhead', 'err');
+  const pct = clamp(Math.round(((pic.x1 - pic.x0) * 0.9 / store.project.settings.width) * 100), 20, 100); // wrap % is of the frame, as seen on screen
+  store.commit('Fit text to photo', (p) => { const cl = p.clips[id]; cl.text.wrap = pct; setV(cl.props.x, store.ui.time - cl.start, Math.round((pic.x0 + pic.x1) / 2)); });
+  // a single long word can't wrap: shrink the letters until the widest line fits too (measured after the next draw)
+  const target = (pic.x1 - pic.x0) * 0.92;
+  const shrink = async (tries) => {
+    await new Promise((r) => setTimeout(r, 150));
+    const cl = store.project.clips[id]; if (!cl?.text) return;
+    const w = textHalf(cl)[0] * 2;
+    if (w > target && tries > 0) {
+      const size = Math.max(12, Math.floor(cl.text.size * (target / w) * 0.98));
+      if (size < cl.text.size) { store.commit('Fit text to photo', (p) => { p.clips[id].text.size = size; }); return shrink(tries - 1); }
+    }
+    toast(`Text fits the photo (wrap ${pct}%, size ${store.project.clips[id].text.size})`, 'ok');
+  };
+  shrink(4);
 }
 function setV(prop, t, v) { if (prop.k && prop.k.length) { const ex = prop.k.find((k) => Math.abs(k.t - t) < 1 / 120); if (ex) ex.v = v; else { prop.k.push({ t, v, ease: 'linear' }); prop.k.sort((a, b) => a.t - b.t); } } else prop.v = v; }
 
@@ -344,13 +398,23 @@ function textPanel(c) {
   const T = c.text; const ut = (label, fn) => { upd(label, (cl) => fn(cl.text)); clearTextCache(c.id); };
   return section(c.type === 'caption' ? 'Caption Style' : 'Text', [
     c.type === 'text' ? textInput(T.content, (v) => ut('Edit text', (t) => (t.content = v)), { multiline: true, rows: 3, live: true }) : null,
-    c.type === 'text' ? field('Position', h('div.row.wrap', { style: { gap: '4px' } },
-      h('button.btn.small', { title: 'Center left–right in the frame', onclick: () => centerClip(c.id, 'x') }, '⬌ Center'),
-      h('button.btn.small', { title: 'Center top–bottom in the frame', onclick: () => centerClip(c.id, 'y') }, '⬍ Middle'),
-      h('button.btn.small.primary', { title: 'Put it in the exact middle of the frame', onclick: () => centerClip(c.id, 'xy') }, '✛ Both'))) : null,
-    c.type === 'text' ? field('Wrap text', h('div.row', checkbox('On', (T.wrap ?? 90) > 0, (v) => ut('Wrap text', (t) => (t.wrap = v ? 90 : 0))),
-      (T.wrap ?? 90) > 0 ? rangeInput(T.wrap ?? 90, 30, 100, 1, (v) => ut('Wrap width', (t) => (t.wrap = v)), 'Wrap width (% of the frame)') : null,
-      (T.wrap ?? 90) > 0 ? h('span.small.muted', `${T.wrap ?? 90}%`) : null)) : null,
+    c.type === 'text' ? field('Left / right', h('div.row.wrap', { style: { gap: '4px' } },
+      h('button.btn.small', { title: 'Line the text up on the left side of the photo (or frame)', onclick: () => alignClipX(c.id, 'left') }, '⇤ Left'),
+      h('button.btn.small.primary', { title: 'Center the text left–right on the photo (or frame)', onclick: () => alignClipX(c.id, 'center') }, '⬌ Center'),
+      h('button.btn.small', { title: 'Line the text up on the right side of the photo (or frame)', onclick: () => alignClipX(c.id, 'right') }, 'Right ⇥'),
+      h('button.btn.small', { title: 'Move left a little (hold Shift: more)', onclick: (e) => nudgeClip(c.id, e.shiftKey ? -100 : -20, 0) }, '◀'),
+      h('button.btn.small', { title: 'Move right a little (hold Shift: more)', onclick: (e) => nudgeClip(c.id, e.shiftKey ? 100 : 20, 0) }, '▶'))) : null,
+    c.type === 'text' ? field('Up / down', h('div.row.wrap', { style: { gap: '4px' } },
+      h('button.btn.small', { title: 'Put the text near the top of the photo (or frame)', onclick: () => alignClipY(c.id, 'top') }, '⤒ Top'),
+      h('button.btn.small', { title: 'Center the text top–bottom on the photo (or frame)', onclick: () => alignClipY(c.id, 'middle') }, '⬍ Middle'),
+      h('button.btn.small', { title: 'Put the text near the bottom of the photo (or frame)', onclick: () => alignClipY(c.id, 'bottom') }, 'Bottom ⤓'),
+      h('button.btn.small', { title: 'Move up a little (hold Shift: more)', onclick: (e) => nudgeClip(c.id, 0, e.shiftKey ? -100 : -20) }, '▲'),
+      h('button.btn.small', { title: 'Move down a little (hold Shift: more)', onclick: (e) => nudgeClip(c.id, 0, e.shiftKey ? 100 : 20) }, '▼'),
+      h('button.btn.small', { title: 'Exact middle of the photo (or frame)', onclick: () => { alignClipX(c.id, 'center'); alignClipY(c.id, 'middle'); } }, '✛ Both'))) : null,
+    c.type === 'text' ? field('Wrap text', h('div.row.wrap', { style: { gap: '4px' } }, checkbox('On', (T.wrap ?? 90) > 0, (v) => ut('Wrap text', (t) => (t.wrap = v ? 90 : 0))),
+      (T.wrap ?? 90) > 0 ? rangeInput(T.wrap ?? 90, 20, 100, 1, (v) => ut('Wrap width', (t) => (t.wrap = v)), 'Wrap width (% of the frame)') : null,
+      (T.wrap ?? 90) > 0 ? h('span.small.muted', `${T.wrap ?? 90}%`) : null,
+      h('button.btn.small', { title: 'Wrap the text so it fits inside the photo under it', onclick: () => fitWrapToPicture(c.id) }, '⧉ Fit photo'))) : null,
     field('Font', selectEl(Object.fromEntries(FONTS.map((f) => [f, f])), T.font, (v) => ut('Font', (t) => (t.font = v)))),
     field('Size / weight', h('div.row', numInput(T.size, (v) => ut('Font size', (t) => (t.size = clamp(v, 6, 600))), { step: 1 }), selectEl({ 400: 'Regular', 500: 'Medium', 600: 'Semi', 700: 'Bold', 800: 'Extra', 900: 'Black' }, String(T.weight), (v) => ut('Weight', (t) => (t.weight = Number(v)))))),
     field('Color', h('div.row', colorInput(T.color, (v) => ut('Text color', (t) => (t.color = v))), checkbox('Italic', T.italic, (v) => ut('Italic', (t) => (t.italic = v))), selectEl({ left: 'Left', center: 'Center', right: 'Right' }, T.align, (v) => ut('Align', (t) => (t.align = v))))),
