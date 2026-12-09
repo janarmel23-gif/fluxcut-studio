@@ -156,6 +156,7 @@ function drawOverlay() {
   octx.strokeStyle = '#8b7cf6'; octx.lineWidth = 1.5; octx.beginPath(); S.forEach(([x, y], i) => (i ? octx.lineTo(x, y) : octx.moveTo(x, y))); octx.closePath(); octx.stroke();
   octx.fillStyle = '#fff'; octx.strokeStyle = '#8b7cf6';
   for (const [x, y] of S) { octx.beginPath(); octx.rect(x - 5, y - 5, 10, 10); octx.fill(); octx.stroke(); }
+  if (c.type === 'text') for (const [x, y] of sideHandles(S)) { octx.beginPath(); octx.roundRect ? octx.roundRect(x - 4, y - 11, 8, 22, 4) : octx.rect(x - 4, y - 11, 8, 22); octx.fill(); octx.stroke(); }
   const [rx, ry] = toScreen(...rotH); const top = [(S[0][0] + S[1][0]) / 2, (S[0][1] + S[1][1]) / 2];
   octx.beginPath(); octx.moveTo(top[0], top[1]); octx.lineTo(rx, ry); octx.stroke();
   octx.beginPath(); octx.arc(rx, ry, 6, 0, 7); octx.fill(); octx.stroke();
@@ -163,6 +164,8 @@ function drawOverlay() {
   drawTools(octx);
 }
 
+/** Middle of the left and right edges of the box (screen points): drag them to set a text box's width. */
+const sideHandles = (S) => [[(S[0][0] + S[3][0]) / 2, (S[0][1] + S[3][1]) / 2], [(S[1][0] + S[2][0]) / 2, (S[1][1] + S[2][1]) / 2]];
 function hitGizmo(sx, sy) {
   const c = gizmoClip(); if (!c) return null;
   const k = corners(c);
@@ -170,6 +173,7 @@ function hitGizmo(sx, sy) {
   const [rx, ry] = toScreen(...k.rotH);
   if (Math.hypot(sx - rx, sy - ry) < 9) return { c, mode: 'rotate', k };
   for (let i = 0; i < 4; i++) if (Math.abs(sx - S[i][0]) < 8 && Math.abs(sy - S[i][1]) < 8) return { c, mode: 'scale', corner: i, k };
+  if (c.type === 'text') { const sh = sideHandles(S); for (let i = 0; i < 2; i++) if (Math.abs(sx - sh[i][0]) < 9 && Math.abs(sy - sh[i][1]) < 14) return { c, mode: 'width', side: i, k }; }
   const [px, py] = toProj(sx, sy); const [lx, ly] = k.inv(px, py);
   const [x0, y0, x1, y1] = k.box;
   if (lx >= x0 && lx <= x1 && ly >= y0 && ly <= y1) return { c, mode: 'move', k };
@@ -197,7 +201,7 @@ function onHover(e) {
   const r = stage.getBoundingClientRect(); const cur = toolCursor(e.clientX - r.left, e.clientY - r.top);
   if (cur) { stage.style.cursor = cur; return; }
   const hit = activeTool() === 'pen' ? null : hitGizmo(e.clientX - r.left, e.clientY - r.top);
-  stage.style.cursor = !hit ? 'default' : hit.mode === 'move' ? 'move' : hit.mode === 'rotate' ? 'grab' : 'nwse-resize';
+  stage.style.cursor = !hit ? 'default' : hit.mode === 'move' ? 'move' : hit.mode === 'rotate' ? 'grab' : hit.mode === 'width' ? 'ew-resize' : 'nwse-resize';
 }
 
 // two-finger pinch zoom + pan on touch screens
@@ -239,7 +243,8 @@ function onDown(e) {
   const [px0, py0] = toProj(sx, sy);
   const center = hit.k.center;
   const d0 = Math.hypot(px0 - center[0], py0 - center[1]); const a0 = Math.atan2(py0 - center[1], px0 - center[0]);
-  store.beginGesture(hit.mode === 'move' ? 'Move' : hit.mode === 'rotate' ? 'Rotate' : 'Scale');
+  store.beginGesture(hit.mode === 'move' ? 'Move' : hit.mode === 'rotate' ? 'Rotate' : hit.mode === 'width' ? 'Text box width' : 'Scale');
+  const bc = (hit.k.box[0] + hit.k.box[2]) / 2; // box center in the clip's own units: both sides move together around it
   gizmoDrag = true;
   const mv = (ev) => {
     if (vPinch) return;
@@ -250,6 +255,10 @@ function onDown(e) {
         let nx = v0.x + px - px0, ny = v0.y + py - py0;
         if (!ev.shiftKey && store.ui.snapping) { if (Math.abs(nx) < 12 / disp.s) nx = 0; if (Math.abs(ny) < 12 / disp.s) ny = 0; }
         setVal(cl.props.x, lt, Math.round(nx * 10) / 10); setVal(cl.props.y, lt, Math.round(ny * 10) / 10);
+      } else if (hit.mode === 'width') {
+        const [lx] = hit.k.inv(px, py); // pointer in the clip's own units (rotation and scale undone)
+        const minW = (cl.text.size || 60) * 1.2;
+        cl.text.boxW = Math.round(Math.max(minW, Math.abs(lx - bc) * 2));
       } else if (hit.mode === 'scale') {
         const f = Math.hypot(px - center[0], py - center[1]) / Math.max(1, d0);
         setVal(cl.props.scaleX, lt, Math.round(v0.sx * f * 10) / 10);

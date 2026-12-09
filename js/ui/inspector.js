@@ -41,7 +41,7 @@ function refresh() { for (const r of refreshers) r(); }
 function signature() {
   const c = store.primaryClip;
   if (!c) { const p = store.project; return 'none' + JSON.stringify(p.settings) + p.master.gainDb; }
-  return [c.id, c.type, c.effects.map((f) => f.id + f.enabled + f.type + (f.data?.preset || '') + (f.data?.shape || '') + (f.data?.cubeName || '') + (f.data?.matteAssetId || '') + (f.data?.mode || '') + (f.data?.style || '') + (f.data?.regions ? JSON.stringify(f.data.regions) : '')).join(), JSON.stringify(c.audio.voice || null), c.audio.vfx || '', c.transitionIn?.type, !!c.transitionIn, c.audio.detached, c.audio.stem, c.uniform, c.fit, c.blend, c.reverse, c.frameBlend, c.props.speed.k?.length, store.ui.selection.size, c.text ? [c.text.fill, c.text.letters, c.text.motion, !!c.text.grad, !!c.text.glow, (c.text.wrap ?? 90) > 0].join(':') : '', c.caption ? c.caption.words.length + c.caption.style : '', c.shape ? c.shape.kind : '', c.solid?.color, c.linkId, c.audio.fadeCurve, c.enabled, proSignature(c), afxSig(c, { clipId: c.id })].join('|');
+  return [c.id, c.type, c.effects.map((f) => f.id + f.enabled + f.type + (f.data?.preset || '') + (f.data?.shape || '') + (f.data?.cubeName || '') + (f.data?.matteAssetId || '') + (f.data?.mode || '') + (f.data?.style || '') + (f.data?.regions ? JSON.stringify(f.data.regions) : '')).join(), JSON.stringify(c.audio.voice || null), c.audio.vfx || '', c.transitionIn?.type, !!c.transitionIn, c.audio.detached, c.audio.stem, c.uniform, c.fit, c.blend, c.reverse, c.frameBlend, c.props.speed.k?.length, store.ui.selection.size, c.text ? [c.text.fill, c.text.letters, c.text.motion, !!c.text.grad, !!c.text.glow, (c.text.wrap ?? 90) > 0, c.text.boxW > 0].join(':') : '', c.caption ? c.caption.words.length + c.caption.style : '', c.shape ? c.shape.kind : '', c.solid?.color, c.linkId, c.audio.fadeCurve, c.enabled, proSignature(c), afxSig(c, { clipId: c.id })].join('|');
 }
 
 /** Values shown in text / shape controls (not refreshed live, so they rebuild when changed elsewhere). */
@@ -354,18 +354,19 @@ function fitWrapToPicture(id) {
   const c = store.project.clips[id]; if (!c) return;
   const pic = pictureUnder(c); if (!pic) return toast('No photo or video under this text at the playhead', 'err');
   const pct = clamp(Math.round(((pic.x1 - pic.x0) * 0.9 / store.project.settings.width) * 100), 20, 100); // wrap % is of the frame, as seen on screen
-  store.commit('Fit text to photo', (p) => { const cl = p.clips[id]; cl.text.wrap = pct; setV(cl.props.x, store.ui.time - cl.start, Math.round((pic.x0 + pic.x1) / 2)); });
+  const sc = Math.max(0.05, Math.abs(val(c.props.scaleX, store.ui.time - c.start)) / 100);
+  store.commit('Fit text to photo', (p) => { const cl = p.clips[id]; cl.text.wrap = pct; cl.text.boxW = Math.round(((pic.x1 - pic.x0) * 0.92) / sc); setV(cl.props.x, store.ui.time - cl.start, Math.round((pic.x0 + pic.x1) / 2)); });
   // a single long word can't wrap: shrink the letters until the widest line fits too (measured after the next draw)
   const target = (pic.x1 - pic.x0) * 0.92;
   const shrink = async (tries) => {
     await new Promise((r) => setTimeout(r, 150));
     const cl = store.project.clips[id]; if (!cl?.text) return;
     const w = textHalf(cl)[0] * 2;
-    if (w > target && tries > 0) {
+    if (w > target + 4 && tries > 0) {
       const size = Math.max(12, Math.floor(cl.text.size * (target / w) * 0.98));
       if (size < cl.text.size) { store.commit('Fit text to photo', (p) => { p.clips[id].text.size = size; }); return shrink(tries - 1); }
     }
-    toast(`Text fits the photo (wrap ${pct}%, size ${store.project.clips[id].text.size})`, 'ok');
+    toast(`Text fits the photo (size ${store.project.clips[id].text.size}) — drag the box’s side handles to adjust`, 'ok');
   };
   shrink(4);
 }
@@ -411,7 +412,12 @@ function textPanel(c) {
       h('button.btn.small', { title: 'Move up a little (hold Shift: more)', onclick: (e) => nudgeClip(c.id, 0, e.shiftKey ? -100 : -20) }, '▲'),
       h('button.btn.small', { title: 'Move down a little (hold Shift: more)', onclick: (e) => nudgeClip(c.id, 0, e.shiftKey ? 100 : 20) }, '▼'),
       h('button.btn.small', { title: 'Exact middle of the photo (or frame)', onclick: () => { alignClipX(c.id, 'center'); alignClipY(c.id, 'middle'); } }, '✛ Both'))) : null,
-    c.type === 'text' ? field('Wrap text', h('div.row.wrap', { style: { gap: '4px' } }, checkbox('On', (T.wrap ?? 90) > 0, (v) => ut('Wrap text', (t) => (t.wrap = v ? 90 : 0))),
+    c.type === 'text' && T.boxW > 0 ? field('Box width', h('div.row.wrap', { style: { gap: '4px' } },
+      numInput(T.boxW, (v) => ut('Text box width', (t) => (t.boxW = clamp(Math.round(v), 20, 8000))), { step: 10 }),
+      h('button.btn.small', { title: 'Let the box fit the text again (wraps at the Wrap width)', onclick: () => ut('Auto box width', (t) => delete t.boxW) }, '↔ Auto'),
+      h('button.btn.small', { title: 'Make the box fit inside the photo under it', onclick: () => fitWrapToPicture(c.id) }, '⧉ Fit photo'),
+      h('div.small.muted', { style: { width: '100%' } }, 'Drag the side handles of the box in the viewer to change its width — both sides move together.'))) : null,
+    c.type === 'text' && !(T.boxW > 0) ? field('Wrap text', h('div.row.wrap', { style: { gap: '4px' } }, checkbox('On', (T.wrap ?? 90) > 0, (v) => ut('Wrap text', (t) => (t.wrap = v ? 90 : 0))),
       (T.wrap ?? 90) > 0 ? rangeInput(T.wrap ?? 90, 20, 100, 1, (v) => ut('Wrap width', (t) => (t.wrap = v)), 'Wrap width (% of the frame)') : null,
       (T.wrap ?? 90) > 0 ? h('span.small.muted', `${T.wrap ?? 90}%`) : null,
       h('button.btn.small', { title: 'Wrap the text so it fits inside the photo under it', onclick: () => fitWrapToPicture(c.id) }, '⧉ Fit photo'))) : null,

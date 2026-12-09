@@ -681,13 +681,17 @@ function renderText(clip, local, env) {
   if (ent && ent.key === key) return ent.src;
   const size = T.size * s, ctx0 = scratch('measure', 4, 4)._ctx;
   ctx0.font = fontStr(T, size); if ('letterSpacing' in ctx0) ctx0.letterSpacing = `${T.letterSpacing * s}px`;
-  // wrap long titles inside the frame (T.wrap = max width in % of the frame; 0 = never wrap)
-  if (clip.type === 'text' && (T.wrap ?? 90) > 0) lines = wrapLines(lines, ctx0, (env.W * ((T.wrap ?? 90) / 100) * s) / Math.max(0.05, Math.abs(clip.props.scaleX ? val(clip.props.scaleX, local) : 100) / 100));
   const lh = size * T.lineHeight, pad = (T.bgOpacity > 0 ? size * 0.35 : size * 0.12) + T.strokeWidth * s + T.shadow * s + ((T.stroke2Width || 0) + (T.extrude || 0)) * s + (T.glow ? size * 0.3 : 0) + (moving && T.letters && T.letters !== 'none' ? size * 0.3 : 0);
+  // text box width: a box dragged to a width in the viewer (T.boxW, in the clip's own units, before Scale) keeps that width and wraps
+  // inside it; otherwise long titles wrap at T.wrap % of the frame (0 = never wrap)
+  const scl = Math.max(0.05, Math.abs(clip.props.scaleX ? val(clip.props.scaleX, local) : 100) / 100);
+  const boxPx = clip.type === 'text' && T.boxW > 0 ? Math.round(T.boxW * s) : 0;
+  if (boxPx) lines = wrapLines(lines, ctx0, Math.max(size, boxPx - pad * 2));
+  else if (clip.type === 'text' && (T.wrap ?? 90) > 0) lines = wrapLines(lines, ctx0, (env.W * ((T.wrap ?? 90) / 100) * s) / scl);
   const widths = lines.map((l) => ctx0.measureText(l).width);
   const tw = Math.max(1, ...widths), th = lh * lines.length;
   const c = ent?.c || canvas(4, 4);
-  c.width = Math.ceil(tw + pad * 2 + size * (words ? 0.6 : 0)); c.height = Math.ceil(th + pad * 2 + size * 0.2);
+  c.width = Math.max(boxPx, Math.ceil(tw + pad * 2 + size * (words ? 0.6 : 0))); c.height = Math.ceil(th + pad * 2 + size * 0.2);
   const x = c.getContext('2d');
   x.font = fontStr(T, size); if ('letterSpacing' in x) x.letterSpacing = `${T.letterSpacing * s}px`;
   x.textBaseline = 'middle'; x.lineJoin = 'round';
