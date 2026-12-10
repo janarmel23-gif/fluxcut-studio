@@ -787,3 +787,14 @@ html[data-theme="light"] #viewer, html[data-theme="light"] .tl-scroll { color-sc
 .start-fmt:hover { border-color: var(--accent); transform: translateY(-1px); }
 .start-fmt .ic { height: 38px; max-width: 68px; display: grid; place-items: center; border: 2px solid var(--dim); border-radius: 5px; font-size: 15px; margin-bottom: 4px; }
 .start-fmt b { font-size: 11.5px; text-align: center; line-height: 1.2; } .start-fmt span { font-size: 10.5px; color: var(--faint); }
+
+/* tap opens a submenu too (touch screens can't hover); on narrow screens submenus open inline */
+.drop .item.has-sub.open-sub > .drop.sub { display: block; }
+body.compact .drop .item.has-sub, body.mobile .drop .item.has-sub { flex-wrap: wrap; row-gap: 0; }
+body.compact .menu .drop.sub, body.mobile .menu .drop.sub { position: static; width: 100%; min-width: 0; margin-top: 4px; box-shadow: none; border: 0; border-left: 2px solid var(--line2); border-radius: 0; padding: 0 0 0 6px; background: transparent; }
+body.compact .drop .item.has-sub:hover > .drop.sub, body.mobile .drop .item.has-sub:hover > .drop.sub { display: none; }
+body.compact .drop .item.has-sub.open-sub > .drop.sub, body.mobile .drop .item.has-sub.open-sub > .drop.sub { display: block; }
+/* narrow screens: Ask AI and Export stay pinned at the right of the scrolling top bar */
+body.compact #topbar .export-btn, body.mobile #topbar .export-btn { position: sticky; right: 0; z-index: 2; box-shadow: -12px 0 10px var(--bg2); }
+body.compact #topbar .ask-btn { position: sticky; right: 78px; z-index: 2; box-shadow: -12px 0 10px var(--bg2); }
+body.compact .mode-switch { margin-left: 4px; }

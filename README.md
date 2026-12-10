@@ -83,6 +83,11 @@ Every AI feature runs **on your device**. Most are built-in algorithms that work
 - **Blur sensitive info**: on-device OCR finds emails, API keys, card numbers, phones, IPs and password fields (dark-mode terminals included) and adds time-ranged pixelate/blur regions you can edit.
 - **Voice presets** (natural, tutorial, gaming mic, podcast): rumble filter, de-esser, warmth/presence EQ, leveler, and **loudness normalization** to −14 / −16 / −23 LUFS (ITU-R BS.1770 gated).
 
+### Easy to start, room to grow
+- **Simple mode** (new users start here) shows the essentials with big Music / Captions / Effects buttons; **Pro mode** shows every tool. Switch any time in the top bar.
+- **Search everything:** the ✨ box (Ctrl+J) finds and runs any menu command, effect, transition, filter or look by name, or takes a plain-language request for the AI.
+- Start panel with formats (YouTube, Shorts / Reels / TikTok, Square, Slideshow, Screen recording), a 5-step first-run tour (Help → Take the tour), light and dark themes, visible keyboard focus, and a notice when a project was restored after an unclean exit.
+
 ### Long recordings
 - Files over ~350 MB or 20 minutes stream in 10-second audio segments instead of being decoded whole, so hour-long VODs stay responsive.
 - Big files are **linked** from disk (File System Access) instead of being copied into browser storage, with offline detection and **Reconnect / Relink**.
@@ -91,6 +96,9 @@ Every AI feature runs **on your device**. Most are built-in algorithms that work
 ### Pro timeline
 - Unlimited video, text and audio tracks, with lock, hide, mute, solo and per-track gain.
 - Tools: select (V), razor (C), ripple (B), roll (N), slip (Y), hand (H). Snapping, ripple delete, link/unlink, group, copy/paste attributes.
+- Clip colour labels, **auditions** (several takes in one timeline slot, Shift+Y for the next take) and a **before / after split** in the viewer (Shift+C).
+- **Import timelines** from Premiere / Resolve / Final Cut (FCP7 XML, FCPXML, OTIO, EDL); media is matched by name and missing files can be relinked.
+- **Review & comments:** time-coded notes with drawings on the frame, pins on the ruler, replies and resolve. *Send for review* makes a small `.fluxreview` file; a reviewer adds comments in their own copy of FluxCut and you import them back. No server, no account. Export comments as CSV or markers.
 - J-K-L shuttle, frame stepping, in/out points, markers, safe zones and social-UI overlays, preview resolution scaling.
 - Unlimited undo/redo with a visual history panel.
 
@@ -98,13 +106,18 @@ Every AI feature runs **on your device**. Most are built-in algorithms that work
 - Every property is keyframeable. The graph editor offers Bézier handles and ease presets.
 - Speed ramps (keyframed time remapping), reverse, frame blending.
 - Effect stack (drag to reorder): color correction, color wheels, HSL, LUTs (built-in looks + `.cube` import), chroma key, blurs, sharpen, vignette, grain, glitch, masks, camera shake, zoom punch.
-- Adjustment layers, blend modes, transitions (dissolve, wipes, pushes, slides, iris, whip pan, blur…), titles, lower-thirds, stickers and shapes.
+- Adjustment layers, blend modes, transitions (dissolve, wipes, pushes, slides, iris, whip pan, blur, **Morph Cut, Luma Wipe, Cube Spin 3D, Flip 3D, Page Curl, Swirl, Ink Reveal, Smooth Zoom**), titles, lower-thirds, stickers and shapes.
+- Effects pack: lens flare, glow, film halation, chromatic aberration, lens distortion, radial blur, tilt-shift, heat haze, echo / time trails, posterize time, video denoise, flicker removal, drop shadow, stroke / outline, motion tile and skin smoothing.
+- Generators: audio visualizer (bars, mirrored, circle, waveform; follows the music under it), countdown / timer, progress bar.
+- **Color management:** iPhone HDR (HLG / PQ) is converted to SDR automatically when the browser shows it washed out; log footage (Apple Log, S-Log3, V-Log, Canon Log 3) gets a one-click *Source color* conversion with tone-mapping choices.
+- **AI object removal:** draw a box around something, it is tracked through the shot and painted out from neighbouring frames, as a separate layer you can delete. **Smart extend** stretches the end or start of a clip that is slightly too short with optical-flow frames (interpolated, not generated).
 - GPU-accelerated (WebGL) color pipeline, plus a Color workspace with waveform, RGB parade, vectorscope and histogram.
 
 ### Audio
 - Detach audio from video, waveforms, fade handles, rubber-band volume envelopes, constant-power crossfades.
 - dB gain and pan, mixer with peak and LUFS (momentary / short-term / integrated) meters.
 - Noise reduction, stem isolation, auto-ducking under dialogue.
+- **Stem export** (Dialogue / Music / SFX / other as separate WAVs in one ZIP), **5.1 surround** mix (per-track or per-bus position; AAC 5.1 where the browser can encode it, otherwise a 6-channel WAV), and **fit music to any length** by cutting or looping whole bars.
 
 ### Image Studio
 - Layered photo editor for JPG / PNG / WebP / SVG: crop with aspect presets, rotate/flip, text, stickers, shapes, blend modes.
@@ -114,6 +127,7 @@ Every AI feature runs **on your device**. Most are built-in algorithms that work
 
 ### Export & projects
 - MP4 (H.264 + AAC) or WebM (VP9/VP8 + Opus) via WebCodecs, with resolution, FPS, bitrate and aspect controls. Falls back to real-time recording where WebCodecs is unavailable.
+- **Pro formats** the browser can't play (ProRes, DNxHR, CineForm, MXF, AVI…) can be converted on the device to a high-quality H.264 copy. The converter (FFmpeg compiled to WebAssembly, GPL-2.0-or-later) is downloaded once, only when you choose to convert, and then works offline. Camera RAW video is not supported.
 - Still-frame export to PNG / JPG.
 - **Presets**: YouTube 1080p30/60, 1440p, 4K, Shorts/TikTok/Reels 1080×1920 (30/60), Twitch VOD, Instagram 4:5, quick share. Optional loudness normalization on export.
 - **Brand kit**: watermark/logo, intro, outro, brand fonts and colours, applied to any project in one click.
@@ -234,7 +248,7 @@ All processing happens **locally in your browser**, and **offline-only mode** (o
 index.html            App shell
 manifest.webmanifest  PWA manifest (install, icons, file handlers)
 sw.js                 Service worker (whole app offline + persistent library/font cache)
-css/app.css           Styles (dark theme, layout)
+css/app.css           Styles (dark and light themes, layout)
 js/main.js            Boot
 js/core/              Data model, keyframes, undo/redo store, edit operations, IndexedDB storage
 js/engine/            Compositor (Canvas 2D + WebGL), transitions, Web Audio engine, playback, export, media decoding
@@ -243,6 +257,7 @@ js/ai/                Analysis worker + features, highlights, tutorial tools, OC
 js/ui/                Timeline, viewer, inspector, media bin, AI / Director / Highlights / Tutorial panels, command bar, built-in AI panel + dialogs, thumbnail maker, brand kit, mixer, Image Studio
 docs/ARCHITECTURE.md  Design: UI layout, non-destructive data model, render/audio/export pipelines
 scripts/              Dev server and syntax check
+tests/                Node test suite (npm test)
 ```
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the non-destructive timeline, rendering and audio pipelines fit together.
@@ -252,6 +267,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the non-destructive ti
 ```bash
 npm start        # dev server on http://localhost:5173 (PORT=xxxx to change)
 npm run check    # syntax-check every JS module (also runs in CI)
+npm test         # unit tests (node --test): interchange, color, audio, review, object removal, effects, search
 ```
 
 The codebase is plain ES modules: no bundler, no framework, no transpiler. Edit a file and refresh the page.

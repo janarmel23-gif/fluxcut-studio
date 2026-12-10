@@ -97,7 +97,7 @@ function menu(label, items) {
     if (it === '-') return h('div.sep');
     if (it.sub) {
       const subRows = rowsOf(it.sub, `${path} › ${it.label}`);
-      const row = h('div.item.has-sub' + (it.pro ? '.pro-only' : ''), h('span', it.label), h('span.sub-arrow', '▸'), h('div.drop.sub', subRows));
+      const row = h('div.item.has-sub' + (it.pro ? '.pro-only' : ''), { onclick: (e) => { e.stopPropagation(); if (e.target.closest('.drop.sub')) return; const was = row.classList.contains('open-sub'); row.parentElement.querySelectorAll(':scope > .open-sub').forEach((x) => x.classList.remove('open-sub')); row.classList.toggle('open-sub', !was); } }, h('span', it.label), h('span.sub-arrow', '▸'), h('div.drop.sub', subRows));
       row._sync = () => subRows.forEach((r) => r._sync?.()); return row;
     }
     const kb = h('kbd'), lab = h('span');
@@ -108,7 +108,7 @@ function menu(label, items) {
   });
   const rows = rowsOf(items, label);
   const drop = h('div.drop', rows);
-  const m = h('div.menu', h('button', { onclick: (e) => { e.stopPropagation(); const was = m.classList.contains('open'); document.querySelectorAll('.menu.open').forEach((x) => x.classList.remove('open')); if (!was) { rows.forEach((r) => r._sync?.()); m.classList.add('open'); } } }, label), drop);
+  const m = h('div.menu', h('button', { onclick: (e) => { e.stopPropagation(); const was = m.classList.contains('open'); document.querySelectorAll('.menu.open').forEach((x) => x.classList.remove('open')); if (!was) { rows.forEach((r) => r._sync?.()); drop.querySelectorAll('.open-sub').forEach((x) => x.classList.remove('open-sub')); m.classList.add('open'); } } }, label), drop);
   return m;
 }
 document.addEventListener('click', () => document.querySelectorAll('.menu.open').forEach((x) => x.classList.remove('open')));
