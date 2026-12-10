@@ -5,6 +5,7 @@ import { uid, clamp } from './util.js';
 import { newClip, newTrack, newEffect, trackClips, clipEnd, nextFreeTrack, getTrack, maxDuration, isVisual, srcTime, projectDuration } from './model.js';
 import { shiftKeys, P, addKey, val } from './keyframes.js';
 import { TEXT_PRESETS } from './defs.js';
+import { mainTrack, onMain } from './connect.js';
 
 const S = () => store.project;
 const fps = () => S().settings.fps;
@@ -28,7 +29,7 @@ export function _addAssetClip(p, a, trackId, start, opts = {}) {
   if (a.colorFix) { const fx = newEffect('cst'); fx.data.source = a.colorFix; fx.data.auto = a.color?.label || a.colorFix; c.effects.unshift(fx); } // HDR / log → normal video first
   p.clips[c.id] = c;
   resolveOverlap(p, c);
-  if (store.ui.magnetic) compact(p, tr.id);
+  if (store.ui.magnetic && onMain(p, c)) compact(p, tr.id);
   return [c.id];
 }
 
@@ -149,7 +150,7 @@ export function deleteSelected(ripple = false) {
       gaps.sort((a, b) => b[0] - a[0]);
       for (const [s, d] of gaps) for (const c of trackClips(p, tid)) if (c.start >= s - 1e-6) c.start = Math.max(0, c.start - d);
     }
-    if (store.ui.magnetic) for (const t of p.tracks) compact(p, t.id);
+    const main = mainTrack(p); if (store.ui.magnetic && main) compact(p, main.id); // connected clips follow
   });
   store.clearSelection();
 }

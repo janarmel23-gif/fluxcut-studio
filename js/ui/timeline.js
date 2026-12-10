@@ -2,6 +2,7 @@
 // transitions, keyframes, markers) + DOM track headers + master meters.
 import { h, clamp, fmtTC, dbToGain, gainToDb, rafThrottle } from '../core/util.js';
 import { store } from '../core/store.js';
+import { mainTrack, onMain, primaryAt, connectSelected } from '../core/connect.js';
 import { val, addKey } from '../core/keyframes.js';
 import { trackClips, clipEnd, projectDuration, srcTime, maxDuration, clipHasAudio, getTrack, isVisual, srcSpan } from '../core/model.js';
 import * as ops from '../core/ops.js';
@@ -54,7 +55,7 @@ export function initTimeline(el) {
       h('button.ibtn', { title: 'Add marker (M)', onclick: () => ops.addMarker() }, '◆')),
     h('div.grp',
       (toggles.snapping = h('button.ibtn', { title: 'Snapping (S)', onclick: () => store.setUI({ snapping: !store.ui.snapping }) }, '🧲')),
-      (toggles.magnetic = h('button.ibtn.pro-only', { title: 'Magnetic timeline: close gaps automatically', onclick: () => store.setUI({ magnetic: !store.ui.magnetic }) }, '⇶')),
+      (toggles.magnetic = h('button.ibtn.pro-only.mag-switch', { title: 'Standard: clips stay where you put them.\nMagnetic: the main storyline (bottom video track) closes its gaps, and clips on other tracks connect to the clip under them and move with it.', onclick: () => { store.setUI({ magnetic: !store.ui.magnetic }); toast(store.ui.magnetic ? 'Magnetic: B-roll, titles and music connect to the main storyline and move with it' : 'Standard: nothing moves on its own', '', 2500); } }, '⇶ Standard')),
       (toggles.linkedSelection = h('button.ibtn.pro-only', { title: 'Linked selection', onclick: () => store.setUI({ linkedSelection: !store.ui.linkedSelection }) }, '⛓')),
       (toggles.showEnvelopes = h('button.ibtn.pro-only', { title: 'Show volume envelopes / keyframes', onclick: () => store.setUI({ showEnvelopes: !store.ui.showEnvelopes }) }, '〰'))),
     h('div.grp',
@@ -118,6 +119,7 @@ function resize() {
 function syncToolbar() {
   for (const [id, b] of Object.entries(toolBtns)) b.classList.toggle('on', store.ui.tool === id);
   for (const [k, b] of Object.entries(toggles)) b.classList.toggle('on', !!store.ui[k]);
+  toggles.magnetic.textContent = store.ui.magnetic ? '⇶ Magnetic' : '⇶ Standard';
   cv.style.cursor = { razor: 'crosshair', hand: 'grab', slip: 'ew-resize', slide: 'ew-resize', roll: 'col-resize', ripple: 'w-resize' }[store.ui.tool] || 'default';
 }
 
@@ -175,7 +177,7 @@ function renderHeads() {
     const meter = h('div.meter', h('i', { style: { height: '0%' } }));
     meterEls[t.id] = meter.firstChild;
     const row = h('div.th-row' + (store.ui.selectedTrack === t.id ? '.sel' : ''), { style: { height: t.height + 'px' } },
-      h('span.nm', { style: { background: kindColor[t.kind] }, title: 'Double-click to rename', ondblclick: async () => { const n = await promptDlg('Track name', t.name); if (n) upd({ name: n }, 'Rename track'); } }, t.name),
+      h('span.nm' + (t === mainTrack(p) ? '.main' : ''), { style: { background: kindColor[t.kind] }, title: (t === mainTrack(p) ? 'Main storyline: in Magnetic mode clips on other tracks connect to it. ' : '') + 'Double-click to rename', ondblclick: async () => { const n = await promptDlg('Track name', t.name); if (n) upd({ name: n }, 'Rename track'); } }, t.name),
       (() => { const on = isA ? T.a === t.id && T.useA : T.v === t.id && T.useV, cur = isA ? T.a === t.id : T.v === t.id;
         return h('button.tgt' + (on ? '.on' : ''), { title: `Source patch: insert / overwrite edits land on this ${isA ? 'audio' : 'video'} track${cur ? ' (click to switch off)' : ''}`, onclick: () => setTarget(isA ? (cur ? { useA: !T.useA } : { a: t.id, useA: true }) : (cur ? { useV: !T.useV } : { v: t.id, useV: true })) }, isA ? 'A' : 'V'); })(),
       t.bus ? h('span.bus', { title: `Output: ${BUS_DEFS[t.bus]} bus (click for buses)`, onclick: () => fxUI().then((m) => m.openBuses()) }, BUS_DEFS[t.bus]?.[0]) : null,
@@ -234,6 +236,23 @@ function meterLoop() {
 }
 
 // ── drawing ──────────────────────────────────────────────────────────
+/** Connected clips: a thin line from the clip's anchor to the main storyline. */
+function drawConnections(p, rows) {
+  const main = mainTrack(p); const mr = main && rows.find((r) => r.t.id === main.id); if (!mr) return;
+  ctx.save(); ctx.lineWidth = 1.5;
+  for (const r of rows) {
+    if (r === mr) continue;
+    for (const c of trackClips(p, r.t.id)) {
+      if (!c.connectedTo || !p.clips[c.connectedTo]) continue;
+      const x = Math.round(tx(c.start)) + 0.5; if (x < -2 || x > W() + 2) continue;
+      const above = r.y < mr.y, y0 = above ? r.y + r.h - 2 : r.y + 1, y1 = above ? mr.y + 1 : mr.y + mr.h - 2;
+      ctx.strokeStyle = store.ui.selection.has(c.id) ? '#ffd166' : 'rgba(255,209,102,0.55)';
+      ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(x, y1, 2.5, 0, 7); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
 function drawNow() {
   if (!cv) return;
   const p = store.project, dpr = devicePixelRatio, w = W(), hgt = Hh();
@@ -264,6 +283,7 @@ function drawNow() {
       drawClipBox(c, x0, x1, r.y + 1, r.h - 3, r.t);
     }
   }
+  drawConnections(p, rows);
   if (dropHint && dropHint.row) { ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.strokeRect(tx(dropHint.t), dropHint.row.y + 2, 80, dropHint.row.h - 5); ctx.setLineDash([]); }
   ctx.restore();
   if (!Object.keys(p.clips).length) { // empty state: say what to do
@@ -807,10 +827,10 @@ function onUp() {
   if (d.type === 'move') {
     store.commit('Move clips', (pp) => {
       for (const id of Object.keys(d.orig)) { const c = pp.clips[id]; if (c) ops.resolveOverlap(pp, c); }
-      if (store.ui.magnetic) for (const t of pp.tracks) if (t.kind !== 'audio' && t === pp.tracks.filter((x) => x.kind === 'video').slice(-1)[0]) ops.compact(pp, t.id);
+      const main = mainTrack(pp); if (store.ui.magnetic && main) ops.compact(pp, main.id); // connected clips follow
     });
   }
-  if (d.type === 'trim' && store.ui.magnetic) store.commit('Trim', (pp) => ops.compact(pp, pp.clips[d.clip]?.trackId));
+  if (d.type === 'trim' && store.ui.magnetic && onMain(store.project, store.project.clips[d.clip])) store.commit('Trim', (pp) => ops.compact(pp, pp.clips[d.clip].trackId));
   store.endGesture();
   draw();
 }
@@ -860,6 +880,7 @@ function onContext(e) {
     '-', { label: 'Detach audio', key: 'Ctrl+Shift+D', disabled: !(c.type === 'video' && hasAud), action: () => ops.detachAudio() },
     { label: c.linkId ? 'Unlink' : 'Link', key: 'Ctrl+L', action: () => ops.toggleLink() },
     { label: c.groupId ? 'Ungroup' : 'Group', key: 'Ctrl+G', action: () => (c.groupId ? ops.ungroup() : ops.group()) },
+    ...(onMain(store.project, c) ? [] : [{ label: c.connectedTo ? 'Disconnect from main storyline' : 'Connect to main storyline', disabled: !c.connectedTo && !primaryAt(store.project, c.start), action: () => connectSelected(!c.connectedTo) }]),
     { label: c.enabled === false ? 'Enable clip' : 'Disable clip', action: () => store.commit('Toggle clip', (p) => { for (const cl of store.selectedClips) p.clips[cl.id].enabled = cl.enabled === false; }) },
     '-', speed(0.25), speed(0.5), speed(1), speed(2), speed(4),
     { label: c.reverse ? 'Un-reverse' : 'Reverse', action: () => store.commit('Reverse', (p) => (p.clips[c.id].reverse = !c.reverse)) },

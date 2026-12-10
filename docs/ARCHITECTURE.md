@@ -76,6 +76,15 @@ clip's effect stack, with the same math on both renderers: gl.js / cpufx.js pass
 clip of the same source. View → *Scopes on the viewer* draws the waveform / parade / vectorscope / histogram
 over the program monitor (ui/scopes.js).
 
+### Magnetic timeline
+
+The timeline switch reads **Standard** or **Magnetic**. The bottom video track is the main storyline. In Magnetic
+mode a clip placed on any other track gets `connectedTo` (the main clip under its start) and `connOffset`; when
+that clip moves, ripples, is split or trimmed, the connected clips follow and keep the same source frame.
+Deleting the main clip leaves them where they are. This is one rule in core/connect.js that runs as a store
+commit hook (`store.addCommitHook`), so every edit path is covered and undo restores everything. Standard mode
+keeps the links but never moves a clip.
+
 Every edit (manual or AI) goes through `store.commit(label, fn)`. The history keeps a forward and a reverse
 patch per step, so undo and redo never copy the whole project. The renderer and audio engine only *read*
 the project; they never change it.

@@ -15,6 +15,7 @@ class Store extends Emitter {
     this.undoStack = []; // [{label, fwd, rev, at}]
     this.redoStack = [];
     this._gesture = null;
+    /** @type {{before:(p:any)=>any, after:(p:any, b:any)=>void}[]} */ this._hooks = [];
     this.ui = {
       time: 0, playing: false, tool: 'select', snapping: true, magnetic: false, linkedSelection: true,
       selection: new Set(), selectedKey: null, selectedTrack: null, selectedMarker: null,
@@ -44,11 +45,19 @@ class Store extends Emitter {
     this.redoStack = [];
   }
 
+  /** Rules that run around every edit (e.g. connected clips follow their main clip). */
+  addCommitHook(hk) { this._hooks.push(hk); }
+  _apply(fn) {
+    const pre = this._hooks.map((hk) => hk.before(this.project));
+    fn(this.project);
+    this._hooks.forEach((hk, i) => hk.after(this.project, pre[i]));
+  }
+
   /** Undoable mutation. fn(project) mutates in place. */
   commit(label, fn) {
-    if (this._gesture) { fn(this.project); this._gesture.changed = true; this._changed(); return; }
+    if (this._gesture) { this._apply(fn); this._gesture.changed = true; this._changed(); return; }
     this._absorb();
-    try { fn(this.project); } catch (e) { this._revert(); console.error(e); throw e; }
+    try { this._apply(fn); } catch (e) { this._revert(); console.error(e); throw e; }
     this._record(label);
     this._changed();
     this.emit('history');
