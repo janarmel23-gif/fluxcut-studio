@@ -220,21 +220,23 @@ export async function upscaleClip(clipId, factor = 2, { log = () => {}, onProgre
   const run = async (src, prog) => { let cur = src; for (let k = 0; k < passes; k++) cur = await upscale2x(T, up, cur, (f) => prog((k + f) / passes)); return cur; };
   if (a.kind === 'image') {
     const img = await stillOf(a); const iw = img.naturalWidth || img.width;
-    const limit = passes === 2 ? 800 : 1600;
-    if (iw > limit) throw new Error(`This photo is already ${iw}px wide — AI upscaling works up to ${limit}px for ${factor}×`);
+    const limit = passes === 2 ? 800 : 1600; // bigger photos are brought down to this first (their detail is usually softer anyway)
+    if (iw > limit) log(`This photo is ${iw}px wide — working from a ${limit}px copy`);
     const big = await run(fitCanvas(img, limit), (f) => onProgress(f, `Upscaling ${Math.round(f * 100)}%`));
     const blob = await new Promise((res) => big.toBlob(res, 'image/png'));
     const na = await importFile(new File([blob], `${a.name.replace(/\.[^.]+$/, '')} (${factor}× AI).png`, { type: 'image/png' }), { meta: { upscaledFrom: a.id } });
-    store.commit(`AI upscale ${factor}×`, (p) => { p.assets[na.id] = na; const cl = p.clips[clipId]; cl.assetId = na.id; if (cl.fit === 'none') for (const k of ['scaleX', 'scaleY']) { cl.props[k].v /= factor; for (const kk of cl.props[k].k || []) kk.v /= factor; } });
+    store.commit(`AI upscale ${factor}×`, (p) => { p.assets[na.id] = na; const cl = p.clips[clipId]; cl.assetId = na.id; if (cl.fit === 'none') { const r = iw / big.width; for (const k of ['scaleX', 'scaleY']) { cl.props[k].v *= r; for (const kk of cl.props[k].k || []) kk.v *= r; } } });
     log(`✓ Upscaled to ${big.width}×${big.height}`); return na;
   }
   if (!(await gpuOk())) throw new Error('Video upscaling needs WebGPU (Chrome or Edge with a graphics card) — photos work everywhere');
   if (!canBake()) throw new Error('Video upscaling needs WebCodecs (Chrome or Edge)');
   const [s0, s1] = rangeOf(c, a); if (s1 - s0 > 15) throw new Error('Upscale up to 15 s of video at a time — split the clip first');
-  if ((a.width || 0) > 960) throw new Error(`This video is already ${a.width}px wide — AI upscaling is for small clips (≤ 960 px)`);
-  const fps = Math.min(30, a.fps || 30), W = Math.round((a.width || 640) * Math.min(factor, passes === 2 ? 4 : 2));
+  // big-but-blurry video (e.g. 480p enlarged to 1080p) is brought down to ≤ 960 px, where its real detail lives, then redrawn
+  const inW = Math.min(a.width || 640, 960);
+  if ((a.width || 0) > 960) log(`Working from a ${inW}px copy of this ${a.width}px video, then upscaling it back`);
+  const fps = Math.min(30, a.fps || 30), W = Math.round(inW * Math.min(factor, passes === 2 ? 4 : 2));
   if (a.hasAudio && !c.audio?.detached) ops.detachAudio([clipId]); // keep the original sound
-  const na = await bakeVideo(a, { t0: s0, t1: s1, fps, width: W, name: a.name, kind: `${factor}× AI`, internal: false, onProgress, signal, process: (src) => run(fitCanvas(src, a.width || 640), () => {}) });
+  const na = await bakeVideo(a, { t0: s0, t1: s1, fps, width: W, name: a.name, kind: `${factor}× AI`, internal: false, onProgress, signal, process: (src) => run(fitCanvas(src, inW), () => {}) });
   na.srcOffset = 0; // a replacement, not an aux layer: its frame 0 is source time s0
   store.commit(`AI upscale ${factor}×`, (p) => { p.assets[na.id] = na; const cl = p.clips[clipId]; cl.assetId = na.id; cl.in = Math.max(0, cl.in - s0); cl.audio.detached = true; });
   log(`✓ Upscaled video to ${na.width || W}px wide`); return na;

@@ -3,7 +3,7 @@
 // the same on any computer — only slower. Pixels are unpremultiplied RGBA, like the GL path.
 import { hexToRgb } from '../core/util.js';
 import { curveTable } from './curves.js';
-import { lutTable, squareToQuad, invert3 } from './gl.js';
+import { lutTable, squareToQuad, invert3, enhanceStep, enhanceClean } from './gl.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -117,6 +117,34 @@ export function cpuPass(type, c, p, data, time = 0) {
       for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
         const l = I(x - 1, y), r = I(x + 1, y), u = I(x, y - 1), d = I(x, y + 1);
         for (let ch = 0; ch < 3; ch++) D[i + ch] = S[i + ch] + (S[i + ch] * 4 - S[l + ch] - S[r + ch] - S[u + ch] - S[d + ch]) * k;
+        D[i + 3] = S[i + 3];
+      }
+      break;
+    }
+    case 'enhanceClean': { // bilateral 5×5, taps rounded to whole pixels
+      const st = enhanceStep(p, data, enhanceClean(p).k), s = p.clean / 100, sig = 0.025 + 0.11 * s, is2 = 1 / (2 * sig * sig), mixK = Math.min(1, s * 1.25);
+      const offs = []; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) offs.push([Math.round(i * st), Math.round(j * st), Math.exp(-(i * i + j * j) * 0.22)]);
+      for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+        const r0 = S[i] / 255, g0 = S[i + 1] / 255, b0 = S[i + 2] / 255; let ar = 0, ag = 0, ab = 0, ws = 0;
+        for (const [ox, oy, sw] of offs) {
+          const k = (Math.min(h - 1, Math.max(0, y + oy)) * w + Math.min(w - 1, Math.max(0, x + ox))) * 4;
+          const r = S[k] / 255, g = S[k + 1] / 255, b = S[k + 2] / 255, dr = r - r0, dg = g - g0, db = b - b0;
+          const wt = sw * Math.exp(-(dr * dr + dg * dg + db * db) * is2) * (S[k + 3] / 255 + 0.002); ar += r * wt; ag += g * wt; ab += b * wt; ws += wt;
+        }
+        ws = Math.max(ws, 1e-5); D[i] = mix(r0, ar / ws, mixK) * 255; D[i + 1] = mix(g0, ag / ws, mixK) * 255; D[i + 2] = mix(b0, ab / ws, mixK) * 255; D[i + 3] = S[i + 3];
+      }
+      break;
+    }
+    case 'enhanceSharp': { // CAS, cross taps
+      const st = Math.max(1, Math.round(enhanceStep(p, data, 0.5))), pk = -1 / mix(8, 4.2, clamp01(p.detail / 100));
+      const I = (x, y) => (Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))) * 4;
+      for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+        const u = I(x, y - st), l = I(x - st, y), r = I(x + st, y), dn = I(x, y + st);
+        for (let ch = 0; ch < 3; ch++) {
+          const e = S[i + ch] / 255, b = S[u + ch] / 255, d = S[l + ch] / 255, f = S[r + ch] / 255, hh = S[dn + ch] / 255;
+          const mn = Math.min(b, d, e, f, hh), mx = Math.max(b, d, e, f, hh), amp = Math.sqrt(clamp01(Math.min(mn, 1 - mx) / Math.max(mx, 1e-4))), wt = amp * pk;
+          D[i + ch] = ((b + d + f + hh) * wt + e) / (1 + 4 * wt) * 255;
+        }
         D[i + 3] = S[i + 3];
       }
       break;

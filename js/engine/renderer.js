@@ -392,9 +392,13 @@ export function drawClip(ctx, clip, t, env, isolated = false) {
   const pix = clip.effects.filter((f) => f.enabled && !EFFECT_DEFS[f.type]?.motion && f.type !== 'trackMatte');
   const masked = hasMasks(clip);
   if (pix.length || g.px || masked) {
-    // process at roughly the on-screen resolution (never upsample beyond source)
-    const k = clamp(Math.max(Math.abs(g.sx), Math.abs(g.sy)) * env.scale * g.w / iw, 0.05, 1);
-    const pc = scratch('proc', sw * k, sh * k);
+    // process at roughly the on-screen resolution (never upsample beyond source — except for Enhance, which
+    // upscales small footage to the output size itself, up to 4× and 4K worth of pixels)
+    const kScreen = Math.max(Math.abs(g.sx), Math.abs(g.sy)) * env.scale * g.w / iw;
+    let k = clamp(kScreen, 0.05, 1);
+    if (kScreen > 1 && pix.some((f) => EFFECT_DEFS[f.type]?.upscale)) k = Math.max(1, Math.min(kScreen, 4, Math.sqrt(8.3e6 / (sw * sh))));
+    const pc = scratch('proc', sw * k, sh * k); pc._up = k;
+    if (k > 1) { pc._ctx.imageSmoothingEnabled = true; pc._ctx.imageSmoothingQuality = 'high'; }
     pc._ctx.drawImage(img, sx0, sy0, sw, sh, 0, 0, pc.width, pc.height);
     const pxs = k * (iw / (g.w || iw));
     if (pix.length) applyEffects(pc, pix, local, env, pxs, clip);
@@ -534,6 +538,7 @@ export function applyEffects(c, effects, local, env, pxScale = 1, clip) {
       const dw = Math.min(c.width, 640), dh = Math.max(1, Math.round((dw * c.height) / c.width)), dc = scratch('depthMap', dw, dh);
       drawCropped(dc._ctx, dimg, clip?.crop, dw, dh); p.__depth = dc; p.__pxScale = pxScale;
     }
+    if (def.upscale) p.__up = c._up || 1;
     if (def.gpu) { gpuPass(fx.type, c, p, fx.data, time); continue; }
     if (EXTRA_FX.has(fx.type)) { applyExtra(c, fx, p, time, pxScale); continue; }
     const ctx = c._ctx || c.getContext('2d');

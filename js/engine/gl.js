@@ -60,6 +60,23 @@ const FS = {
     float sp=pow(clamp((d-similarity)/max(spill,0.0001),0.,1.),1.5);
     vec3 c=mix(vec3(luma(s.rgb)), s.rgb, sp);
     gl_FragColor=vec4(c, s.a*a); }`,
+  // Enhance, pass 1: edge-preserving (bilateral) smoothing — melts compression blocks and noise, keeps real edges.
+  // stp spreads the 5×5 taps to match how much the detail was enlarged (blocks of a 480p source are ~18 px at 1080p).
+  enhanceClean: `uniform float strength, stp;
+  void main(){ vec2 px=stp/res; vec4 c0=texture2D(src,uv); float sig=0.025+0.11*strength; float is2=1.0/(2.0*sig*sig);
+    vec3 acc=vec3(0.); float ws=0.;
+    for(int j=-2;j<=2;j++) for(int i=-2;i<=2;i++){ vec2 o=vec2(float(i),float(j)); vec4 s=texture2D(src,uv+o*px); vec3 d=s.rgb-c0.rgb;
+      float w=exp(-dot(o,o)*0.22-dot(d,d)*is2)*(s.a+0.002); acc+=s.rgb*w; ws+=w; }
+    gl_FragColor=vec4(mix(c0.rgb,acc/max(ws,1e-5),clamp(strength*1.25,0.,1.)),c0.a); }`,
+  // Enhance, pass 2: contrast-adaptive sharpening (after AMD FidelityFX CAS): strong on soft detail, gentle on edges, no halos
+  enhanceSharp: `uniform float amount, stp;
+  void main(){ vec2 px=stp/res; vec4 e4=texture2D(src,uv); vec3 e=e4.rgb;
+    vec3 b=texture2D(src,uv-vec2(0.,px.y)).rgb, d=texture2D(src,uv-vec2(px.x,0.)).rgb, f=texture2D(src,uv+vec2(px.x,0.)).rgb, hh=texture2D(src,uv+vec2(0.,px.y)).rgb;
+    vec3 mn=min(min(min(d,e),min(f,b)),hh), mx=max(max(max(d,e),max(f,b)),hh);
+    vec3 amp=sqrt(clamp(min(mn,1.0-mx)/max(mx,vec3(1e-4)),0.,1.));
+    vec3 w=amp*(-1.0/mix(8.0,4.2,clamp(amount,0.,1.)));
+    vec3 r=(b*w+d*w+f*w+hh*w+e)/(1.0+4.0*w);
+    gl_FragColor=vec4(clamp(r,0.,1.),e4.a); }`,
   sharpen: `uniform float amount;
   void main(){ vec2 px=1.0/res; vec4 s=texture2D(src,uv);
     vec3 b=texture2D(src,uv+vec2(px.x,0)).rgb+texture2D(src,uv-vec2(px.x,0)).rgb+texture2D(src,uv+vec2(0,px.y)).rgb+texture2D(src,uv-vec2(0,px.y)).rgb;
@@ -184,7 +201,16 @@ function setupTex(tex, unit, filter = gl.LINEAR) {
 const hueVec = (hue, amt) => { const a = (hue * Math.PI) / 180, m = amt / 100; return [Math.cos(a) * m, Math.cos(a - 2.094) * m, Math.cos(a + 2.094) * m]; };
 
 /** Apply GPU effect `type` to canvas `c` in place. p = evaluated params, data = static data. */
+/** Detail spread for the enhance passes: k × how many output pixels one pixel of real detail covers. */
+export const enhanceStep = (p, data, k) => Math.max(1, (p.__up || 1) * (data?.srcScale || 1) * k);
+/** Clean-up plan for a strength: wider taps and more passes as it rises (heavy blocks need 2–3 passes to melt). */
+export const enhanceClean = (p) => ({ passes: p.clean >= 70 ? 3 : p.clean >= 35 ? 2 : 1, k: 0.7 + 0.7 * (p.clean / 100) });
 export function gpuPass(type, c, p, data, time = 0) {
+  if (type === 'enhance') { // clean (1–3 passes), then restore detail
+    if (p.clean > 0) for (let n = enhanceClean(p).passes; n > 0; n--) gpuPass('enhanceClean', c, p, data, time);
+    if (p.detail > 0) gpuPass('enhanceSharp', c, p, data, time);
+    return;
+  }
   try { return gpuPassRaw(type, c, p, data, time); } catch (e) { if (lostNow()) return; throw e; }
 }
 /** True (and state reset) when an error came from the context dying mid-pass. */
@@ -216,6 +242,8 @@ function gpuPassRaw(type, c, p, data, time) {
       f('similarity', (p.similarity / 100) * 0.4); f('smoothness', (p.smoothness / 100) * 0.3); f('spill', 0.0001 + (1 - p.spill / 100) * 0.3); break;
     }
     case 'sharpen': f('amount', p.amount); break;
+    case 'enhanceClean': f('strength', p.clean / 100); f('stp', enhanceStep(p, data, enhanceClean(p).k)); break;
+    case 'enhanceSharp': f('amount', p.detail / 100); f('stp', enhanceStep(p, data, 0.5)); break;
     case 'vignette': f('amount', p.amount / 100); f('size', 0.2 + (p.size / 100) * 0.9); f('softness', 0.05 + p.softness / 100); break;
     case 'grain': f('amount', p.amount / 100 * 0.5); f('size', p.size); break;
     case 'glitch': f('amount', p.amount); f('speed', p.speed); break;

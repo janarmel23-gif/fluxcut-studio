@@ -195,6 +195,13 @@ export const EFFECT_DEFS = {
     params: { angle: { label: 'Direction', min: 0, max: 360, step: 1, def: 0 }, distance: { label: 'Length', min: 0, max: 200, step: 1, def: 30 } },
   },
   sharpen: { name: 'Sharpen', cat: 'Detail', gpu: true, params: { amount: { label: 'Amount', min: 0, max: 300, step: 1, def: 60 } } },
+  // Fix pixelated / low-res footage and photos: edge-aware upscale to the output size, block & noise clean-up that keeps
+  // edges, then contrast-adaptive sharpening. data.srcScale = how much the real detail was already enlarged (auto-detected).
+  enhance: {
+    name: 'Enhance (fix pixelated)', cat: 'Detail', gpu: true, upscale: true,
+    params: { clean: { label: 'Clean blocks & noise', min: 0, max: 100, step: 1, def: 50 }, detail: { label: 'Restore detail', min: 0, max: 100, step: 1, def: 45 } },
+    data: { srcScale: 1, auto: '' },
+  },
   vignette: {
     name: 'Vignette', cat: 'Stylize', gpu: true,
     params: {

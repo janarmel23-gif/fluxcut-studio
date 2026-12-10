@@ -177,6 +177,8 @@ function buildTopbar() {
       '-', { label: '✂ Remove background (video, no green screen)', action: () => onClip((c) => insp().then((m) => m.aiCutout(c.id))) },
       { label: '🪄 Magic mask: click a subject', action: () => onClip((c) => insp().then((m) => m.aiMagicMask(c.id))) },
       { label: '🌫 Portrait blur / 🌁 depth fog / 🧊 3D photo…', action: () => onClip((c) => aiPro().then((m) => m.depthMenu(c.id))) },
+      { label: '✨ Enhance quality (fix pixelated / blurry)', action: () => onClip((c) => insp().then((m) => m.enhanceClip(c.id))) },
+      { label: '✨ Enhance all pixelated clips', action: () => insp().then((m) => m.enhanceAll()) },
       { label: '🔍 AI upscale 2×', action: () => onClip((c) => insp().then((m) => m.aiUpscale(c.id, 2))) },
       { label: '🎞 Smooth slow motion (optical flow)', action: () => onClip((c) => { store.commit('Optical flow slow motion', (p) => { const cl = p.clips[c.id]; if (cl.type === 'video') cl.frameBlend = 'optical'; }); toast('Optical-flow frames on — slow the clip below 100% speed', 'ok', 4000); }) },
       '-', { label: '🎙 Voice cleanup (RNNoise)…', action: () => onClip((c) => aiPro().then((m) => m.voiceCleanup(c.id))) },

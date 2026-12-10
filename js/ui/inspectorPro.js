@@ -250,6 +250,38 @@ export async function aiMagicMask(clipId) {
   const id = r.clipId || clipId;
   return runTask('Magic mask', ({ log, progress, signal }) => vfx().then((v) => v.magicMask(id, { u: r.u, v: r.v, t: r.t }, { log, onProgress: progress, signal })));
 }
+// ── Enhance (fix pixelated) ──────────────────────────────────────────
+const quality = () => import('../engine/quality.js');
+export async function enhanceClip(clipId) {
+  toast('Checking the picture quality…', 'info', 1500);
+  try { const r = await (await quality()).autoEnhance(clipId); toast(`✨ Enhanced — ${r.summary}`, 'ok', 6000); return r; }
+  catch (e) { toast(e.message || String(e), 'err', 5000); return null; }
+}
+export const enhanceAll = () => runTask('Enhance all pixelated clips', async ({ log, progress }) => {
+  const r = await (await quality()).autoEnhanceAll({ onProgress: (f, m) => { progress(f); log(m); } });
+  log(r.total ? `✓ Enhanced ${r.done} clip${r.done === 1 ? '' : 's'}${r.skipped ? `, ${r.skipped} already sharp` : ''}${r.failed ? `, ${r.failed} could not be read (offline?)` : ''}` : 'No video or picture clips in this project');
+  return r;
+});
+export function enhanceExtras(c, fx) {
+  return h('div',
+    fx.data.auto ? h('div.small.muted', { style: { margin: '2px 0 4px' } }, 'Detected: ' + fx.data.auto) : null,
+    h('div.row.wrap', { style: { gap: '4px', margin: '2px 0 6px' } },
+      h('button.btn.small', { title: 'Look at the picture again and set the strength for it', onclick: () => enhanceClip(c.id) }, '↻ Auto-detect settings'),
+      h('button.btn.small', { title: 'Slower, best for short clips and photos: AI redraws the detail', onclick: () => aiUpscale(c.id, 2) }, '🔍 AI upscale 2×')));
+}
+/** Inspector section for video / picture clips. */
+export function enhancePanel(c) {
+  const a = store.project.assets[c.assetId]; if (!a || (a.kind !== 'video' && a.kind !== 'image')) return null;
+  const fx = c.effects.find((e) => e.type === 'enhance' && e.enabled);
+  const b = (label, title, fn, primary) => h('button.btn.small' + (primary ? '.primary' : ''), { title, onclick: fn }, label);
+  return section('🔆 Enhance & upscale', [
+    h('div.small.muted', { style: { marginBottom: '4px' } }, fx ? (fx.data.auto ? 'Enhanced — ' + fx.data.auto : 'Enhance is on (adjust it under Effects)') : 'Pixelated, blurry or low-resolution? Make it clearer for the preview and the export.'),
+    h('div.row.wrap', { style: { gap: '4px' } },
+      b(fx ? '↻ Re-check & enhance' : '✨ Enhance quality', 'Detects the real resolution and compression blocks, then cleans, upscales and sharpens. Instant; works on any length.', () => enhanceClip(c.id), !fx),
+      b('🔍 AI upscale 2×', a.kind === 'video' ? 'AI redraws the detail (Swin2SR). Slow — up to 15 s of video at a time; needs WebGPU' : 'AI redraws the detail (Swin2SR) into a sharper, bigger photo', () => aiUpscale(c.id, 2)),
+      a.kind === 'image' ? b('🔍 4×', 'Two passes of 2× AI upscaling', () => aiUpscale(c.id, 4)) : null),
+  ], { key: 'enhance' });
+}
 export const aiUpscale = (clipId, factor) => runTask(`AI upscale ${factor}×`, ({ log, progress, signal }) => vfx().then((v) => v.upscaleClip(clipId, factor, { log, onProgress: progress, signal })));
 export function aiVisualPanel(c) {
   const a = store.project.assets[c.assetId]; if (!a || (a.kind !== 'video' && a.kind !== 'image')) return null;
@@ -261,8 +293,7 @@ export function aiVisualPanel(c) {
       b('🌫 Portrait blur', 'Blur the background by distance (AI depth)', () => addDepthEffect(c.id, 'depthBlur')),
       b('🌁 Depth fog', 'Haze that thickens with distance (AI depth)', () => addDepthEffect(c.id, 'depthFog')),
       b('🧊 3D photo', 'Parallax camera move from a single shot (AI depth)', () => addDepthEffect(c.id, 'parallax')),
-      b('🔍 Upscale 2×', 'Sharper, bigger frames with Swin2SR', () => aiUpscale(c.id, 2)),
-      a.kind === 'image' ? b('🔍 4×', 'Two passes of 2× AI upscaling', () => aiUpscale(c.id, 4)) : null),
+      ),
     h('div.small.faint', { style: { marginTop: '4px' } }, 'Models download once (cached for offline use). WebGPU makes them 5–20× faster.'),
   ], { key: 'aivis' });
 }
