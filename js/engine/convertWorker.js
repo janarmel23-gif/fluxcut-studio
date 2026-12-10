@@ -1,5 +1,6 @@
 // Classic worker that runs FFmpeg (WebAssembly, single thread) to turn a video the browser can't play
-// (ProRes, DNxHR, CineForm, MXF, AVI, MPEG-2…) into an H.264 / AAC MP4 FluxCut can edit.
+// (ProRes, DNxHR, CineForm, MXF, AVI, MPEG-2…) into an H.264 / AAC MP4 FluxCut can edit, and to make
+// ProRes / DNxHR delivery files from an export.
 // FFmpeg itself (GPL-2.0-or-later, ffmpeg.wasm) is fetched from jsDelivr the first time it is used and is
 // never part of this repository. The source file is mounted read-only (WORKERFS), so it isn't copied into memory.
 /* global createFFmpegCore */
@@ -23,7 +24,8 @@ async function load(coreURL, wasmURL) {
 }
 
 self.onmessage = async (e) => {
-  const { type, coreURL, wasmURL, file, args } = e.data;
+  const { type, coreURL, wasmURL, file, files, args } = e.data;
+  const list = files || [file];
   if (type !== 'convert') return;
   try {
     postMessage({ type: 'status', text: 'Loading the converter…' });
@@ -31,15 +33,16 @@ self.onmessage = async (e) => {
     logs = []; duration = 0;
     try { ff.FS.unmount('/in'); } catch {}
     try { ff.FS.mkdir('/in'); } catch {}
-    ff.FS.mount(ff.FS.filesystems.WORKERFS, { files: [file] }, '/in');
+    ff.FS.mount(ff.FS.filesystems.WORKERFS, { files: list }, '/in');
     postMessage({ type: 'status', text: 'Converting…' });
-    ff.exec(...args.map((a) => a.replace('{in}', `/in/${file.name}`)));
+    ff.exec(...args.map((a) => a.replace('{in2}', `/in/${list[1]?.name}`).replace('{in}', `/in/${list[0].name}`)));
     const code = ff.ret ?? 0; // ffmpeg.wasm 0.12 core keeps the exit code in .ret
     try { ff.FS.unmount('/in'); } catch {}
     ff.reset?.();
     if (code !== 0) throw new Error(lastError() || `FFmpeg stopped with code ${code}`);
-    const out = ff.FS.readFile('/out.mp4');
-    try { ff.FS.unlink('/out.mp4'); } catch {}
+    const outPath = args[args.length - 1]; // the last argument is the output file (/out.mp4, /out.mov…)
+    const out = ff.FS.readFile(outPath);
+    try { ff.FS.unlink(outPath); } catch {}
     postMessage({ type: 'done', data: out.buffer }, [out.buffer]);
   } catch (err) {
     postMessage({ type: 'error', message: err?.message || String(err), log: logs.slice(-12).join('\n') });

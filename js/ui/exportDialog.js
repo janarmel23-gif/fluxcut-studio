@@ -1,4 +1,5 @@
-// Export dialog: video (H.264 / HEVC / AV1 / VP9 / VP8, quality steps, transparency, straight to disk),
+// Export dialog: video (H.264 / HEVC / AV1 / VP9 / VP8, quality steps, transparency, 10-bit HDR, straight to disk;
+// ProRes / DNxHR MOV through the on-device converter),
 // animated GIF, PNG / JPG / WebP image sequence (folder or ZIP), audio only (WAV / M4A / Opus),
 // still image, and timeline interchange for other editors (FCPXML, Premiere XML, OpenTimelineIO, EDL).
 import { h, fmtTC, downloadBlob } from '../core/util.js';
@@ -9,6 +10,9 @@ import { timelines, activeTimeline, timelineProject } from '../core/timelines.js
 import { LOUDNESS_TARGETS, normalizeLoudness } from '../engine/loudness.js';
 import { exportVideo, exportStill, exportGif, exportImageSequence, exportAudio, exportStems, pickSaveHandle, writeBlobTo, canWebCodecs, canSaveToDisk, canSaveToFolder, codecSupported, resolveCodec, VIDEO_CODECS, QUALITY, suggestBitrate } from '../engine/export.js';
 import { gpuAvailable } from '../engine/gl.js';
+import { hdrCodecs } from '../engine/hdr.js';
+import { DELIVERY, DELIVERY_MAX_MB, deliveryMB, CONVERTER_MB } from '../engine/convert.js';
+import { exportDelivery } from '../engine/deliver.js';
 import { deviceProfile, estimateExport, TIERS } from './deviceCheck.js';
 import { toast, modal, selectEl, checkbox } from './common.js';
 
@@ -66,6 +70,7 @@ export function exportDialog(initialTab = 'video', tlId = null) {
     ask: canSaveToDisk() && localStorage.getItem(ASK_KEY) !== '0',
     imgType: 'image/png', imgRes: 'project', imgAlpha: false,
     xFmt: 'fcpxml',
+    deliver: 'prores422hq', hdr: 'sdr', hdrBoost: false, hdrList: null,
   };
   const support = {}; // codec → bool (probed for this size)
   const body = h('div'); const prog = h('i'); const msg = h('div.small.muted');
@@ -91,6 +96,7 @@ export function exportDialog(initialTab = 'video', tlId = null) {
     const [w, hh] = dims(st.res);
     for (const k of Object.keys(VIDEO_CODECS)) { const f = VIDEO_CODECS[k].containers.includes(st.format) ? st.format : VIDEO_CODECS[k].containers[0]; support[k] = await codecSupported(f, k, w, hh, Number(st.fps), false, st.encoder); }
     st.resolved = await resolveCodec(st.format, w, hh, Number(st.fps), st.encoder);
+    st.hdrList = st.format === 'mp4' ? await hdrCodecs(w, hh, Number(st.fps), st.encoder).catch(() => []) : [];
     if (st.tab === 'video') render();
   };
   const applyPreset = (k) => {
@@ -104,7 +110,42 @@ export function exportDialog(initialTab = 'video', tlId = null) {
     ? fld('Save to', h('div', checkbox('Ask where to save (choose the folder and file name)', st.ask, (v) => { st.ask = v; try { localStorage.setItem(ASK_KEY, v ? '1' : '0'); } catch {} render(); }),
       st.ask ? null : h('div.small.muted', 'Saves to your Downloads folder.')))
     : fld('Save to', h('span.small.muted', 'Your Downloads folder (this browser can’t ask for a folder — use Chrome or Edge for that)'));
+  const containerField = () => fld('Container', selectEl({ mp4: 'MP4', webm: 'WebM', mov: 'MOV: ProRes / DNxHR (for other editors)' }, st.format, (v) => {
+    st.format = v; st.preset = 'custom';
+    if (v !== 'mov' && !VIDEO_CODECS[st.codec].containers.includes(v)) st.codec = v === 'mp4' ? 'h264' : 'vp9';
+    if (v !== 'webm') st.alpha = false; if (v !== 'mp4') st.hdr = 'sdr';
+    render(); probe();
+  }));
+  /** SDR / HDR10 / HLG, only where a 10-bit encoder really works at this size. */
+  const hdrField = () => {
+    if (st.format !== 'mp4') return null;
+    if (!st.hdrList) return fld('Color', h('span.small.faint', 'Checking for 10-bit HDR…'));
+    if (!st.hdrList.length) return fld('Color', h('span.small.faint', 'SDR (Rec.709). This browser has no 10-bit encoder for HDR at this size'));
+    const on = st.hdr !== 'sdr', codec = st.hdrList.includes(st.codec) ? st.codec : st.hdrList[0];
+    return h('div',
+      fld('Color', selectEl({ sdr: 'SDR (Rec.709): plays everywhere', pq: 'HDR10 (PQ, Rec.2100, 10-bit)', hlg: 'HDR HLG (Rec.2100, 10-bit: TV broadcast, YouTube)' }, st.hdr, (v) => { st.hdr = v; if (v !== 'sdr') st.alpha = false; render(); })),
+      on ? fld('', checkbox('Brighten highlights (expand bright areas into the HDR range)', st.hdrBoost, (v) => set('hdrBoost', v, false))) : null,
+      on ? h('div.small.muted', `ℹ Saved as 10-bit ${VIDEO_CODECS[codec].name.split(' (')[0]}${codec !== st.codec ? ` (${VIDEO_CODECS[st.codec].name.split(' (')[0]} has no 10-bit encoder here)` : ''}. SDR white is placed at 203 nits; HDR screens show it brighter and more colourful, SDR screens tone-map it.`) : null);
+  };
+  const movPane = () => {
+    const [w, hh] = dims(st.res); const [t0, t1] = rangeOf(st.range); const len = t1 - t0;
+    const d = DELIVERY[st.deliver], mb = deliveryMB(st.deliver, w, hh, Number(st.fps), len, st.audio);
+    return h('div',
+      containerField(),
+      fld('Codec', selectEl(Object.fromEntries(Object.entries(DELIVERY).map(([k, v]) => [k, v.name])), st.deliver, (v) => { st.deliver = v; if (!DELIVERY[v].alpha) st.alpha = false; render(); })),
+      fld('Resolution', selectEl(resOpts, st.res, (v) => { st.res = v; render(); })),
+      fld('Frame rate', selectEl(fpsOpts, st.fps, (v) => { st.fps = v; render(); })),
+      fld('Range', selectEl(ranges, st.range, (v) => set('range', v))),
+      fld('Loudness', selectEl({ off: 'Leave as is', ...Object.fromEntries(Object.entries(LOUDNESS_TARGETS).map(([k, v]) => [k, v.label])) }, st.loud, (v) => set('loud', v, false))),
+      fld('Audio', checkbox('Include mixed audio (uncompressed PCM)', st.audio, (v) => set('audio', v))),
+      d.alpha ? fld('Transparency', checkbox('Keep transparent areas (alpha channel)', st.alpha, (v) => set('alpha', v))) : null,
+      askField(),
+      h('div.small.muted', `${w}×${hh} · ${st.fps} fps · ${d.name} · ${len.toFixed(1)}s · ≈ ${mb >= 1000 ? (mb / 1000).toFixed(2) + ' GB' : mb.toFixed(0) + ' MB'}`),
+      mb > DELIVERY_MAX_MB ? h('div.small.warn', `⚠ Over the ${DELIVERY_MAX_MB} MB the browser converter can hold: export a shorter range, DNxHR LB / ProRes 422, or a smaller size.`) : null,
+      h('div.small.muted', `ℹ Rendered at visually lossless quality, then converted on this device. The first time downloads the converter (about ${CONVERTER_MB} MB, FFmpeg under the GPL licence, from jsDelivr); after that it works offline.`));
+  };
   const videoPane = () => {
+    if (st.format === 'mov') return movPane();
     const [w, hh] = dims(st.res); const [t0, t1] = rangeOf(st.range); const len = t1 - t0;
     const pr = EXPORT_PRESETS[st.preset];
     const mism = pr?.aspect && pr.aspect !== s.aspect;
@@ -113,8 +154,9 @@ export function exportDialog(initialTab = 'video', tlId = null) {
     return h('div',
       fld('Preset', selectEl(Object.fromEntries(Object.entries(EXPORT_PRESETS).map(([k, v]) => [k, v.label])), st.preset, applyPreset)),
       mism ? h('div.small.warn', `⚠ This preset is ${pr.aspect} but the project is ${s.aspect}. Use ✨ AI → Auto-reframe first — exporting now keeps ${s.aspect}.`) : null,
-      fld('Container', selectEl({ mp4: 'MP4', webm: 'WebM' }, st.format, (v) => { st.format = v; if (!VIDEO_CODECS[st.codec].containers.includes(v)) st.codec = v === 'mp4' ? 'h264' : 'vp9'; if (v === 'mp4') st.alpha = false; st.preset = 'custom'; render(); probe(); })),
+      containerField(),
       fld('Video codec', selectEl(codecsFor(st.format), st.codec, (v) => { st.codec = v; if (v !== 'vp9' && v !== 'vp8') st.alpha = false; st.preset = 'custom'; render(); })),
+      hdrField(),
       fld('Quality', selectEl(Object.fromEntries(Object.entries(QUALITY).map(([k, q]) => [k, q.name])), st.quality, (v) => { st.quality = v; localStorage.setItem(Q_KEY, v); st.mbps = 0; st.preset = 'custom'; render(); })),
       fld('Bitrate (Mbps)', num(st.mbps || '', (v) => { st.mbps = v; render(); }, { min: 0.2, max: 300, step: 0.5 }), 'blank = constant quality (sharpest — size depends on the video)'),
       fld('Resolution', selectEl(resOpts, st.res, (v) => { st.res = v; st.preset = 'custom'; if (Number(v) >= 2160 && canSaveToDisk()) st.disk = true; render(); probe(); })),
@@ -203,7 +245,7 @@ export function exportDialog(initialTab = 'video', tlId = null) {
       case 'gif': return [safe, 'gif', 'image/gif'];
       case 'seq': return null;
       case 'audio': { if (st.aStems) return [`${safe} stems`, 'zip', 'application/zip']; const af = aFmtEff(), ext = af === 'opus' ? 'webm' : af; return [safe, ext, { wav: 'audio/wav', m4a: 'audio/mp4', webm: 'audio/webm' }[ext]]; }
-      default: return [safe, st.format, st.format === 'mp4' ? 'video/mp4' : 'video/webm'];
+      default: return [safe, st.format, { mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' }[st.format]];
     }
   };
   /** Finished file → the chosen location, or a normal download. */
@@ -251,10 +293,18 @@ export function exportDialog(initialTab = 'video', tlId = null) {
       default: {
         const [w, hh] = dims(st.res);
         if (tooBig(w, hh)) throw new Error(`${w}×${hh} is too big for this device — choose 4K or smaller`);
-        if (support[st.codec] === false && !(st.codec === 'h264' && !canWebCodecs()) && !(isDefault() && st.resolved)) throw new Error(`${VIDEO_CODECS[st.codec].name} can't be encoded by this browser at ${w}×${hh}${st.encoder === 'cpu' ? ' without the graphics card' : ''} — pick another codec`);
+        if (st.format === 'mov') {
+          const proj = await loudCopy(st.loud);
+          const file = await exportDelivery({ kind: st.deliver, alpha: st.alpha, project: proj || (other ? root : undefined), width: w, height: hh, fps: Number(st.fps), t0, t1, includeAudio: st.audio, encoder: st.encoder, signal: ctrl.signal, onProgress });
+          document.dispatchEvent(new CustomEvent('fc:exported'));
+          const saved = await deliver(handle, file, `${safe}.mov`);
+          toast(saved || `Exported ${DELIVERY[st.deliver].name} (${(file.size / 1e6).toFixed(1)} MB)`, 'ok'); return true;
+        }
+        const hdrOn = st.format === 'mp4' && st.hdr !== 'sdr' && st.hdrList?.length;
+        if (!hdrOn && support[st.codec] === false && !(st.codec === 'h264' && !canWebCodecs()) && !(isDefault() && st.resolved)) throw new Error(`${VIDEO_CODECS[st.codec].name} can't be encoded by this browser at ${w}×${hh}${st.encoder === 'cpu' ? ' without the graphics card' : ''} — pick another codec`);
         const proj = await loudCopy(st.loud);
         const writable = handle ? await handle.createWritable() : null; // streamed straight into the chosen file
-        const blob = await exportVideo({ project: proj || (other ? root : undefined), format: st.format, codec: isDefault() && !st.alpha ? undefined : st.codec, encoder: st.encoder, rateControl: st.mbps ? 'bitrate' : 'quality', quality: st.quality, alpha: st.alpha && st.format === 'webm', width: w, height: hh, fps: Number(st.fps), bitrate: bitrate(), t0, t1, includeAudio: st.audio, writable, signal: ctrl.signal, onProgress });
+        const blob = await exportVideo({ project: proj || (other ? root : undefined), format: st.format, codec: hdrOn ? (st.hdrList.includes(st.codec) ? st.codec : st.hdrList[0]) : isDefault() && !st.alpha ? undefined : st.codec, hdr: hdrOn ? { transfer: st.hdr, boost: st.hdrBoost } : null, encoder: st.encoder, rateControl: st.mbps ? 'bitrate' : 'quality', quality: st.quality, alpha: st.alpha && st.format === 'webm', width: w, height: hh, fps: Number(st.fps), bitrate: bitrate(), t0, t1, includeAudio: st.audio, writable, signal: ctrl.signal, onProgress });
         document.dispatchEvent(new CustomEvent('fc:exported'));
         if (blob) { downloadBlob(blob, `${safe}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`); toast(`Exported ${(blob.size / 1e6).toFixed(1)} MB`, 'ok'); }
         else toast(`Saved “${handle.name}”`, 'ok');

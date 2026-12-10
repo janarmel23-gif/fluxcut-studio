@@ -21,6 +21,43 @@ export const convertedName = (name) => `${String(name).replace(/\.[^.]+$/, '')} 
 
 /** Convert a File. Resolves to a new File (MP4). onProgress(0–1, text). Abort with signal. */
 export function convertFile(file, { fullRes = false, onProgress = () => {}, signal } = {}) {
+  return runFFmpeg(file, convertArgs({ fullRes }), { name: convertedName(file.name), type: 'video/mp4', onProgress, signal });
+}
+
+/**
+ * Delivery codecs for other editors and finishing (FFmpeg's prores_ks / dnxhd encoders, MOV with PCM audio).
+ * mbps: typical bitrate at 1920×1080 29.97, used for the size estimate.
+ */
+export const DELIVERY = {
+  prores422: { name: 'Apple ProRes 422', v: ['-c:v', 'prores_ks', '-profile:v', '2', '-vendor', 'apl0', '-pix_fmt', 'yuv422p10le'], mbps: 147 },
+  prores422hq: { name: 'Apple ProRes 422 HQ', v: ['-c:v', 'prores_ks', '-profile:v', '3', '-vendor', 'apl0', '-pix_fmt', 'yuv422p10le'], mbps: 220 },
+  prores4444: { name: 'Apple ProRes 4444 (keeps transparency)', v: ['-c:v', 'prores_ks', '-profile:v', '4', '-vendor', 'apl0', '-pix_fmt', 'yuv444p10le'], alphaPix: 'yuva444p10le', mbps: 330, alpha: true },
+  dnxhr_lb: { name: 'Avid DNxHR LB (light, offline edit)', v: ['-c:v', 'dnxhd', '-profile:v', 'dnxhr_lb', '-pix_fmt', 'yuv422p'], mbps: 45 },
+  dnxhr_sq: { name: 'Avid DNxHR SQ', v: ['-c:v', 'dnxhd', '-profile:v', 'dnxhr_sq', '-pix_fmt', 'yuv422p'], mbps: 145 },
+  dnxhr_hq: { name: 'Avid DNxHR HQ', v: ['-c:v', 'dnxhd', '-profile:v', 'dnxhr_hq', '-pix_fmt', 'yuv422p'], mbps: 220 },
+};
+/** The converter keeps the output in memory: bigger files are refused with advice. */
+export const DELIVERY_MAX_MB = 1500;
+/**
+ * FFmpeg arguments that turn an intermediate export into a delivery MOV.
+ * frames: the input is PNG frames back to back at this frame rate ({in}), with the audio as a WAV ({in2}).
+ */
+export function deliveryArgs(kind, { alpha = false, audio = true, frames = 0 } = {}) {
+  const d = DELIVERY[kind]; if (!d) throw new Error(`Unknown delivery codec ${kind}`);
+  const v = d.v.slice();
+  if (alpha && d.alphaPix) v[v.indexOf('-pix_fmt') + 1] = d.alphaPix;
+  const input = frames ? ['-f', 'image2pipe', '-framerate', String(frames), '-c:v', 'png', '-i', '{in}', ...(audio ? ['-i', '{in2}'] : [])] : ['-i', '{in}'];
+  const map = ['-map', '0:v:0', ...(audio ? ['-map', frames ? '1:a:0' : '0:a:0?'] : [])];
+  return ['-hide_banner', ...input, ...map, ...(audio ? ['-c:a', 'pcm_s16le', '-ar', '48000'] : ['-an']), ...v, '-f', 'mov', '/out.mov'];
+}
+/** Estimated MOV size in MB. */
+export function deliveryMB(kind, width, height, fps, seconds, audio = true) {
+  const d = DELIVERY[kind]; if (!d) return 0;
+  return (d.mbps * ((width * height * fps) / (1920 * 1080 * 29.97)) * seconds) / 8 + (audio ? (1.536 * seconds) / 8 : 0);
+}
+
+/** Run FFmpeg on a File (or [File, File]) with these arguments ({in} / {in2} = the files, last argument = the output path). */
+export function runFFmpeg(file, args, { name, type, onProgress = () => {}, signal } = {}) {
   return new Promise((resolve, reject) => {
     const w = new Worker(new URL('./convertWorker.js', import.meta.url));
     const stop = () => { w.terminate(); reject(new DOMException('Conversion cancelled', 'AbortError')); };
@@ -29,11 +66,11 @@ export function convertFile(file, { fullRes = false, onProgress = () => {}, sign
       const m = e.data;
       if (m.type === 'status') onProgress(null, m.text);
       else if (m.type === 'progress') onProgress(m.value, `Converting ${Math.round(m.value * 100)}%`);
-      else if (m.type === 'done') { w.terminate(); signal?.removeEventListener('abort', stop); resolve(new File([m.data], convertedName(file.name), { type: 'video/mp4' })); }
+      else if (m.type === 'done') { w.terminate(); signal?.removeEventListener('abort', stop); resolve(new File([m.data], name || convertedName((Array.isArray(file) ? file[0] : file).name), { type: type || 'video/mp4' })); }
       else if (m.type === 'error') { w.terminate(); signal?.removeEventListener('abort', stop); const err = new Error(friendly(m.message)); err.log = m.log; reject(err); }
     };
     w.onerror = (e) => { w.terminate(); reject(new Error(e.message || 'The converter could not start (offline? the first run needs the internet)')); };
-    w.postMessage({ type: 'convert', coreURL: CORE + 'ffmpeg-core.js', wasmURL: CORE + 'ffmpeg-core.wasm', file, args: convertArgs({ fullRes }) });
+    w.postMessage({ type: 'convert', coreURL: CORE + 'ffmpeg-core.js', wasmURL: CORE + 'ffmpeg-core.wasm', ...(Array.isArray(file) ? { files: file } : { file }), args });
   });
 }
 function friendly(msg) {

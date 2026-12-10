@@ -135,6 +135,21 @@ browser's) and loaded before the interface is built. ui/i18nDom.js translates th
 console, `fcMissingStrings()` lists phrases seen on screen that the current language lacks. The Pages build
 copies locales/ and caches it for offline use.
 
+### Delivery: ProRes / DNxHR and 10-bit HDR
+
+engine/deliver.js makes MOV files for other editors: the timeline is exported at visually lossless quality
+(H.264; for ProRes 4444 with transparency, lossless PNG frames plus a WAV), then the on-device converter
+(engine/convert.js, FFmpeg / ffmpeg.wasm, downloaded once) re-encodes it with prores_ks (422, 422 HQ, 4444) or
+dnxhd (DNxHR LB, SQ, HQ) and PCM audio. The converter holds the result in memory, so files over about 1.5 GB are
+refused with advice (shorter range, lighter codec, smaller size).
+
+engine/hdr.js: Export → Color offers HDR10 (PQ) and HLG where a 10-bit encoder really works (each config is
+proven by encoding a test frame; Chrome usually offers VP9 profile 2, sometimes HEVC Main10 / AV1). The rendered
+Rec.709 picture is mapped to Rec.2100 on the CPU (SDR white at 203 nits, BT.2408; "Brighten highlights" expands
+the top of the range towards 1000 nits), packed as I420P10 limited range, and the MP4's colr / vpcC boxes are
+rewritten with the BT.2020 / PQ / HLG codes (the muxer only knows SDR names). The renderer itself is 8-bit, so
+HDR here is a correct HDR container for SDR-graded material, not extra source dynamic range.
+
 Every edit (manual or AI) goes through `store.commit(label, fn)`. The history keeps a forward and a reverse
 patch per step, so undo and redo never copy the whole project. The renderer and audio engine only *read*
 the project; they never change it.

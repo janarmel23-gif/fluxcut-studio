@@ -6,6 +6,7 @@
 // Video frames come from the WebCodecs frame source (frames.js), so every frame is the exact one.
 import { store } from '../core/store.js';
 import { canvas, sleep, downloadBlob, clamp } from '../core/util.js';
+import { pickHdrCodec, hdrColorSpace, hdrFrameMaker, patchHdrBoxes } from './hdr.js';
 import { projectDuration, srcTime } from '../core/model.js';
 import { rootProject } from '../core/compound.js';
 import { renderFrame, activeVisualClips } from './renderer.js';
@@ -193,7 +194,11 @@ export async function exportVideo(opts) {
 }
 async function exportVideoOnce(opts) {
   const p = snapshot(opts.project); // a frozen copy (or another project: batch export)
-  const { format, width, height, fps, includeAudio = true, onProgress = () => {}, signal, alpha = false, writable = null } = opts;
+  const { format, width, height, fps, includeAudio = true, onProgress = () => {}, signal, alpha = false } = opts;
+  // HDR files are finished in memory: their colour boxes are fixed before saving
+  const hdrOut = opts.hdr && opts.hdr.transfer !== 'sdr' ? opts.writable || null : null;
+  const writable = hdrOut ? null : opts.writable || null;
+  const hdr = opts.hdr && opts.hdr.transfer !== 'sdr' ? opts.hdr : null; // { transfer: 'pq'|'hlg', boost }
   const t0 = opts.t0 ?? 0, t1 = opts.t1 ?? projectDuration(p);
   if (t1 - t0 <= 0) throw new Error('Nothing to export — the timeline is empty.');
   if (store.ui.playing) transport.pause();
@@ -205,9 +210,13 @@ async function exportVideoOnce(opts) {
   const bitrate = opts.bitrate || suggestBitrate(width, height, fps, opts.quality, opts.codec || (format === 'mp4' ? 'h264' : 'vp9'));
   try {
     M = await import(/* @vite-ignore */ format === 'mp4' ? MP4_MUXER : WEBM_MUXER);
-    pick = await pickVideoCodec(format, width, height, fps, bitrate, { codec: opts.codec, alpha: alpha && format === 'webm', quality: opts.quality || 'high', encoder: opts.encoder, rateControl: opts.rateControl || 'quality' });
+    if (hdr) {
+      if (format !== 'mp4') throw new Error('HDR export needs MP4');
+      pick = await pickHdrCodec(width, height, fps, Math.round(bitrate * 1.25), { prefer: opts.codec, encoder: opts.encoder });
+      if (!pick) throw new Error(`This browser can't encode 10-bit HDR at ${width}×${height}. Choose SDR, or a smaller size`);
+    } else pick = await pickVideoCodec(format, width, height, fps, bitrate, { codec: opts.codec, alpha: alpha && format === 'webm', quality: opts.quality || 'high', encoder: opts.encoder, rateControl: opts.rateControl || 'quality' });
   } catch (e) {
-    if (opts.codec || alpha) throw e; // the user asked for this codec: say so instead of silently changing it
+    if (opts.codec || alpha || hdr) throw e; // the user asked for this codec: say so instead of silently changing it
     console.warn('[export] WebCodecs path unavailable, falling back to real-time capture:', e);
     onProgress(0, 'Fast export unavailable — recording in real time…');
     if (writable) await writable.abort?.();
@@ -223,7 +232,9 @@ async function exportVideoOnce(opts) {
   if (format === 'mp4') muxCfg.fastStart = writable ? false : 'in-memory';
   const muxer = new M.Muxer(muxCfg);
   let encErr = null;
-  const venc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => (encErr = e) });
+  const hdrCS = hdr ? hdrColorSpace(hdr.transfer) : null; // written into the MP4 (colr) so players know it is HDR
+  const venc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, hdrCS && meta?.decoderConfig ? { ...meta, decoderConfig: { ...meta.decoderConfig, colorSpace: hdrCS } } : meta), error: (e) => (encErr = e) });
+  const makeHdr = hdr ? hdrFrameMaker(width, height, hdr) : null;
   venc.configure(vcfg);
   try {
     if (acodec) {
@@ -243,7 +254,7 @@ async function exportVideoOnce(opts) {
       const t = t0 + i / fps;
       await prepareFrame(p, t);
       renderFrame(cv, p, t, { exact: true, scale, transparent: alpha });
-      const frame = new VideoFrame(cv, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps), alpha: alpha ? 'keep' : 'discard' });
+      const frame = makeHdr ? makeHdr(cv, Math.round((i * 1e6) / fps), Math.round(1e6 / fps)) : new VideoFrame(cv, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps), alpha: alpha ? 'keep' : 'discard' });
       venc.encode(frame, { keyFrame: i % keyEvery === 0, ...(pick.quant || {}) });
       frame.close();
       while (venc.encodeQueueSize > 6) await sleep(4);
@@ -261,9 +272,16 @@ async function exportVideoOnce(opts) {
       throw err;
     }
     if (writable) await writable.abort?.().catch(() => {});
+    if (hdrOut && !retry) await hdrOut.abort?.().catch(() => {});
     throw e;
   } finally { store.ui.exporting = false; }
   onProgress(1, 'Done');
+  if (hdr) {
+    const u8 = new Uint8Array(target.buffer); patchHdrBoxes(u8, hdr.transfer);
+    const blob = new Blob([u8], { type: 'video/mp4' });
+    if (hdrOut) { await hdrOut.write(blob); await hdrOut.close(); onProgress(1, 'Saved to disk'); return null; }
+    return blob;
+  }
   return new Blob([target.buffer], { type: format === 'mp4' ? 'video/mp4' : 'video/webm' });
 }
 
@@ -321,7 +339,7 @@ export async function exportImageSequence(opts) {
   const t0 = opts.t0 ?? 0, t1 = opts.t1 ?? projectDuration(p), fps = opts.fps || p.settings.fps;
   const { width, height, dir = null, transparent = true, type = 'image/png', name = 'frame' } = opts;
   const total = Math.max(1, Math.round((t1 - t0) * fps));
-  if (!dir && total > 900) throw new Error(`${total} frames is too many for a ZIP download — pick a folder instead (Chrome / Edge) or export a shorter range`);
+  if (!dir && !opts.onFrame && total > 900) throw new Error(`${total} frames is too many for a ZIP download — pick a folder instead (Chrome / Edge) or export a shorter range`);
   if (store.ui.playing) transport.pause();
   await ensureProjectFonts(p); // titles use their real font from the first frame
   for (const a of Object.values(p.assets)) await ensureRuntime(a);
@@ -335,13 +353,14 @@ export async function exportImageSequence(opts) {
       renderFrame(cv, p, t, { exact: true, scale, transparent: transparent && ext !== 'jpg' });
       const blob = await new Promise((res) => cv.toBlob(res, type, 0.95));
       const fn = `${name}_${String(i).padStart(digits, '0')}.${ext}`;
-      if (dir) { const fh = await dir.getFileHandle(fn, { create: true }); const w = await fh.createWritable(); await w.write(blob); await w.close(); }
+      if (opts.onFrame) await opts.onFrame(blob, i); // ProRes 4444: frames go straight to the converter
+      else if (dir) { const fh = await dir.getFileHandle(fn, { create: true }); const w = await fh.createWritable(); await w.write(blob); await w.close(); }
       else await zip.add(fn, blob);
       if (i % 2 === 0) opts.onProgress?.(i / total, `Frame ${i + 1}/${total}`);
     }
   } finally { store.ui.exporting = false; }
   opts.onProgress?.(1, 'Done');
-  return dir ? null : zip.finish();
+  return dir || opts.onFrame ? null : zip.finish();
 }
 
 /** WAV header: plain PCM for mono / stereo, WAVE_FORMAT_EXTENSIBLE with the 5.1 channel mask for more channels. */
