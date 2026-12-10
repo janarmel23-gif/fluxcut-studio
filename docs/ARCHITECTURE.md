@@ -107,6 +107,15 @@ shows on the Inspector's "=" button. `prop.seed` keeps wiggle() / random() the s
 Title templates (core/titleTemplates.js) save selected text / shape layers with the fields to ask for each time;
 they live in localStorage and insert above the picture, stretched to the chosen length and frame size.
 
+### AI stems (4)
+
+ai/stems4.js splits a clip into drums / bass / instruments / vocals with HT-Demucs (MIT) exported to ONNX
+(huggingface.co/adowu/htdemucs-onnx, fp16 weights, 166 MB), downloaded once on request into Cache Storage and
+run with onnxruntime-web (WebGPU, or WebAssembly in a worker). The clip's sound is rendered at 44.1 kHz stereo,
+cut into 7.8 s chunks with 25% overlap and blended back with linear cross-fades; each stem becomes a WAV asset
+on its own track, grouped, in one undo step. The DSP vocals / music split stays as the quick option.
+Volume keys snap to frames when snapping is on; hold Alt while dragging for millisecond steps (readout shown).
+
 Every edit (manual or AI) goes through `store.commit(label, fn)`. The history keeps a forward and a reverse
 patch per step, so undo and redo never copy the whole project. The renderer and audio engine only *read*
 the project; they never change it.

@@ -28,6 +28,14 @@ const COLORS = { video: '#5065e6', image: '#3484d6', audio: '#16946d', text: '#a
 const TOOLS = [['select', '⬉', 'Selection (V)'], ['razor', '✂', 'Razor (C)'], ['ripple', '⇤', 'Ripple trim (B)'], ['roll', '⇹', 'Roll edit (N)'], ['slip', '⇿', 'Slip (Y)'], ['slide', '⇆', 'Slide (U): move a clip between its neighbours'], ['hand', '✋', 'Hand (H)']];
 
 let tabsEl, tabsSig = '';
+let envTip = null;
+/** Volume key time: on a frame when snapping is on, free (millisecond steps) with Alt. */
+function keyTime(c, lt, alt) {
+  if (alt) return Math.round(lt * 1000) / 1000;
+  if (!store.ui.snapping) return lt;
+  const fps = store.project.settings.fps || 30; return Math.round((c.start + lt) * fps) / fps - c.start;
+}
+const fmtKeyT = (t, ms) => (ms ? `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, '0')}` : fmtTC(t, store.project.settings.fps));
 let root, cv, ctx, scroller, spacer, headsInner, crumb, meterEls = {}, toolBtns = {}, toggles = {};
 let drag = null, hover = null, snapLine = null, marquee = null, razorX = null;
 const W = () => cv.width / devicePixelRatio, Hh = () => cv.height / devicePixelRatio;
@@ -332,6 +340,10 @@ function drawNow() {
     const cy = RULER + Math.min(hgt - RULER, 260) / 2;
     ctx.fillText('Drag videos, photos or music here', w / 2, cy - 10); ctx.font = '12px Inter'; ctx.fillStyle = 'rgba(200,200,220,0.3)';
     ctx.fillText('or drop files anywhere in the window · ✨ Ctrl+J to ask for anything', w / 2, cy + 12); ctx.restore();
+  }
+  if (envTip) { // volume key readout while dragging
+    ctx.save(); ctx.font = '600 11px Inter'; const tw = ctx.measureText(envTip.text).width + 12, bx = clamp(envTip.x + 12, 2, w - tw - 2), by = Math.max(RULER + 2, envTip.y - 26);
+    ctx.fillStyle = 'rgba(10,10,16,0.92)'; ctx.fillRect(bx, by, tw, 18); ctx.fillStyle = '#ffd166'; ctx.fillText(envTip.text, bx + 6, by + 13); ctx.restore();
   }
   drawRuler(w);
   if (marquee) { ctx.fillStyle = 'rgba(139,124,246,0.12)'; ctx.strokeStyle = '#8b7cf6'; ctx.lineWidth = 1; const r = norm(marquee); ctx.fillRect(r.x, r.y, r.w, r.h); ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h); }
@@ -674,7 +686,7 @@ function onDown(e) {
   if (hit.zone === 'env') {
     const x0 = tx(c.start);
     if (e.ctrlKey || e.metaKey || e.altKey) {
-      const lt = (info.x - x0) / pps(); const db = yEnv(info.y, hit.ar.top, hit.ar.h);
+      const lt = keyTime(c, (info.x - x0) / pps(), false); const db = yEnv(info.y, hit.ar.top, hit.ar.h);
       store.beginGesture('Add volume key');
       store.commit('Add volume key', (pp) => addKey(pp.clips[c.id].props.volume, lt, Math.round(db * 10) / 10));
       drag = { type: 'envKey', keyT: lt, ar: hit.ar, ...base }; return bindDrag();
@@ -843,8 +855,9 @@ function onDrag(e) {
     }
     case 'envKey': {
       const o = store.project.clips[d.clip]; const x0 = tx(o.start);
-      let lt = clamp((info.x - x0) / pps(), 0, o.duration);
+      let lt = keyTime(o, clamp((info.x - x0) / pps(), 0, o.duration), e.altKey);
       const db = Math.round(yEnv(info.y, d.ar.top, d.ar.h) * 10) / 10;
+      envTip = { x: info.x, y: info.y, text: `${fmtKeyT(o.start + lt, e.altKey)}  ${db > 0 ? '+' : ''}${db.toFixed(1)} dB${e.altKey ? '' : '  (Alt: ms steps)'}` };
       store.commit('Move volume key', (pp) => {
         const ks = pp.clips[o.id].props.volume.k; const k = ks.find((k) => Math.abs(k.t - d.keyT) < 1e-6); if (!k) return;
         const i = ks.indexOf(k); const lo = i > 0 ? ks[i - 1].t + 0.001 : 0, hi = i < ks.length - 1 ? ks[i + 1].t - 0.001 : o.duration;
@@ -863,7 +876,7 @@ function onDrag(e) {
 }
 
 function onUp() {
-  const d = drag; drag = null; snapLine = null; marquee = null;
+  const d = drag; drag = null; snapLine = null; marquee = null; envTip = null;
   if (!d) return;
   if (d.type === 'move') {
     store.commit('Move clips', (pp) => {
