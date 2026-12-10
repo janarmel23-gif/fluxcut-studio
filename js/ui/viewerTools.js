@@ -10,6 +10,7 @@ import { clipEnd, isVisual } from '../core/model.js';
 import { clipGeometry, clipMatrix, applyM, invertM } from '../engine/renderer.js';
 import { maskPoints, newMask } from '../engine/masks.js';
 import { toast } from './common.js';
+import { draft, reviewStrokes } from './reviewPanel.js';
 
 let api = null; // { toScreen, toProj, redraw, out }
 export function initViewerTools(a) {
@@ -86,12 +87,37 @@ export function pickPoint({ clipId = null, hint = 'Click a point in the viewer (
 
 // ── drawing ──────────────────────────────────────────────────────────
 const S = (pt) => api.toScreen(pt[0], pt[1]);
+// review drawings: strokes in 0..1 of the frame
+const normToScreen = ([u, v]) => { const s = store.project.settings; return api.toScreen((u - 0.5) * s.width, (v - 0.5) * s.height); };
+function drawReview(x) {
+  const strokes = reviewStrokes(store.ui.time); if (!strokes.length) return;
+  const k = ((api.scale ? api.scale() : 1) * store.project.settings.height) / 540; // width is relative to the frame height
+  x.save(); x.lineCap = 'round'; x.lineJoin = 'round';
+  for (const st of strokes) {
+    if (!st.pts.length) continue;
+    x.strokeStyle = st.color; x.lineWidth = Math.max(1.5, st.width * k); x.beginPath();
+    st.pts.forEach((q, i) => { const [sx, sy] = normToScreen(q); i ? x.lineTo(sx, sy) : x.moveTo(sx, sy); });
+    if (st.pts.length === 1) { const [sx, sy] = normToScreen(st.pts[0]); x.lineTo(sx + 0.1, sy); }
+    x.stroke();
+  }
+  x.restore();
+}
+function drawDown(sx, sy) {
+  const s = store.project.settings, norm = (px, py) => { const [X, Y] = api.toProj(px, py); return [Math.round((X / s.width + 0.5) * 1e4) / 1e4, Math.round((Y / s.height + 0.5) * 1e4) / 1e4]; };
+  const st = { color: draft.color, width: draft.width, pts: [norm(sx, sy)] }; draft.strokes.push(st); api.redraw();
+  const R = api.stageRect();
+  const mv = (ev) => { st.pts.push(norm(ev.clientX - R.left, ev.clientY - R.top)); api.redraw(); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); store.setUI({ reviewDraft: Date.now() }); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
 export function drawTools(x) {
   const tool = activeTool();
+  drawReview(x);
   const c = liveClip(store.ui.maskEdit?.clipId || (tool === 'pen' ? store.ui.maskClip : null));
   if (c?.masks?.length || (tool === 'pen' && c)) drawMasks(x, c);
   const sel = liveClip();
   if (sel) { drawMotionPath(x, sel); if (tool === 'pin') drawPin(x, sel); }
+  if (tool === 'draw') { x.save(); x.font = '12px Inter'; x.fillStyle = 'rgba(0,0,0,0.6)'; x.fillRect(8, 8, 300, 22); x.fillStyle = '#fff'; x.fillText('Draw on the frame for your comment · Esc to stop', 14, 23); x.restore(); }
   if (tool === 'pick' || tool === 'pen' || tool === 'pin') {
     const label = tool === 'pick' ? 'Click a point' : tool === 'pen' ? (editing() ? 'Pen: edit points · Esc to finish' : 'Pen: click to start a mask') : 'Corner pin: drag the corners';
     x.font = '600 11px Inter'; const w = x.measureText(label).width + 16;
@@ -154,8 +180,7 @@ const near = (a, b, r = 8) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= r;
 /** Cursor for the hover position, or null to let the viewer decide. */
 export function toolCursor(sx, sy) {
   const tool = activeTool();
-  if (tool === 'pick') return 'crosshair';
-  if (tool === 'pen') return 'crosshair';
+  if (tool === 'pick' || tool === 'pen' || tool === 'draw') return 'crosshair';
   if (tool === 'pin') { const c = liveClip(), fx = c && pinOf(c); if (fx && pinPts(c, fx).pts.some((q) => near(S(q), [sx, sy], 9))) return 'move'; }
   const c = liveClip(); if (c && !store.ui.hidePaths && (c.props.x.k?.length || c.props.y.k?.length) && posKeys(c).some((t) => near(S(pathPoint(c, t)), [sx, sy], 7))) return 'pointer';
   return null;
@@ -164,6 +189,7 @@ export function toolCursor(sx, sy) {
 export function toolDown(e, sx, sy, stageRect) {
   const tool = activeTool();
   if (tool === 'pick') { pickDown(sx, sy); return true; }
+  if (tool === 'draw') { drawDown(sx, sy); return true; }
   if (tool === 'pen') { penDown(e, sx, sy, stageRect); return true; }
   if (tool === 'pin' && pinDown(e, sx, sy, stageRect)) return true;
   if (pathDown(e, sx, sy, stageRect)) return true;

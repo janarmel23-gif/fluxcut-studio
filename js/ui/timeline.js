@@ -292,6 +292,13 @@ function drawRuler(w) {
     if (store.ui.selectedMarker === m.id) { ctx.strokeStyle = '#fff'; ctx.stroke(); }
     if (m.label) { ctx.fillStyle = '#f5d9a6'; ctx.fillText(m.label, x + 7, 13); }
   }
+  for (const cm of p.comments || []) { // review comment pins: a speech bubble, a bar for a range
+    const x = tx(cm.t); if (x < -8 || x > w + 8) continue;
+    const col = cm.resolved ? '#64748b' : '#38bdf8';
+    if (cm.tEnd != null) { ctx.fillStyle = cm.resolved ? 'rgba(100,116,139,0.35)' : 'rgba(56,189,248,0.35)'; ctx.fillRect(x, 4, Math.max(2, tx(cm.tEnd) - x), 3); }
+    ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - 5, 1, 10, 8, 2) : ctx.rect(x - 5, 1, 10, 8); ctx.moveTo(x - 2, 9); ctx.lineTo(x, 12); ctx.lineTo(x + 2, 9); ctx.fill();
+    if (store.ui.reviewSel === cm.id) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke(); }
+  }
   for (const [t, lab] of [[p.inPoint, '{'], [p.outPoint, '}']]) if (t != null) { ctx.fillStyle = '#8b7cf6'; ctx.font = 'bold 13px Inter'; ctx.fillText(lab, tx(t) - 4, 0); ctx.font = '10px "Roboto Mono", monospace'; }
 }
 
@@ -453,6 +460,10 @@ function hitClip(info) {
   }
   return null;
 }
+function hitComment(info) {
+  if (info.y > 13) return null;
+  return (store.project.comments || []).find((c) => Math.abs(tx(c.t) - info.x) < (coarse() ? 10 : 6)) || null;
+}
 function hitMarker(info) {
   if (info.y > RULER) return null;
   return store.project.markers.find((m) => m.type !== 'beat' && Math.abs(tx(m.time) - info.x) < (coarse() ? 12 : 6)) || null;
@@ -553,6 +564,8 @@ function onDown(e) {
   const info = posInfo(e), p = store.project, tool = store.ui.tool;
   if (tool === 'hand' || e.button === 1) { drag = { type: 'pan', x: e.clientX, y: e.clientY, sl: scroller.scrollLeft, st: scroller.scrollTop }; return bindDrag(); }
   if (info.y < RULER) {
+    const cm = hitComment(info);
+    if (cm) { store.setTime(cm.t); store.setUI({ reviewSel: cm.id }); document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'review' })); return; }
     const mk = hitMarker(info);
     if (mk) { store.ui.selectedMarker = mk.id; store.beginGesture('Move marker'); drag = { type: 'marker', id: mk.id }; return bindDrag(); }
     if (store.ui.playing) transport.pause();

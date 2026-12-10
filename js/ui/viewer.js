@@ -69,7 +69,7 @@ export function initViewer(el) {
 
   onVideoFrame(() => { if (!store.ui.playing) requestRender(); });
   onFrameReady(() => { if (!store.ui.playing) requestRender(); }); // an exact WebCodecs frame arrived
-  initViewerTools({ toScreen, toProj, out: () => out, stageRect: () => stage.getBoundingClientRect(), clipAt: pickClipAt });
+  initViewerTools({ toScreen, toProj, redraw: () => drawOverlay(), scale: () => disp.s, out: () => out, stageRect: () => stage.getBoundingClientRect(), clipAt: pickClipAt });
   mediaEvents.on('updated', () => requestRender());
   store.on('project', () => { layout(); });
   store.on('time', () => { renderNow(); updateTC(); });

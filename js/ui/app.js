@@ -30,6 +30,7 @@ import { openStickerPicker } from './stickerPicker.js';
 document.addEventListener('fc:add-text', () => openTextPicker());
 import { initHighlightsPanel } from './highlightsPanel.js';
 import { initTutorialPanel } from './tutorialPanel.js';
+import { initReviewPanel } from './reviewPanel.js';
 import { initDirectorPanel } from './directorPanel.js';
 import { openThumbnailMaker } from './thumbnail.js';
 import { brandKitDialog, applyBrandKit } from './brandKit.js';
@@ -161,6 +162,7 @@ function buildTopbar() {
     ]),
     menu('Window', [
       { label: '📁 Projects sidebar: pin / auto-hide', action: () => toggleRail() },
+      { label: '💬 Review & comments', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'review' })) },
       '-',
       { label: 'Source monitor', act: 'sourceMonitor', action: () => runAction('sourceMonitor') },
       { label: 'Multicam angle viewer', action: () => { const c = multicamAt(); if (c) pro().then((m) => m.openAngleViewer(c.id)); else toast('Select a multicam clip (Clip → Create multicam clip)'); } },
@@ -223,12 +225,12 @@ function buildLeft() {
   const left = document.getElementById('left');
   const tabs = h('div.tabs.left-tabs');
   const bodies = {};
-  for (const [k, label] of [['media', 'Media'], ['aieditor', '🤖 AI Editor'], ['ai', '✨ AI'], ['director', '🎬 Director'], ['highlights', '🎮 Highlights'], ['tutorial', '🎓 Tutorial'], ['library', 'Library']]) {
+  for (const [k, label] of [['media', 'Media'], ['aieditor', '🤖 AI Editor'], ['ai', '✨ AI'], ['director', '🎬 Director'], ['highlights', '🎮 Highlights'], ['tutorial', '🎓 Tutorial'], ['review', '💬 Review'], ['library', 'Library']]) {
     leftTabs[k] = h('button', { onclick: () => showLeft(k) }, label); tabs.appendChild(leftTabs[k]);
     bodies[k] = h('div.tab-body.hidden', { style: { display: 'flex', flexDirection: 'column' } });
   }
   left.append(tabs, ...Object.values(bodies));
-  initMediaBin(bodies.media); initAIEditorPanel(bodies.aieditor); initAIPanel(bodies.ai); initDirectorPanel(bodies.director); initHighlightsPanel(bodies.highlights); initTutorialPanel(bodies.tutorial); initLibrary(bodies.library);
+  initMediaBin(bodies.media); initAIEditorPanel(bodies.aieditor); initAIPanel(bodies.ai); initDirectorPanel(bodies.director); initHighlightsPanel(bodies.highlights); initTutorialPanel(bodies.tutorial); initReviewPanel(bodies.review); initLibrary(bodies.library);
   leftTabs._bodies = bodies;
   showLeft('media');
 }
