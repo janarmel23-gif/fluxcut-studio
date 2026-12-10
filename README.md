@@ -125,7 +125,7 @@ Every AI feature runs **on your device**. Most are built-in algorithms that work
 - Detach audio from video, waveforms, fade handles, rubber-band volume envelopes, constant-power crossfades.
 - dB gain and pan, mixer with peak and LUFS (momentary / short-term / integrated) meters.
 - Noise reduction, stem isolation, auto-ducking under dialogue.
-- **AI 4-stem separation** (✨ AI tools): drums, bass, vocals and other on four new tracks, with the Demucs model (MIT) running on your device (WebGPU or WASM). The model (about 166 MB) is downloaded once, after you confirm.
+- **AI 4-stem separation** (✨ AI tools): drums, bass, vocals and other on four new tracks, with the Demucs model (MIT) running on your device in the background (about 4× the clip's length). The model (about 166 MB) is downloaded once, after you confirm.
 - **Millisecond audio keyframes**: hold Alt while dragging a volume / pan point to move it off the frame grid; the time shows in milliseconds.
 - **Stem export** (Dialogue / Music / SFX / other as separate WAVs in one ZIP), **5.1 surround** mix (per-track or per-bus position; AAC 5.1 where the browser can encode it, otherwise a 6-channel WAV), and **fit music to any length** by cutting or looping whole bars.
 

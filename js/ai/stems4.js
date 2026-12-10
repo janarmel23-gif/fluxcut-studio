@@ -1,7 +1,8 @@
 // AI stem separation into 4 parts: drums, bass, other (instruments) and vocals, with HT-Demucs (MIT, Rouard,
 // Massa & Défossez 2023) exported to ONNX (huggingface.co/adowu/htdemucs-onnx, MIT). The model (166 MB) is
-// downloaded once when asked and kept in the browser's cache. It runs on WebGPU when available, otherwise
-// WebAssembly in a background worker. Audio goes in as 7.8 s stereo chunks at 44.1 kHz with 25% overlap,
+// downloaded once when asked and kept in the browser's cache. It runs on the CPU (WebAssembly) in a background
+// worker, so the editor stays usable: tested, onnxruntime-web 1.22's WebGPU backend can't load this model, and its
+// graph optimizer runs out of memory on it, so optimization is off (about 4× the clip's length on a laptop). Audio goes in as 7.8 s stereo chunks at 44.1 kHz with 25% overlap,
 // blended back with linear cross-fades. Each stem becomes a WAV asset and a clip on a new track.
 import { store } from '../core/store.js';
 import { uid } from '../core/util.js';
@@ -30,10 +31,10 @@ export function makeWindow(size = N, overlap = OVERLAP) {
 export async function separate(L, R, run, { size = N, overlap = OVERLAP, onProgress = () => {}, signal } = {}) {
   const n = L.length, stride = size - overlap, win = makeWindow(size, overlap), starts = chunkStarts(n, size, stride);
   const out = STEMS.map(() => [new Float32Array(n), new Float32Array(n)]), wsum = new Float32Array(n);
-  const buf = new Float32Array(2 * size);
   for (let ci = 0; ci < starts.length; ci++) {
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    const s0 = starts[ci], m = Math.min(size, n - s0); buf.fill(0);
+    const s0 = starts[ci], m = Math.min(size, n - s0);
+    const buf = new Float32Array(2 * size); // fresh each time: the worker takes ownership of what it is given
     buf.set(L.subarray(s0, s0 + m), 0); buf.set(R.subarray(s0, s0 + m), size);
     const y = await run(buf);
     // first / last chunk: no fade at the outer edge
@@ -65,11 +66,12 @@ async function session(onStatus, signal) {
   if (sess) return sess;
   const bytes = await modelBytes(onStatus, signal);
   onStatus('Starting the stem model…');
-  ortMod ||= await import(/* @vite-ignore */ ORT + 'ort.webgpu.min.mjs');
-  ortMod.env.wasm.wasmPaths = ORT;
-  const gpu = !!navigator.gpu && !!(await navigator.gpu.requestAdapter().catch(() => null));
-  try { sess = { s: await ortMod.InferenceSession.create(bytes, { executionProviders: gpu ? ['webgpu', 'wasm'] : ['wasm'] }), on: gpu ? 'WebGPU' : 'CPU' }; }
-  catch (e) { if (!gpu) throw e; ortMod.env.wasm.proxy = true; sess = { s: await ortMod.InferenceSession.create(bytes, { executionProviders: ['wasm'] }), on: 'CPU' }; }
+  if (!ortMod) {
+    ortMod = await import(/* @vite-ignore */ ORT + 'ort.wasm.min.mjs');
+    ortMod.env.wasm.wasmPaths = ORT;
+    ortMod.env.wasm.proxy = true; // inference in a worker: must be set before the first session
+  }
+  sess = { s: await ortMod.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'disabled' }), on: 'CPU' };
   return sess;
 }
 
@@ -93,7 +95,7 @@ export async function stems4(clipId, { onStatus = () => {}, signal } = {}) {
   const parts = await separate(mix.getChannelData(0), mix.getChannelData(1), async (chunk) => {
     const r = await s.run({ mix: new ortMod.Tensor('float32', chunk, [1, 2, N]) });
     return /** @type {Float32Array} */ (r.stems.data);
-  }, { signal, onProgress: (f) => onStatus(`Separating on ${on}… ${Math.round(f * 100)}%`, f) });
+  }, { signal, onProgress: (f) => { const left = ((performance.now() - t0) / 1000) * (1 - f) / Math.max(f, 1e-6); onStatus(`Separating on ${on}… ${Math.round(f * 100)}%${f < 1 ? ` · about ${left < 90 ? Math.ceil(left / 5) * 5 + ' s' : Math.ceil(left / 60) + ' min'} left` : ''}`, f); } });
   onStatus('Saving the stems…', 1);
   const assets = [];
   for (const [i, name] of STEMS.entries()) {

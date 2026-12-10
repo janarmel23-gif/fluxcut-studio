@@ -22,7 +22,7 @@ async function run(label, fn) {
 async function stems4Run() {
   const c = store.selectedClips.find((x) => clipHasAudio(store.project, x)); if (!c) { toast('Select a clip with sound', 'warn'); return; }
   const S4 = await import('../ai/stems4.js');
-  if (!(await S4.modelCached()) && !(await confirmDlg('Download the stem AI?', `Splitting into drums, bass, vocals and other uses the HT-Demucs AI (MIT licence). It is a one-time download of about ${Math.round(S4.MODEL.bytes / 1e6)} MB from Hugging Face, kept in this browser. Everything then runs on your device; nothing is uploaded.`, 'Download and split'))) return;
+  if (!(await S4.modelCached()) && !(await confirmDlg('Download the stem AI?', `Splitting into drums, bass, vocals and other uses the HT-Demucs AI (MIT licence). It is a one-time download of about ${Math.round(S4.MODEL.bytes / 1e6)} MB from Hugging Face, kept in this browser. Everything then runs on your device; nothing is uploaded. Splitting takes about 4× the clip's length (a 1-minute song ≈ 4 minutes); you can keep editing meanwhile.`, 'Download and split'))) return;
   await run('AI stems (4)', async () => {
     const r = await S4.stems4(c.id, { onStatus: (msg, f) => { log(msg); if (f != null) progress(Math.max(0.03, f)); } });
     log(`Drums, bass, instruments and vocals on 4 new tracks (${r.seconds.toFixed(0)} s on ${r.on})`);
@@ -62,7 +62,7 @@ export function initAIPanel(el) {
       tool('📐', 'Auto-reframe', 'Change aspect & track the subject with keyframes', () => run('Auto-reframe', () => AI.autoReframe(aspect.value, { log })), aspect),
       tool('🔉', 'Auto-duck music', 'Volume keyframes on music under dialogue', () => run('Auto-duck', async () => AI.autoDuck({ amount: Number(duck.value), log })), h('div.row', h('span.small.muted', 'Duck by'), duck, h('span.small.muted', 'dB'))),
       tool('🎚', 'Separate stems', 'Vocals / music (+SFX) on new audio tracks (DSP, editable)', () => run('Stem separation', async () => { const c = store.selectedClips.find((c) => clipHasAudio(store.project, c)); if (!c) throw new Error('Select a clip with audio'); AI.stemSplit(c.id, sfx.checked ? ['vocals', 'music', 'sfx'] : ['vocals', 'music']); }), h('label.chk.small', sfx, 'include SFX')),
-      tool('🥁', 'AI stems: drums, bass, vocals, other', 'Four separate tracks with the HT-Demucs AI (one-time 166 MB download, runs on your device)', () => stems4Run()),
+      tool('🥁', 'AI stems: drums, bass, vocals, other', 'Four separate tracks with the HT-Demucs AI (one-time 166 MB download, runs on your device in the background)', () => stems4Run()),
       tool('✂️', 'Remove background', 'AI cutout for photos (matte as toggleable effect)', () => run('Remove background', async () => { const c = store.selectedClips.find((c) => c.type === 'image'); if (!c) throw new Error('Select an image clip'); await AI.removeBackgroundFor(c.id, { log }); })),
     ], { key: 'ai-tools' }),
     ...extra.slice(1),
