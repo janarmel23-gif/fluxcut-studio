@@ -38,7 +38,11 @@ function particles(g, w, h, t, n, { speed = 0.12, size = 0.012, dir = 1, sway = 
 }
 function snowflake(g, x, y, s, i, t) {
   g.save(); g.translate(x, y); g.rotate(t * 0.5 + i); g.strokeStyle = '#ffffff'; g.lineWidth = Math.max(1, s * 0.14); g.lineCap = 'round'; g.globalAlpha = 0.9;
-  for (let k = 0; k < 6; k++) { g.rotate(TAU / 6); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -s); g.moveTo(0, -s * 0.55); g.lineTo(s * 0.25, -s * 0.8); g.moveTo(0, -s * 0.55); g.lineTo(-s * 0.25, -s * 0.8); g.stroke(); }
+  g.beginPath(); // all six arms in one path → one stroke (much faster without GPU acceleration)
+  for (let k = 0; k < 6; k++) { const a = (k + 1) * (TAU / 6), c = Math.cos(a), sn = Math.sin(a), P = (px, py) => [px * c - py * sn, px * sn + py * c];
+    const [ax, ay] = P(0, -s), [bx, by] = P(0, -s * 0.55), [cx1, cy1] = P(s * 0.25, -s * 0.8), [dx, dy] = P(-s * 0.25, -s * 0.8);
+    g.moveTo(0, 0); g.lineTo(ax, ay); g.moveTo(bx, by); g.lineTo(cx1, cy1); g.moveTo(bx, by); g.lineTo(dx, dy); }
+  g.stroke();
   g.restore();
 }
 const dot = (color, alpha = 0.9) => (g, x, y, s) => { g.globalAlpha = alpha; g.fillStyle = color; g.beginPath(); g.arc(x, y, s * 0.35, 0, TAU); g.fill(); g.globalAlpha = 1; };
@@ -91,9 +95,11 @@ function stringLights(g, w, h, t, colors, { y0 = 0.03, sag = 0.06, n = 18 } = {}
 /** Pine garland along the top with ornaments. */
 function garland(g, w, h, t) {
   const u = Math.min(w, h), band = u * 0.09;
-  for (let i = 0; i < 260; i++) {
-    const x = rnd(i, 1) * w, y = rnd(i, 2) * band * 0.9, a = -Math.PI / 2 + (rnd(i, 3) - 0.5) * 2.4, L = u * (0.03 + rnd(i, 4) * 0.03);
-    g.strokeStyle = ['#0f5132', '#146c43', '#1e7b4f', '#0b3d26'][i % 4]; g.lineWidth = Math.max(1, u * 0.006); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L + band * 0.5); g.stroke();
+  const greens = ['#0f5132', '#146c43', '#1e7b4f', '#0b3d26']; g.lineWidth = Math.max(1, u * 0.006);
+  for (let col = 0; col < 4; col++) { // 260 needles in 4 strokes (one per shade), drawn in the original order of shades
+    g.strokeStyle = greens[col]; g.beginPath();
+    for (let i = col; i < 260; i += 4) { const x = rnd(i, 1) * w, y = rnd(i, 2) * band * 0.9, a = -Math.PI / 2 + (rnd(i, 3) - 0.5) * 2.4, L = u * (0.03 + rnd(i, 4) * 0.03); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L + band * 0.5); }
+    g.stroke();
   }
   const cols = ['#d62828', '#f4b400', '#e5e5e5', '#c1121f', '#ffd166'];
   for (let i = 0; i < 12; i++) {

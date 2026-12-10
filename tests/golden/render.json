@@ -1,5 +1,5 @@
 {
- "digest": "cf075da54eb8dc157d6acaa3b101c3a7b88d589c4f7aa875edacf88e3a1a2301",
+ "digest": "f51ae597746c705d4fdef24f019d618b71261761fc793e3d17537d372266f645",
  "frames": {
   "2": [
    "c1000.setTransform(1,0,0,1,0,0)",
@@ -163,6 +163,11 @@
    "c1002.height=4",
    "c1002.width=154",
    "c1002.height=79",
+   "c1002.setTransform(1,0,0,1,0,0)",
+   "c1002.clearRect(0,0,154,79)",
+   "c1002.globalAlpha=1",
+   "c1002.globalCompositeOperation=\"source-over\"",
+   "c1002.filter=\"none\"",
    "c1002.translate(2,2)",
    "c1002.fillStyle=\"#33cc99\"",
    "c1002.strokeStyle=\"#ffffff\"",

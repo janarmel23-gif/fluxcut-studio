@@ -3,7 +3,7 @@
 // pinned CDN libraries and fonts are cache-first in their own cache, which app updates keep,
 // so the installed app stays fully offline-capable after updating. Media never goes through
 // here — it lives in IndexedDB / OPFS / linked files. AI model weights keep their own caches.
-const CACHE = 'fluxcut-v12';
+const CACHE = 'fluxcut-v13';
 const CDN_CACHE = 'fluxcut-cdn';
 const CORE = ['./', 'index.html', 'css/app.css', 'js/main.js', 'manifest.webmanifest', 'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png'];
 const CDN = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net', 'esm.sh', 'esm.run', 'unpkg.com'];

@@ -29,7 +29,7 @@ export function trackEntries(project, track, t) {
       return [{ kind: 'transition', a, b, type: tr.type, p: clamp((t - (b.start - half)) / tr.duration, 0, 1) }];
     }
   }
-  const c = clips.find((c) => c.start <= t && t < clipEnd(c));
+  const c = clips.find((c) => c.start <= t + 1e-6 && t < clipEnd(c)); // tolerance: a start of 8.9e-16 s must still show at 0:00
   return c ? [{ kind: 'single', clip: c }] : [];
 }
 
@@ -858,15 +858,20 @@ function roundRect(x, X, Y, w, h, r) { x.beginPath(); x.roundRect ? x.roundRect(
 
 const shapeCache = new Map();
 function renderShape(clip, env, local = 0) {
-  const S = clip.shape, s = Math.min(2, env.scale * 1.25);
+  const S = clip.shape, theme = S.kind === 'theme', live = env.playing && !env.exact;
+  // theme layers are soft, animated backgrounds: while playing (not exporting) draw them at a lower resolution
+  // and 15 steps a second — 3–4× cheaper on computers without GPU acceleration, and looks the same in motion
+  const s = theme && live ? Math.min(0.45, env.scale * 1.25) : Math.min(2, env.scale * 1.25);
   // moving mosaic tiles: 'shuffle' re-deals the tiles, 'scroll' slides them sideways
   const mv = S.kind === 'mosaic' && S.motion && S.motion !== 'none' ? S.motion : '';
-  const tstep = S.kind === 'theme' ? Math.round(local * 30) : mv === 'shuffle' ? Math.floor(local * 2 * (S.speed || 1)) : mv === 'scroll' ? Math.round(local * 30) : 0;
+  const tstep = theme ? (live ? Math.round(local * 15) * 2 : Math.round(local * 30)) : mv === 'shuffle' ? Math.floor(local * 2 * (S.speed || 1)) : mv === 'scroll' ? Math.round(local * 30) : 0;
   const key = JSON.stringify([S, s, tstep]);
   let ent = shapeCache.get(clip.id); if (ent && ent.key === key) return ent.src;
   const c = ent?.c || canvas(4, 4); const pad = (S.strokeWidth || 0) * s + 2;
-  c.width = Math.ceil(S.w * s + pad * 2); c.height = Math.ceil(S.h * s + pad * 2);
-  const x = c.getContext('2d'); const w = S.w * s, h = S.h * s;
+  const cw = Math.ceil(S.w * s + pad * 2), chh = Math.ceil(S.h * s + pad * 2);
+  if (c.width !== cw || c.height !== chh) { c.width = cw; c.height = chh; } // re-allocating the canvas every frame is slow
+  const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cw, chh); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.filter = 'none';
+  const w = S.w * s, h = S.h * s;
   x.translate(pad, pad); x.fillStyle = S.fill; x.strokeStyle = S.stroke; x.lineWidth = (S.strokeWidth || 0) * s; x.lineJoin = 'round';
   x.beginPath();
   if (S.kind === 'ellipse') x.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
