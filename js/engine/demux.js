@@ -121,6 +121,9 @@ async function openMP4(r) {
       else if (vpcC) { const v = vpcC.hs + 4; t.codec = `vp09.${pad2(b[v])}.${pad2(b[v + 1])}.${pad2(b[v + 2] >> 4)}`; }
       else if (fmt === 'vp08') t.codec = 'vp8';
       else t.codec = null;
+      // colour tags (nclx in MP4, nclc in QuickTime): primaries, transfer, matrix — HLG = 18, PQ = 16
+      const colr = child(b, cbx, 'colr');
+      if (colr && (cc4(b, colr.hs) === 'nclx' || cc4(b, colr.hs) === 'nclc')) t.color = { primaries: u16(b, colr.hs + 4), transfer: u16(b, colr.hs + 6), matrix: u16(b, colr.hs + 8) };
     } else {
       const ver = u16(b, e + 16);
       t.channels = u16(b, e + 24); const bits = u16(b, e + 26); t.sampleRate = u32(b, e + 32) / 65536;
@@ -246,7 +249,7 @@ const bsearch = (arr, x) => { let lo = 0, hi = arr.length - 1, ans = 0; while (l
 class MP4Demuxer {
   constructor(r, video, audio, duration) {
     this.format = 'mp4'; this.r = r; this.duration = duration;
-    this.video = video ? { codec: video.codec, description: video.description, width: video.width, height: video.height, frames: video.n, keyframes: video.keys.length } : null;
+    this.video = video ? { codec: video.codec, description: video.description, width: video.width, height: video.height, frames: video.n, keyframes: video.keys.length, color: video.color || null } : null;
     this.audio = audio ? { codec: audio.codec, description: audio.description, sampleRate: audio.sampleRate, channels: audio.channels, pcm: audio.pcm } : null;
     this._v = video; this._a = audio;
   }

@@ -3,6 +3,7 @@
 import { canvas, hexToRgb, clamp, scratch } from '../core/util.js';
 import { curveTable } from './curves.js';
 import { cpuPass } from './cpufx.js';
+import { CST_GLSL, cstConfig, glMat3 } from './colorspace.js';
 
 let gl, glc, quad;
 const progs = {};
@@ -77,6 +78,8 @@ const FS = {
     vec3 w=amp*(-1.0/mix(8.0,4.2,clamp(amount,0.,1.)));
     vec3 r=(b*w+d*w+f*w+hh*w+e)/(1.0+4.0*w);
     gl_FragColor=vec4(clamp(r,0.,1.),e4.a); }`,
+  // Color Space Transform: HDR (HLG / PQ) and camera log → Rec.709 (math in colorspace.js)
+  cst: CST_GLSL,
   sharpen: `uniform float amount;
   void main(){ vec2 px=1.0/res; vec4 s=texture2D(src,uv);
     vec3 b=texture2D(src,uv+vec2(px.x,0)).rgb+texture2D(src,uv-vec2(px.x,0)).rgb+texture2D(src,uv+vec2(0,px.y)).rgb+texture2D(src,uv-vec2(0,px.y)).rgb;
@@ -242,6 +245,7 @@ function gpuPassRaw(type, c, p, data, time) {
       f('similarity', (p.similarity / 100) * 0.4); f('smoothness', (p.smoothness / 100) * 0.3); f('spill', 0.0001 + (1 - p.spill / 100) * 0.3); break;
     }
     case 'sharpen': f('amount', p.amount); break;
+    case 'cst': { const k = cstConfig(data, p); f('srcK', k.src); f('tmK', k.tm); f('expo', k.expo); f('sat', k.sat); f('peak', k.peak); gl.uniformMatrix3fv(U(pr, 'gam'), false, glMat3(k.mat)); break; }
     case 'enhanceClean': f('strength', p.clean / 100); f('stp', enhanceStep(p, data, enhanceClean(p).k)); break;
     case 'enhanceSharp': f('amount', p.detail / 100); f('stp', enhanceStep(p, data, 0.5)); break;
     case 'vignette': f('amount', p.amount / 100); f('size', 0.2 + (p.size / 100) * 0.9); f('softness', 0.05 + p.softness / 100); break;

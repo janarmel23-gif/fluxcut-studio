@@ -3,6 +3,7 @@
 // the same on any computer — only slower. Pixels are unpremultiplied RGBA, like the GL path.
 import { hexToRgb } from '../core/util.js';
 import { curveTable } from './curves.js';
+import { cstConfig, cstPixel } from './colorspace.js';
 import { lutTable, squareToQuad, invert3, enhanceStep, enhanceClean } from './gl.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -110,6 +111,11 @@ export function cpuPass(type, c, p, data, time = 0) {
         const al = smooth(sim, sim + sm + 0.0001, d), s = Math.pow(clamp01((d - sim) / Math.max(sp, 0.0001)), 1.5), L = luma(r, g, b);
         o[0] = mix(L, r, s); o[1] = mix(L, g, s); o[2] = mix(L, b, s); o[3] = a * al;
       });
+      break;
+    }
+    case 'cst': {
+      const k = cstConfig(data, p);
+      perPixel(S, D, w, h, (r, g, b, a, x, y, o) => { const q = cstPixel(r, g, b, k); o[0] = q[0]; o[1] = q[1]; o[2] = q[2]; o[3] = a; });
       break;
     }
     case 'sharpen': {

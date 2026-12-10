@@ -24,6 +24,7 @@ export function _addAssetClip(p, a, trackId, start, opts = {}) {
   if (!tr || (kind === 'audio') !== (tr.kind === 'audio') || tr.locked) tr = nextFreeTrack(p, kind, start, dur) || addTrackTo(p, kind);
   const c = newClip(a.kind, { assetId: a.id, trackId: tr.id, start: snapT(start), duration: dur, in: opts.in || 0, name: a.name });
   if (a.kind === 'image') c.fit = 'fit';
+  if (a.colorFix) { const fx = newEffect('cst'); fx.data.source = a.colorFix; fx.data.auto = a.color?.label || a.colorFix; c.effects.unshift(fx); } // HDR / log → normal video first
   p.clips[c.id] = c;
   resolveOverlap(p, c);
   if (store.ui.magnetic) compact(p, tr.id);

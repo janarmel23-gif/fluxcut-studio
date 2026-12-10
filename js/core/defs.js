@@ -100,6 +100,15 @@ export const EFFECT_DEFS = {
       brightness: { label: 'Brightness', min: -100, max: 100, step: 1, def: 0 },
     },
   },
+  // HDR / log input → Rec.709. Goes first in the stack so every grade after it works on normal video.
+  cst: {
+    name: 'Color Space Transform (HDR / Log)', cat: 'Color', gpu: true,
+    params: {
+      exposure: { label: 'Exposure', min: -4, max: 4, step: 0.05, def: 0 },
+      saturation: { label: 'Saturation', min: 0, max: 200, step: 1, def: 100 },
+    },
+    data: { source: 'hlg', tonemap: 'filmic', auto: '' },
+  },
   wheels: {
     name: 'Color Wheels (Lift/Gamma/Gain)', cat: 'Color', gpu: true,
     params: {

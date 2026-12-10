@@ -11,6 +11,8 @@ import { MASK_MODES, newMask, ellipsePts, rectPts, maskPoints } from '../engine/
 import { CURVE_ROWS, HUE_ROWS, defaultCurves, curveFn } from '../engine/curves.js';
 import { startPen, editMask, pickPoint } from './viewerTools.js';
 import { runTask } from './aiDialogs.js';
+import { CST_SOURCES, CST_TONEMAPS } from '../engine/colorspace.js';
+import { srcTime } from '../core/model.js';
 
 const vfx = () => import('../ai/vfx.js');
 const pro = () => import('./proPanels.js');
@@ -249,6 +251,43 @@ export async function aiMagicMask(clipId) {
   const r = await pickPoint({ clipId, hint: 'Click the person or object to mask (Esc to cancel)' }); if (!r) return null;
   const id = r.clipId || clipId;
   return runTask('Magic mask', ({ log, progress, signal }) => vfx().then((v) => v.magicMask(id, { u: r.u, v: r.v, t: r.t }, { log, onProgress: progress, signal })));
+}
+// ── Source color (HDR / camera log → normal video) ───────────────────
+export function cstExtras(c, fx, upFx) {
+  return h('div',
+    fx.data.auto ? h('div.small.muted', { style: { margin: '2px 0 4px' } }, 'Detected: ' + fx.data.auto) : null,
+    field('Footage is', selectEl(CST_SOURCES, fx.data.source, (v) => upFx('Source color', (f) => { f.data.source = v; f.data.auto = ''; }))),
+    field('Highlights', selectEl(CST_TONEMAPS, fx.data.tonemap || 'filmic', (v) => upFx('Tone mapping', (f) => (f.data.tonemap = v)))));
+}
+/** Set what the footage was filmed in: adds, changes or removes the Color Space Transform (always first in the stack). */
+export function setSourceColor(clipId, source) {
+  store.commit('Source color', (p) => {
+    const cl = p.clips[clipId]; if (!cl) return;
+    const i = cl.effects.findIndex((e) => e.type === 'cst');
+    if (source === 'rec709') { if (i >= 0) cl.effects.splice(i, 1); return; }
+    if (i >= 0) { cl.effects[i].data.source = source; cl.effects[i].data.auto = ''; cl.effects[i].enabled = true; }
+    else { const f = newEffect('cst'); f.data.source = source; cl.effects.unshift(f); }
+  });
+}
+export async function checkFlat(clipId) {
+  const c = liveClip(clipId), a = c && store.project.assets[c.assetId]; if (!a) return;
+  const fx = c.effects.find((e) => e.type === 'cst' && e.enabled), hasCst = !!fx;
+  const cst = fx ? { data: fx.data, params: Object.fromEntries(Object.entries(fx.params).map(([k, v]) => [k, v.v])) } : null;
+  const f = await (await import('../engine/colorProbe.js')).frameFlatness(a, a.kind === 'video' ? srcTime(c, localOf(c)) : 0, cst);
+  if (f == null) return toast(`${a.name} is offline: relink it first`, 'warn');
+  if (hasCst) toast(f >= 0.45 ? 'Still flat after the transform: try another “Footage is” choice or raise Exposure' : 'Contrast looks right now', f >= 0.45 ? 'warn' : 'ok', 5000);
+  else toast(f >= 0.45 ? 'This picture looks flat and grey. If it was filmed in log (Apple Log, S-Log3, V-Log, Canon Log) or HDR, pick that under “Footage is”.' : 'Contrast looks normal: no transform needed', f >= 0.45 ? 'warn' : 'ok', 7000);
+}
+export function colorPanel(c) {
+  const a = store.project.assets[c.assetId]; if (!a || a.kind !== 'video') return null;
+  const fx = c.effects.find((e) => e.type === 'cst');
+  const info = [a.color?.label ? `File: ${a.color.label}` : 'No colour tags in the file', a.colorFix ? 'converted automatically' : ''].filter(Boolean).join(' · ');
+  return section('🎨 Source color', [
+    h('div.small.muted', { style: { marginBottom: '4px' } }, info),
+    field('Footage is', selectEl({ rec709: 'Normal video (Rec.709)', ...Object.fromEntries(Object.entries(CST_SOURCES).filter(([k]) => k !== 'rec709')) }, fx ? fx.data.source : 'rec709', (v) => setSourceColor(c.id, v))),
+    h('div.row.wrap', { style: { gap: '4px', marginTop: '4px' } },
+      h('button.btn.small', { title: 'Looks at the frame under the playhead and tells you if it is flat (log or HDR)', onclick: () => checkFlat(c.id) }, '🔎 Looks washed out? Check')),
+  ], { key: 'srccolor' });
 }
 // ── Enhance (fix pixelated) ──────────────────────────────────────────
 const quality = () => import('../engine/quality.js');

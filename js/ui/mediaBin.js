@@ -28,6 +28,7 @@ export async function importFiles(files, { autoPlace = false, reuse = false } = 
     try {
       toast(`Importing ${f.name}…`);
       const a = await importFile(f, { handle: f._handle || null, meta: { srcKey: srcKey(f) }, onProgress: f.size > 200e6 ? (x) => toast(`Storing ${f.name} ${Math.round(x * 100)}%`) : undefined });
+      if (a.kind === 'video') { await (await import('../engine/colorProbe.js')).probeAssetColor(a).catch((e) => console.warn('colour probe', e)); if (a.colorFix) toast(`${a.name}: ${a.color.label || 'HDR'} video. It will be converted to normal colour on the timeline (Inspector › Source color)`, 'info', 6000); }
       store.commit(`Import ${a.name}`, (p) => (p.assets[a.id] = a));
       ids.push(a.id);
     } catch (e) { console.error(e); toast(`${f.name}: ${e.message}`, 'err', 5000); }

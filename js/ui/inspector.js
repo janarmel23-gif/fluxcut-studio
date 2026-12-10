@@ -16,7 +16,7 @@ import { srcTime } from '../core/model.js';
 import { VOICE_PRESETS } from '../engine/loudness.js';
 import { VOICE_FX } from '../engine/audio.js';
 import { afxStack, afxSig } from './audioFxUI.js';
-import { proSignature, masksPanel, curvesEditor, qualifierExtras, cornerPinExtras, trackMatteExtras, depthExtras, cutoutExtras, enhanceExtras, enhancePanel, aiVisualPanel, motionBlurPanel, parentPanel } from './inspectorPro.js';
+import { proSignature, masksPanel, curvesEditor, qualifierExtras, cornerPinExtras, trackMatteExtras, depthExtras, cutoutExtras, enhanceExtras, enhancePanel, cstExtras, colorPanel, aiVisualPanel, motionBlurPanel, parentPanel } from './inspectorPro.js';
 import { fontButton } from './fontPicker.js';
 
 let body, refreshers = [], sig = '', vsig = '';
@@ -106,6 +106,7 @@ export function rebuild() {
   if (c.type === 'video' || c.type === 'audio') body.appendChild(speedPanel(c, ref));
   if (isVisual(c) && c.type !== 'adjustment') body.appendChild(animationPanel(c));
   if (isVisual(c)) body.appendChild(effectsPanel(c));
+  if (c.type === 'video') { const cp = colorPanel(c); if (cp) body.appendChild(cp); }
   if (c.type === 'video' || c.type === 'image') { const en = enhancePanel(c); if (en) body.appendChild(en); const ai = aiVisualPanel(c); if (ai) body.appendChild(ai); }
   if (clipHasAudio(store.project, c) || c.type === 'audio') { body.appendChild(audioPanel(c, ref)); body.appendChild(section(`Audio Effects (${c.audio.fx?.length || 0})`, afxStack({ clipId: c.id }, refreshers), { key: 'afx' })); }
   else if (c.type === 'video' && c.audio.detached) body.appendChild(section('Audio', h('div.small.muted', 'Audio is detached to an audio track. Select the linked audio clip to edit it.'), { key: 'audio' }));
@@ -265,6 +266,7 @@ function fxBody(c, fx, ref, upFx) {
   if (fx.type === 'mask') out.push(field('Shape', h('div.row', selectEl({ ellipse: 'Ellipse', rect: 'Rectangle' }, fx.data.shape, (v) => upFx('Mask shape', (f) => (f.data.shape = v))), checkbox('Invert', fx.data.invert, (v) => upFx('Invert mask', (f) => (f.data.invert = v))))));
   if (fx.type === 'cutout') out.push(cutoutExtras(c, fx, upFx));
   if (fx.type === 'enhance') out.push(enhanceExtras(c, fx));
+  if (fx.type === 'cst') out.push(cstExtras(c, fx, upFx));
   if (fx.type === 'curves') out.push(curvesEditor(c, fx, refreshers));
   if (fx.type === 'qualifier') out.push(qualifierExtras(c, fx, upFx));
   if (fx.type === 'cornerPin') out.push(cornerPinExtras(c, fx, upFx));
