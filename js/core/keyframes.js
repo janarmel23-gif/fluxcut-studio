@@ -1,3 +1,4 @@
+// @ts-check
 // Animatable properties: { v: number, k: [{ t, v, ease, bz:[x1,y1,x2,y2] }] }
 // t is clip-local seconds. Segment easing is defined by the LEFT keyframe.
 
@@ -10,6 +11,8 @@ export const EASES = {
   hold: null,
 };
 
+/** @typedef {import('../../types/fluxcut').AnimProp} AnimProp */
+/** @type {(v: number) => AnimProp} */
 export const P = (v) => ({ v, k: [] });
 
 /** Solve cubic-bezier timing function (CSS semantics) for progress u in [0,1]. */
@@ -34,6 +37,7 @@ export function keyBz(key) {
 }
 
 /** Evaluate a property (number, or animatable object) at local time t. */
+/** @param {AnimProp} prop @param {number} t @returns {number} */
 export function val(prop, t) {
   if (prop == null) return 0;
   if (typeof prop !== 'object') return prop;

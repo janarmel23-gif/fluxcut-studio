@@ -1,3 +1,4 @@
+// @ts-check
 // Project / track / clip factories and timeline queries.
 import { uid, clamp } from './util.js';
 import { P, val } from './keyframes.js';
@@ -6,7 +7,11 @@ import { EFFECT_DEFS } from './defs.js';
 export const VISUAL_TYPES = new Set(['video', 'image', 'text', 'caption', 'shape', 'solid', 'adjustment', 'compound', 'multicam', 'null']);
 export const isVisual = (c) => VISUAL_TYPES.has(c.type);
 
+/** @typedef {import('../../types/fluxcut').Project} Project @typedef {import('../../types/fluxcut').Track} Track @typedef {import('../../types/fluxcut').Clip} Clip @typedef {import('../../types/fluxcut').Effect} Effect */
+
+/** @returns {Project} */
 export function newProject(name = 'Untitled Project') {
+  /** @type {Project} */
   const p = {
     version: 1, id: uid('prj'), name, createdAt: Date.now(), updatedAt: Date.now(),
     settings: { width: 1920, height: 1080, fps: 30, aspect: '16:9', background: '#000000', sampleRate: 48000 },
@@ -16,12 +21,15 @@ export function newProject(name = 'Untitled Project') {
   return p;
 }
 
+/** @param {import('../../types/fluxcut').TrackKind} kind @param {string} [name] @returns {Track} */
 export function newTrack(kind, name) {
   return { id: uid('trk'), kind, name: name || kind.toUpperCase(), locked: false, hidden: false, muted: false, solo: false, gainDb: 0, pan: 0, height: kind === 'audio' ? 64 : 58 };
 }
 
+/** @param {string} type @returns {Effect} */
 export function newEffect(type) {
   const d = EFFECT_DEFS[type];
+  /** @type {Record<string, import('../../types/fluxcut').AnimProp>} */
   const params = {};
   for (const [k, p] of Object.entries(d.params)) params[k] = P(p.def);
   return { id: uid('fx'), type, enabled: true, params, data: d.data ? structuredClone(d.data) : {} };
@@ -34,7 +42,9 @@ function baseProps() {
   };
 }
 
+/** @param {import('../../types/fluxcut').ClipType} type @param {Record<string, any>} [opts] @returns {Clip} */
 export function newClip(type, opts = {}) {
+  /** @type {Clip} */
   const c = {
     id: uid('clp'), type, trackId: opts.trackId || null, assetId: opts.assetId || null,
     name: opts.name || type, start: opts.start || 0, duration: opts.duration || 5, in: opts.in || 0,
@@ -50,17 +60,20 @@ export function newClip(type, opts = {}) {
   return c;
 }
 
+/** @param {Record<string, any>} [o] @returns {import('../../types/fluxcut').TextStyle} */
 export function defaultText(o = {}) {
   return { content: 'Text', font: 'Inter', size: 96, weight: 700, italic: false, color: '#ffffff', stroke: '#000000', strokeWidth: 0, bg: '#000000', bgOpacity: 0, align: 'center', shadow: 0, shadowColor: '#000000', lineHeight: 1.15, letterSpacing: 0, animIn: 'fade', animOut: 'fade', animDur: 0.4, ...o };
 }
 
 // ── queries ──────────────────────────────────────────────────────────
+/** @type {(p: Project, trackId: string) => Clip[]} */
 export const trackClips = (p, trackId) => Object.values(p.clips).filter((c) => c.trackId === trackId).sort((a, b) => a.start - b.start);
 export const clipEnd = (c) => c.start + c.duration;
 export const visualTracks = (p) => p.tracks.filter((t) => t.kind !== 'audio');
 export const audioTracks = (p) => p.tracks.filter((t) => t.kind === 'audio');
 export const getTrack = (p, id) => p.tracks.find((t) => t.id === id);
 
+/** @param {Project} p */
 export function projectDuration(p) {
   let d = 0; for (const c of Object.values(p.clips)) d = Math.max(d, clipEnd(c)); return d;
 }
@@ -71,6 +84,7 @@ export function clipsAt(p, t, trackId) {
 
 /** Map clip-local timeline time → source media time, honouring (keyframed) speed + reverse. */
 const _speedCache = new WeakMap();
+/** @param {Clip} clip @param {number} local */
 export function srcTime(clip, local) {
   const sp = clip.props.speed;
   let off;

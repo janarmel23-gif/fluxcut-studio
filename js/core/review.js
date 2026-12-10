@@ -1,3 +1,4 @@
+// @ts-check
 // Review & comments: time-coded notes (with an optional drawing on the frame), replies and resolve.
 // They live in project.comments (saved with the project, covered by undo). A review round trip needs no
 // server: the editor exports the video + a small .fluxreview file; the reviewer opens the video in FluxCut,

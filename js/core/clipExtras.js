@@ -1,3 +1,4 @@
+// @ts-check
 // Editing extras: clip colour labels and auditions (alternative takes that share one timeline slot).
 // Pure project operations: callers wrap them in store.commit for undo.
 

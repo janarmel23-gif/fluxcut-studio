@@ -7,6 +7,62 @@ removal, MP4/WebM muxers) are lazy-loaded from a CDN only when used.
 
 ---
 
+## 0. System map
+
+```mermaid
+flowchart LR
+  subgraph UI["UI (js/ui)"]
+    TL[Timeline] --- VW[Viewer / monitors] --- IN[Inspector · graph · color nodes]
+    MB[Media · Library · AI panels] --- CB[✨ search / Ask AI]
+  end
+  subgraph CORE["State (js/core)"]
+    ST[store.commit] --> HI[history: forward / reverse patches]
+    ST --> PJ[(Project JSON<br/>types/fluxcut.d.ts)]
+    KF[keyframes · expressions]
+  end
+  subgraph ENGINE["Engines (js/engine)"]
+    RN{renderFrame} -->|WebGPU available| GPU[gpu/ compositor + WGSL]
+    RN -->|fallback| C2D[Canvas 2D + WebGL effects]
+    AU[Web Audio graph<br/>buses · fx · 5.1]
+    PB[playback] --> RN
+    PB --> AU
+    EX[export: WebCodecs · MP4 / WebM · WAV · stems] --> RN
+    EX --> AU
+    MD[media: decode · proxies · demux] --> RN
+    CV[convert: ffmpeg.wasm on request]
+  end
+  subgraph AI["AI workers (js/ai)"]
+    WH[Whisper · translate · TTS] 
+    VI[vision · tracking · masks · object removal]
+    AT[audio tools · stems · music]
+  end
+  UI -->|commit| ST
+  ST -->|'project' / 'ui' events| UI
+  PJ --> RN
+  PJ --> AU
+  UI --> AI
+  AI -->|commit results as clips / effects| ST
+  PJ <--> SG[(IndexedDB · .fluxcut files)]
+```
+
+Every edit (manual or AI) goes through `store.commit(label, fn)`. The history keeps a forward and a reverse
+patch per step, so undo and redo never copy the whole project. The renderer and audio engine only *read*
+the project; they never change it.
+
+### Folder map
+
+```
+js/core/     data model (model.js), store + patch history, edit operations (ops.js), keyframes, compound
+             clips / multicam, review comments, clip extras, defs (effects, transitions, presets)
+js/engine/   renderer (Canvas 2D) + gl.js (WebGL color) + gpu/ (WebGPU), transitions, effects packs,
+             media decoding / proxies / demux, playback, audio graph + fx + loudness, export, converter
+js/ai/       command parser, analysis, Whisper / translate / TTS, vision + tracking, object removal,
+             audio tools (music, stems, remix), director, highlights, tutorial tools
+js/ui/       app shell + menus, timeline, viewer + tools, inspector, panels, dialogs, prefs, search, tour
+types/       fluxcut.d.ts (data model types) + check.js fixture: `npm run typecheck`, never shipped
+tests/       node --test suites (npm test)
+```
+
 ## 1. UI layout
 
 ```

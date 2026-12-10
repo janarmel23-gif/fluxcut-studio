@@ -26,6 +26,8 @@ jobs:
         run: npm run check
       - name: Unit + golden-frame tests
         run: npm test
+      - name: Type check (types/fluxcut.d.ts, no build)
+        run: npm ci && npm run typecheck
 
   deploy:
     needs: check

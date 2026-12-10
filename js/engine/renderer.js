@@ -1,3 +1,4 @@
+// @ts-check
 // Compositor: evaluates the timeline at time t and draws every visual layer
 // (video, image, text, captions, shapes, solids, adjustment layers) with effect stacks,
 // keyframed transforms, motion effects, blend modes and transitions.
@@ -454,6 +455,7 @@ export function invertM(m) { const d = m[0] * m[3] - m[1] * m[2] || 1e-9; return
 function motionBlurDraw(ctx, clip, t, env, isolated, g, parents, img, ix, iy, iW, iH) {
   const mb = clip.motionBlur, n = clamp(Math.round(mb.samples || 8), 2, 32), fps = env.project?.settings?.fps || 30;
   const span = clamp(mb.shutter ?? 180, 1, 720) / 360 / fps, local = t - clip.start;
+  /** @type {[ReturnType<typeof clipGeometry>, any][]} */
   const geos = []; let moving = false;
   for (let i = 0; i < n; i++) {
     const dt = (i / (n - 1) - 0.5) * span;
@@ -804,6 +806,7 @@ function renderText(clip, local, env) {
       x.restore(); px += ws[i] + spaceW;
     });
   } else {
+    /** @type {(i: number) => [CanvasTextAlign, number, number]} */
     const at = (i) => { const py = pad + lh * (i + 0.5) + size * 0.1; if (T.align === 'left') return ['left', pad, py]; if (T.align === 'right') return ['right', c.width - pad, py]; return ['center', c.width / 2, py]; };
     const LM = moving ? T.letters : 'none', spd = T.motionSpeed || 1, tt = local * spd;
     // letter pop-in follows Motion speed, and always finishes by the middle of the clip so long captions stay readable

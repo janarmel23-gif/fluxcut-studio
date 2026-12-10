@@ -1,0 +1,19 @@
+{
+  // Type checking for the plain-JS app (no build step): `npm run typecheck`.
+  // Files opt in with `// @ts-check`; the data model lives in types/fluxcut.d.ts.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "strict": false,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": ["js/**/*.js", "types/**/*.d.ts", "types/**/*.js"],
+  "exclude": ["node_modules", "_site"]
+}

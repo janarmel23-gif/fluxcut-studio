@@ -1,3 +1,4 @@
+// @ts-check
 // Editing operations. Every op is an undoable store.commit that only rewrites instructions.
 import { store } from './store.js';
 import { uid, clamp } from './util.js';
