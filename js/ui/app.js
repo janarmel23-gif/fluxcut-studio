@@ -125,6 +125,7 @@ function buildTopbar() {
       { label: 'Export GIF / image sequence…', action: () => exportDialog('gif') },
       { label: 'Export audio only (WAV / M4A)…', action: () => exportDialog('audio') },
       { label: 'Export to Premiere / Resolve / FCP (XML · OTIO · EDL)…', action: () => exportDialog('xml') },
+      { label: 'Import timeline from Premiere / Resolve / FCP (XML · OTIO · EDL)…', action: () => import('./importTimeline.js').then((m) => m.importTimelineDialog()) },
       '-', { label: 'Install app on this device…', action: installApp },
     ]),
     menu('Edit', [

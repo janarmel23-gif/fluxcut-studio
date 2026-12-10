@@ -22,6 +22,7 @@ export async function importFiles(files, { autoPlace = false, reuse = false } = 
   const wasEmpty = !Object.keys(store.project.clips).length;
   for (const f of files) {
     if (/\.fluxcut$/i.test(f.name)) { (await import('./projects.js')).openFromPC(f, f._handle); continue; } // a project file, not media
+    if (/\.(fcpxml|xml|otio|edl)$/i.test(f.name)) { (await import('./importTimeline.js')).importTimelineDialog(f); continue; } // an edit from another app
     const dup = findDuplicate(f);
     if (dup) { skipped.push(f.name); if (reuse) ids.push(dup.id); continue; }
     try {

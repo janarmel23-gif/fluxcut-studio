@@ -110,6 +110,12 @@ export async function newProjectDlg() {
   const name = await promptDlg('New project — name', 'Untitled Project'); if (name == null) return false;
   await hooks.newProj(name.trim() || 'Untitled Project'); renderRecents(); return true;
 }
+/** Open a project built in memory (timeline import): the one open now is saved first, the new one is saved too. */
+export async function openImportedProject(p) {
+  if (store.ui.dirty) await hooks.save(false);
+  p.createdAt = p.updatedAt = Date.now();
+  await hooks.openProject(p); await hooks.save(false); renderRecents(); notifyChanged();
+}
 /** Open a saved project (the one open now is saved first). Used by the Projects window and the sidebar. */
 export async function openProjectById(id) {
   if (store.ui.dirty) await hooks.save(false);

@@ -2,7 +2,7 @@
 import { kindOf } from '../engine/media.js';
 
 const MAX_FILES = 500, MAX_DEPTH = 6;
-const wanted = (f) => !f.name.startsWith('.') && (kindOf(f) || /\.fluxcut$/i.test(f.name));
+const wanted = (f) => !f.name.startsWith('.') && (kindOf(f) || /\.(fluxcut|fcpxml|otio|edl)$/i.test(f.name) || (/\.xml$/i.test(f.name) && f.size < 50e6));
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
 
 async function walkHandle(hd, out, depth) {
