@@ -46,6 +46,7 @@ import { setExactFrames, exactFramesOn } from '../engine/frames.js';
 import { initProjectRail, toggleRail } from './projectRail.js';
 import { initPrefs, applyPrefs, isSimple, setMode, theme, setTheme } from './prefs.js';
 import { registerCommand } from './menuRegistry.js';
+import { initGPU, RENDERERS, getRendererPref, setRendererPref, gpuStatus } from '../engine/gpu/index.js';
 import { initProjects, openProjects, newProjectDlg, saveToPC, openFromPC, pcLink, unlinkPC, canPickFiles, renderRecents } from './projects.js';
 const pro = () => import('./proPanels.js');
 const insp = () => import('./inspectorPro.js');
@@ -170,6 +171,7 @@ function buildTopbar() {
       { label: () => `${store.ui.compare ? '☑' : '☐'} Before / after compare (split)`, act: 'compare', action: () => runAction('compare') },
       '-', { label: () => `${isSimple() ? '☑' : '☐'} Simple mode (hide pro tools)`, action: () => toggleMode() },
       { label: 'Theme', sub: [{ label: () => `${theme() === 'dark' ? '☑' : '☐'} Dark`, action: () => setTheme('dark') }, { label: () => `${theme() === 'light' ? '☑' : '☐'} Light`, action: () => setTheme('light') }] },
+      { label: 'Renderer', pro: true, sub: Object.entries(RENDERERS).map(([k, name]) => ({ label: () => `${getRendererPref() === k ? '☑' : '☐'} ${name}`, action: () => chooseRenderer(k) })) },
       { label: 'Bigger / smaller interface…', action: () => toast(`Press ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} + to make everything bigger, ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} − smaller, ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} 0 to reset. FluxCut remembers it.`, 'ok', 7000) },
       '-', { pro: true, label: () => `${exactFramesOn() ? '☑' : '☐'} Exact frames (frame-accurate preview)`, action: () => { setExactFrames(!exactFramesOn()); toast(exactFramesOn() ? 'Exact frames on: the preview decodes the precise frame (WebCodecs)' : 'Exact frames off: faster, approximate preview while paused', 'ok', 4000); store.emit('ui', {}); } },
       { pro: true, label: () => `${store.ui.hidePaths ? '☐' : '☑'} Motion paths in the viewer`, action: () => store.setUI({ hidePaths: !store.ui.hidePaths }) },
@@ -380,6 +382,7 @@ async function initPersistence() {
     const p = last && (await storage.loadProject(last));
     const returning = !!p || (await storage.listProjects().catch(() => [])).length > 0;
     initPrefs({ returning });
+    initGPU().catch((e) => console.warn('WebGPU start failed', e));
     if (!returning) import('./tour.js').then((m) => { if (!m.tourDone()) setTimeout(() => m.startTour(), 1200); });
     const crashed = uncleanExit();
     if (p) { await openProject(p, true); toast(crashed ? `FluxCut didn’t close normally last time — “${p.name}” was restored from its last autosave (${new Date(p.updatedAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})` : `Restored “${p.name}”`, crashed ? 'ok' : undefined, crashed ? 9000 : undefined); }
@@ -387,6 +390,12 @@ async function initPersistence() {
     initProjects({ openProject, newProj, save, setStatus: (t, pc) => { if (t != null) saveEl.textContent = t; if (pc != null) pcEl.textContent = pc; } });
     initProjectRail();
   } catch (e) { console.warn('Persistence unavailable', e); saveEl.textContent = 'not saved (storage blocked)'; }
+}
+function chooseRenderer(k) {
+  setRendererPref(k); store.emit('time');
+  const s = gpuStatus();
+  if (k === 'compatible') toast('Compatible renderer: every frame is drawn with Canvas 2D', 'ok');
+  else setTimeout(() => { const s2 = gpuStatus(); toast(s2.active === 'webgpu' ? 'WebGPU renderer on: frames are built on the graphics card' : `WebGPU isn’t available here${s2.error ? ` (${s2.error})` : ''} — using the compatible renderer`, s2.active === 'webgpu' ? 'ok' : 'warn', 5000); }, s.status === 'ready' ? 0 : 1500);
 }
 // crash recovery: a heartbeat in localStorage tells whether FluxCut closed normally last time (other open tabs keep it fresh)
 function uncleanExit() {

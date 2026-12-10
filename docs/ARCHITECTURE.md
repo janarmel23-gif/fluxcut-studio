@@ -45,6 +45,25 @@ flowchart LR
   PJ <--> SG[(IndexedDB · .fluxcut files)]
 ```
 
+### Renderers
+
+`renderFrame` (engine/renderer.js) hands each frame to the **WebGPU renderer** (engine/gpu) when the browser has
+WebGPU and View → Renderer isn't set to *Compatible*. The GPU builds the frame in an `rgba16float` texture
+(premultiplied, like a canvas): each clip's picture is uploaded (stills are cached), cropped, run through its
+effects as WGSL passes, and placed with its transform, opacity and blend mode (all 17 modes, W3C formulas).
+Clips that use something not ported yet (masks, track mattes, motion blur, effects without a WGSL version,
+compound clips) are drawn by the Canvas renderer into a transparent layer that the GPU blends in, so nothing is
+lost. The finished frame is copied into the caller's 2D canvas, so the viewer, scopes, thumbnails and export
+are unchanged. Nested renders (compound clips) and Node tests use the Canvas path.
+
+| | WebGPU now | Canvas fallback |
+|---|---|---|
+| Effects | color, wheels, HSL, LUT, curves, qualifier, CST, chroma key, corner pin, sharpen, enhance, vignette, grain, glitch, spotlight, magnifier, chromatic aberration, lens distortion, radial blur | everything else |
+| Transitions | dissolve, dips, flash, 4 wipes, circle, diamond, clock, luma wipe, 4 slides, 4 pushes, zoom in/out, spin | the other 23 |
+
+`gpuParity(asset)` and `gpuSpeed(asset)` in engine/gpu/index.js compare the two renderers in the browser.
+A lost GPU device is rebuilt; any GPU error switches to the Canvas renderer for the session.
+
 Every edit (manual or AI) goes through `store.commit(label, fn)`. The history keeps a forward and a reverse
 patch per step, so undo and redo never copy the whole project. The renderer and audio engine only *read*
 the project; they never change it.

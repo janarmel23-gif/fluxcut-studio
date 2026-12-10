@@ -48,7 +48,11 @@ export function activeVisualClips(project, t) {
 }
 
 /** Render the composite at time t into `target` (canvas sized W*scale × H*scale). */
+// The WebGPU renderer (engine/gpu) registers itself here; it returns false when it can't take the frame.
+let gpuRoute = null;
+export const setGpuRoute = (fn) => { gpuRoute = fn; };
 export function renderFrame(target, project, t, opts = {}) {
+  if (gpuRoute && !opts.depth && !opts.noGpu && gpuRoute(target, project, t, opts)) return;
   const { width: W, height: H, background } = project.settings;
   const scale = opts.scale ?? target.width / W;
   const ctx = target.getContext('2d');
@@ -66,13 +70,13 @@ export function renderFrame(target, project, t, opts = {}) {
   }
 }
 
-function matteTracks(project) {
+export function matteTracks(project) {
   const s = new Set();
   for (const c of Object.values(project.clips)) if (c.effects?.length) for (const f of c.effects) if (f.type === 'trackMatte' && f.enabled && f.data?.track && f.data.hideMatte !== false) s.add(f.data.track);
   return s;
 }
 
-function drawTransition(ctx, e, t, env) {
+export function drawTransition(ctx, e, t, env) {
   const w = ctx.canvas.width, h = ctx.canvas.height;
   if (e.b.type === 'adjustment') { drawClip(ctx, e.b, t, env); return; }
   const A = scratch('trA', w, h), B = scratch('trB', w, h);
@@ -373,32 +377,37 @@ function clipAnim(m, style, lin, env) {
 }
 
 // ── main clip draw ───────────────────────────────────────────────────
-export function drawClip(ctx, clip, t, env, isolated = false) {
+/** Everything drawClip needs to place a clip's picture: source, geometry, crop rect, pixel effects. Null = nothing to draw. */
+export function prepareClip(clip, t, env) {
   const local = t - clip.start;
-  if (clip.type === 'adjustment') { drawAdjustment(ctx, clip, local, env); return; }
+  const src = getSource(clip, local, env); if (!src) return null;
+  const g = clipGeometry(clip, local, env);
+  if (src.solid) { g.w = env.W; g.h = env.H; }
+  if (clip.type === 'text' || clip.type === 'caption' || clip.type === 'shape') { g.w = src.w; g.h = src.h; g.cw = src.w * (1 - (clip.crop.l + clip.crop.r) / 100); g.ch = src.h * (1 - (clip.crop.t + clip.crop.b) / 100); }
+  if (g.opacity <= 0.001) return null;
+  const iw = src.img.videoWidth || src.img.naturalWidth || src.img.displayWidth || src.img.width, ih = src.img.videoHeight || src.img.naturalHeight || src.img.displayHeight || src.img.height;
+  const cr = clip.crop;
+  const sx0 = iw * cr.l / 100, sy0 = ih * cr.t / 100, sw = iw * (1 - (cr.l + cr.r) / 100), sh = ih * (1 - (cr.t + cr.b) / 100);
+  if (sw <= 0 || sh <= 0) return null;
+  const pix = clip.effects.filter((f) => f.enabled && !EFFECT_DEFS[f.type]?.motion && f.type !== 'trackMatte');
+  // process at roughly the on-screen resolution (never upsample beyond source — except for Enhance, which
+  // upscales small footage to the output size itself, up to 4× and 4K worth of pixels)
+  const kScreen = Math.max(Math.abs(g.sx), Math.abs(g.sy)) * env.scale * g.w / iw;
+  let k = clamp(kScreen, 0.05, 1);
+  if (kScreen > 1 && pix.some((f) => EFFECT_DEFS[f.type]?.upscale)) k = Math.max(1, Math.min(kScreen, 4, Math.sqrt(8.3e6 / (sw * sh))));
+  return { local, src, g, iw, ih, sx0, sy0, sw, sh, pix, k, masked: hasMasks(clip) };
+}
+
+export function drawClip(ctx, clip, t, env, isolated = false) {
+  if (clip.type === 'adjustment') { drawAdjustment(ctx, clip, t - clip.start, env); return; }
   if (!env.noMatte && clip.effects.length && (env.matteDepth || 0) < 2) {
     const tm = clip.effects.find((f) => f.enabled && f.type === 'trackMatte' && f.data?.track);
     if (tm) { drawWithMatte(ctx, clip, t, env, isolated, tm); return; }
   }
-  const src = getSource(clip, local, env); if (!src) return;
-  const g = clipGeometry(clip, local, env);
-  if (src.solid) { g.w = env.W; g.h = env.H; }
-  if (clip.type === 'text' || clip.type === 'caption' || clip.type === 'shape') { g.w = src.w; g.h = src.h; g.cw = src.w * (1 - (clip.crop.l + clip.crop.r) / 100); g.ch = src.h * (1 - (clip.crop.t + clip.crop.b) / 100); }
-  if (g.opacity <= 0.001) return;
-  const iw = src.img.videoWidth || src.img.naturalWidth || src.img.width, ih = src.img.videoHeight || src.img.naturalHeight || src.img.height;
-  const cr = clip.crop;
-  const sx0 = iw * cr.l / 100, sy0 = ih * cr.t / 100, sw = iw * (1 - (cr.l + cr.r) / 100), sh = ih * (1 - (cr.t + cr.b) / 100);
-  if (sw <= 0 || sh <= 0) return;
-
+  const pr = prepareClip(clip, t, env); if (!pr) return;
+  const { local, src, g, iw, ih, sx0, sy0, sw, sh, pix, k, masked } = pr;
   let img = src.img, ix = sx0, iy = sy0, iW = sw, iH = sh;
-  const pix = clip.effects.filter((f) => f.enabled && !EFFECT_DEFS[f.type]?.motion && f.type !== 'trackMatte');
-  const masked = hasMasks(clip);
   if (pix.length || g.px || masked) {
-    // process at roughly the on-screen resolution (never upsample beyond source — except for Enhance, which
-    // upscales small footage to the output size itself, up to 4× and 4K worth of pixels)
-    const kScreen = Math.max(Math.abs(g.sx), Math.abs(g.sy)) * env.scale * g.w / iw;
-    let k = clamp(kScreen, 0.05, 1);
-    if (kScreen > 1 && pix.some((f) => EFFECT_DEFS[f.type]?.upscale)) k = Math.max(1, Math.min(kScreen, 4, Math.sqrt(8.3e6 / (sw * sh))));
     const pc = scratch('proc', sw * k, sh * k); pc._up = k;
     if (k > 1) { pc._ctx.imageSmoothingEnabled = true; pc._ctx.imageSmoothingQuality = 'high'; }
     pc._ctx.drawImage(img, sx0, sy0, sw, sh, 0, 0, pc.width, pc.height);
