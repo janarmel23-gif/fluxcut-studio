@@ -6,7 +6,7 @@ import { store } from '../core/store.js';
 import { projectDuration, clipEnd } from '../core/model.js';
 import { rootProject } from '../core/compound.js';
 import { LOUDNESS_TARGETS, normalizeLoudness } from '../engine/loudness.js';
-import { exportVideo, exportStill, exportGif, exportImageSequence, exportAudio, pickSaveFile, canWebCodecs, canSaveToDisk, canSaveToFolder, codecSupported, resolveCodec, VIDEO_CODECS, QUALITY, suggestBitrate } from '../engine/export.js';
+import { exportVideo, exportStill, exportGif, exportImageSequence, exportAudio, pickSaveHandle, writeBlobTo, canWebCodecs, canSaveToDisk, canSaveToFolder, codecSupported, resolveCodec, VIDEO_CODECS, QUALITY, suggestBitrate } from '../engine/export.js';
 import { gpuAvailable } from '../engine/gl.js';
 import { deviceProfile, estimateExport, TIERS } from './deviceCheck.js';
 import { toast, modal, selectEl, checkbox } from './common.js';
@@ -41,6 +41,8 @@ const XML_FORMATS = {
 };
 
 const EXPORT_TABS = ['video', 'gif', 'seq', 'audio', 'image', 'xml']; // anything else (e.g. a click event) opens Video
+const ASK_KEY = 'fluxcut.export.askWhere'; // ask for the folder & file name on Export (on unless turned off)
+const XML_EXT = { xmeml: ['xml', 'application/xml'], otio: ['otio', 'application/json'], edl: ['edl', 'text/plain'] };
 const Q_KEY = 'fluxcut.export.quality'; // the quality you last picked (Best by default)
 export function exportDialog(initialTab = 'video') {
   const p0 = store.project, root = rootProject(p0), s = root.settings, dur = projectDuration(root);
@@ -60,6 +62,7 @@ export function exportDialog(initialTab = 'video') {
     gifW: 480, gifFps: 12, gifDither: true, gifLoop: true, gifAlpha: false,
     seqType: 'image/png', seqRes: 'project', seqFps: String(s.fps), seqAlpha: true, seqDest: canSaveToFolder() ? 'folder' : 'zip',
     aFmt: 'wav', aBits: 24, aLoud: 'off', aDisk: false,
+    ask: canSaveToDisk() && localStorage.getItem(ASK_KEY) !== '0',
     imgType: 'image/png', imgRes: 'project', imgAlpha: false,
     xFmt: 'fcpxml',
   };
@@ -91,6 +94,11 @@ export function exportDialog(initialTab = 'video') {
     render(); probe();
   };
 
+  // “Save to” — shared by every tab that makes one file
+  const askField = () => canSaveToDisk()
+    ? fld('Save to', h('div', checkbox('Ask where to save (choose the folder and file name)', st.ask, (v) => { st.ask = v; try { localStorage.setItem(ASK_KEY, v ? '1' : '0'); } catch {} render(); }),
+      st.ask ? null : h('div.small.muted', 'Saves to your Downloads folder.')))
+    : fld('Save to', h('span.small.muted', 'Your Downloads folder (this browser can’t ask for a folder — use Chrome or Edge for that)'));
   const videoPane = () => {
     const [w, hh] = dims(st.res); const [t0, t1] = rangeOf(st.range); const len = t1 - t0;
     const pr = EXPORT_PRESETS[st.preset];
@@ -114,7 +122,8 @@ export function exportDialog(initialTab = 'video') {
       fld('Loudness', selectEl({ off: 'Leave as is', ...Object.fromEntries(Object.entries(LOUDNESS_TARGETS).map(([k, v]) => [k, v.label])) }, st.loud, (v) => set('loud', v, false))),
       fld('Audio', checkbox('Include mixed audio', st.audio, (v) => set('audio', v))),
       fld('Transparency', alphaOk ? checkbox('Keep transparent areas (alpha channel)', st.alpha, (v) => set('alpha', v)) : h('span.small.faint', 'Choose WebM + VP9 for a transparent video (or use Image sequence → PNG)')),
-      canSaveToDisk() ? fld('Destination', checkbox('Save straight to disk (no memory limit — best for long or 4K exports)', st.disk, (v) => set('disk', v, false))) : null,
+      askField(),
+      canSaveToDisk() && !st.ask ? fld('', checkbox('Save straight to disk (no memory limit — best for long or 4K exports)', st.disk, (v) => set('disk', v, false))) : null,
       h('div.small.muted', `${w}×${hh} · ${st.fps} fps · ${VIDEO_CODECS[effCodec()].name.split(' (')[0]} ${st.mbps ? mb.toFixed(1) + ' Mbps' : 'constant quality'}${st.encoder === 'cpu' ? ' · CPU encoder' : ''} · ${len.toFixed(1)}s · ${st.mbps ? '' : 'roughly '}≈ ${sizeMB.toFixed(1)} MB${(() => { const e = estimateExport(w, hh, Number(st.fps), len, effCodec()); return e ? ` · about ${fmtDur(e)} on this device` : ''; })()}${canWebCodecs() ? ' · frame-accurate' : ' · real-time capture (this browser has no WebCodecs)'}`));
   };
   const gifPane = () => {
@@ -124,6 +133,7 @@ export function exportDialog(initialTab = 'video') {
       fld('Frame rate', selectEl({ 8: '8', 10: '10', 12: '12', 15: '15', 20: '20', 24: '24', 30: '30' }, String(st.gifFps), (v) => set('gifFps', Number(v)))),
       fld('Range', selectEl(ranges, st.range, (v) => set('range', v))),
       fld('Options', h('div', checkbox('Dither (smoother gradients)', st.gifDither, (v) => set('gifDither', v, false)), checkbox('Loop forever', st.gifLoop, (v) => set('gifLoop', v, false)), checkbox('Transparent background', st.gifAlpha, (v) => set('gifAlpha', v, false)))),
+      askField(),
       h('div.small.muted', `${Math.round((t1 - t0) * st.gifFps)} frames · GIFs are limited to 60 s and 256 colours per frame`));
   };
   const seqPane = () => {
@@ -142,15 +152,18 @@ export function exportDialog(initialTab = 'video') {
     st.aFmt === 'wav' ? fld('Bit depth', selectEl({ 16: '16-bit', 24: '24-bit' }, String(st.aBits), (v) => set('aBits', Number(v), false))) : null,
     fld('Range', selectEl(ranges, st.range, (v) => set('range', v))),
     fld('Loudness', selectEl({ off: 'Leave as is', ...Object.fromEntries(Object.entries(LOUDNESS_TARGETS).map(([k, v]) => [k, v.label])) }, st.aLoud, (v) => set('aLoud', v, false))),
-    canSaveToDisk() ? fld('Destination', checkbox('Save straight to disk', st.aDisk, (v) => set('aDisk', v, false))) : null,
+    askField(),
+    canSaveToDisk() && !st.ask ? fld('', checkbox('Save straight to disk', st.aDisk, (v) => set('aDisk', v, false))) : null,
     h('div.small.muted', 'Exports the full mix: every audio track, clip effects, track effects and the Dialogue / Music / SFX buses, 48 kHz stereo.'));
   const imagePane = () => h('div',
     fld('Format', selectEl({ 'image/png': 'PNG (lossless)', 'image/jpeg': 'JPG', 'image/webp': 'WebP' }, st.imgType, (v) => set('imgType', v))),
     fld('Resolution', selectEl(resOpts, st.imgRes, (v) => set('imgRes', v, false))),
     st.imgType !== 'image/jpeg' ? fld('Transparency', checkbox('Transparent background', st.imgAlpha, (v) => set('imgAlpha', v, false))) : null,
+    askField(),
     h('div.small.muted', `Exports the frame at the playhead (${fmtTC(store.ui.time, s.fps)}). For layered photo edits use the Image workspace.`));
   const xmlPane = () => h('div',
     fld('Format', selectEl(XML_FORMATS, st.xFmt, (v) => set('xFmt', v, false))),
+    askField(),
     h('div.small.muted', { style: { lineHeight: 1.5 } },
       'Sends the edit (clip positions, trims, speed changes, tracks and markers) to another editor. Media files are referenced by name, so keep them in one folder and relink in the other app. ',
       'Compound and multicam clips are flattened into their clips; titles, shapes and effects stay in FluxCut (render a transparent video or PNG sequence to take them along).'));
@@ -170,24 +183,39 @@ export function exportDialog(initialTab = 'video') {
     const r = await normalizeLoudness(T.lufs, { ceiling: T.peak, project: proj, signal: ctrl.signal, onProgress });
     msg.textContent = `Loudness ${r.measured.integrated.toFixed(1)} LUFS`; return proj;
   };
-  const run = async () => {
-    const safe = root.name.replace(/[^\w\- ]+/g, '').trim() || 'export';
+  const safeName = () => root.name.replace(/[^\w\- ]+/g, '').trim() || 'export';
+  /** The file this tab makes: [name, ext, mime], or null (image sequences pick a folder themselves). */
+  const target = () => {
+    const safe = safeName();
+    switch (st.tab) {
+      case 'image': { const ext = st.imgType.split('/')[1].replace('jpeg', 'jpg'); return [`${safe}-${fmtTC(store.ui.time, s.fps).replace(/:/g, '-')}`, ext, st.imgType]; }
+      case 'xml': { const [ext, mime] = XML_EXT[st.xFmt] || ['fcpxml', 'application/xml']; return [safe, ext, mime]; }
+      case 'gif': return [safe, 'gif', 'image/gif'];
+      case 'seq': return null;
+      case 'audio': { const ext = st.aFmt === 'opus' ? 'webm' : st.aFmt; return [safe, ext, { wav: 'audio/wav', m4a: 'audio/mp4', webm: 'audio/webm' }[ext]]; }
+      default: return [safe, st.format, st.format === 'mp4' ? 'video/mp4' : 'video/webm'];
+    }
+  };
+  /** Finished file → the chosen location, or a normal download. */
+  const deliver = async (handle, blob, name) => { if (handle) { await writeBlobTo(handle, blob); return `Saved “${handle.name}”`; } downloadBlob(blob, name); return null; };
+  const run = async (handle) => {
+    const safe = safeName();
     const [t0, t1] = rangeOf(st.range);
     switch (st.tab) {
       case 'image': {
         const [w, hh] = dims(st.imgRes); const alpha = st.imgAlpha && st.imgType !== 'image/jpeg';
         const b = await exportStill({ width: w, height: hh, type: st.imgType, transparent: alpha });
-        downloadBlob(b, `${safe}-${fmtTC(store.ui.time, s.fps).replace(/:/g, '-')}.${st.imgType.split('/')[1].replace('jpeg', 'jpg')}`); toast('Image exported', 'ok'); return true;
+        const saved = await deliver(handle, b, `${safe}-${fmtTC(store.ui.time, s.fps).replace(/:/g, '-')}.${st.imgType.split('/')[1].replace('jpeg', 'jpg')}`); toast(saved || 'Image exported', 'ok'); return true;
       }
       case 'xml': {
         const { exportInterchange } = await import('../engine/interchange.js');
         const r = exportInterchange(store.project, st.xFmt);
-        downloadBlob(new Blob([r.text], { type: r.mime }), `${safe}.${r.ext}`);
-        toast(`Exported ${r.count} clip(s) as ${r.ext.toUpperCase()}${r.skipped ? ` · ${r.skipped} title / graphic clip(s) stay in FluxCut` : ''}`, 'ok', 6000); return true;
+        const saved = await deliver(handle, new Blob([r.text], { type: r.mime }), `${safe}.${r.ext}`);
+        toast(`${saved ? saved + ' — ' : ''}Exported ${r.count} clip(s) as ${r.ext.toUpperCase()}${r.skipped ? ` · ${r.skipped} title / graphic clip(s) stay in FluxCut` : ''}`, 'ok', 6000); return true;
       }
       case 'gif': {
         const blob = await exportGif({ width: st.gifW, fps: st.gifFps, t0, t1, dither: st.gifDither, loop: st.gifLoop ? 0 : -1, transparent: st.gifAlpha, signal: ctrl.signal, onProgress });
-        downloadBlob(blob, `${safe}.gif`); toast(`GIF exported (${(blob.size / 1e6).toFixed(1)} MB)`, 'ok'); return true;
+        const saved = await deliver(handle, blob, `${safe}.gif`); toast(saved ? `${saved} (${(blob.size / 1e6).toFixed(1)} MB)` : `GIF exported (${(blob.size / 1e6).toFixed(1)} MB)`, 'ok'); return true;
       }
       case 'seq': {
         let dir = null; const [w, hh] = dims(st.seqRes);
@@ -199,21 +227,21 @@ export function exportDialog(initialTab = 'video') {
       case 'audio': {
         const proj = await loudCopy(st.aLoud);
         const ext = st.aFmt === 'opus' ? 'webm' : st.aFmt, mime = { wav: 'audio/wav', m4a: 'audio/mp4', webm: 'audio/webm' }[ext];
-        const writable = st.aDisk ? await pickSaveFile(safe, ext, mime) : null;
+        void mime; const writable = handle ? await handle.createWritable() : null;
         const blob = await exportAudio({ project: proj || undefined, format: st.aFmt, bits: st.aBits, t0, t1, writable, signal: ctrl.signal, onProgress });
         if (blob) downloadBlob(blob, `${safe}.${ext}`);
-        toast(blob ? `Audio exported (${(blob.size / 1e6).toFixed(1)} MB)` : 'Audio saved to disk', 'ok'); return true;
+        toast(blob ? `Audio exported (${(blob.size / 1e6).toFixed(1)} MB)` : `Saved “${handle.name}”`, 'ok'); return true;
       }
       default: {
         const [w, hh] = dims(st.res);
         if (tooBig(w, hh)) throw new Error(`${w}×${hh} is too big for this device — choose 4K or smaller`);
         if (support[st.codec] === false && !(st.codec === 'h264' && !canWebCodecs()) && !(isDefault() && st.resolved)) throw new Error(`${VIDEO_CODECS[st.codec].name} can't be encoded by this browser at ${w}×${hh}${st.encoder === 'cpu' ? ' without the graphics card' : ''} — pick another codec`);
         const proj = await loudCopy(st.loud);
-        const writable = st.disk ? await pickSaveFile(safe, st.format, st.format === 'mp4' ? 'video/mp4' : 'video/webm') : null;
+        const writable = handle ? await handle.createWritable() : null; // streamed straight into the chosen file
         const blob = await exportVideo({ project: proj || undefined, format: st.format, codec: isDefault() && !st.alpha ? undefined : st.codec, encoder: st.encoder, rateControl: st.mbps ? 'bitrate' : 'quality', quality: st.quality, alpha: st.alpha && st.format === 'webm', width: w, height: hh, fps: Number(st.fps), bitrate: bitrate(), t0, t1, includeAudio: st.audio, writable, signal: ctrl.signal, onProgress });
         document.dispatchEvent(new CustomEvent('fc:exported'));
         if (blob) { downloadBlob(blob, `${safe}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`); toast(`Exported ${(blob.size / 1e6).toFixed(1)} MB`, 'ok'); }
-        else toast('Video saved to disk', 'ok');
+        else toast(`Saved “${handle.name}”`, 'ok');
         return true;
       }
     }
@@ -223,7 +251,12 @@ export function exportDialog(initialTab = 'video') {
     { label: 'Export', primary: true, onClick: async () => {
       if (ctrl) return false;
       ctrl = new AbortController();
-      try { const ok = await run(); ctrl = null; return ok; }
+      try {
+        // ask where to save first, straight from the click (browsers only open the Save As window right after one)
+        const tg = target(), wants = st.ask || (st.tab === 'audio' ? st.aDisk : st.tab === 'video' && st.disk);
+        const handle = tg && wants ? await pickSaveHandle(...tg) : null;
+        const ok = await run(handle); ctrl = null; return ok;
+      }
       catch (e) { ctrl = null; if (e.cancelled) { msg.textContent = 'Cancelled'; return false; } console.error(e); msg.textContent = '✗ ' + e.message; toast(e.message, 'err', 6000); return false; }
     } },
   ], { width: '600px', sticky: true });

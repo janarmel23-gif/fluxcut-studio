@@ -253,6 +253,18 @@ async function exportVideoOnce(opts) {
 }
 
 /** Ask where to save (File System Access). Returns a writable stream, or null if unsupported / cancelled. */
+/**
+ * “Save As” window (Chrome / Edge): the person picks the folder and file name. Call it straight from the click —
+ * browsers only open it right after a user action. Returns a file handle, or null where the browser has no such
+ * window (then the caller downloads instead). Throws { cancelled } when the person closes it.
+ */
+export async function pickSaveHandle(name, ext, mime) {
+  if (!canSaveToDisk()) return null;
+  try { return await window.showSaveFilePicker({ suggestedName: `${name}.${ext}`, types: [{ description: `${ext.toUpperCase()} file`, accept: { [mime]: ['.' + ext] } }] }); }
+  catch (e) { if (e.name === 'AbortError') throw Object.assign(new Error('Save cancelled'), { cancelled: true }); console.warn('Save window unavailable, downloading instead', e); return null; }
+}
+/** Write a finished file (GIF, still, timeline) to a handle from pickSaveHandle. */
+export async function writeBlobTo(handle, blob) { const w = await handle.createWritable(); try { await w.write(blob); await w.close(); } catch (e) { await w.abort?.().catch(() => {}); throw e; } }
 export async function pickSaveFile(name, ext, mime) {
   if (!canSaveToDisk()) return null;
   try {
