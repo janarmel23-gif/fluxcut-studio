@@ -85,6 +85,7 @@ Every AI feature runs **on your device**. Most are built-in algorithms that work
 
 ### Easy to start, room to grow
 - **Simple mode** (new users start here) shows the essentials with big Music / Captions / Effects buttons; **Pro mode** shows every tool. Switch any time in the top bar.
+- **Interface languages**: View › Language: English, Tagalog (Filipino) or Español. The browser's language is used the first time.
 - **Search everything:** the ✨ box (Ctrl+J) finds and runs any menu command, effect, transition, filter or look by name, or takes a plain-language request for the AI.
 - Start panel with formats (YouTube, Shorts / Reels / TikTok, Square, Slideshow, Screen recording), a 5-step first-run tour (Help → Take the tour), light and dark themes, visible keyboard focus, and a notice when a project was restored after an unclean exit.
 
@@ -97,12 +98,19 @@ Every AI feature runs **on your device**. Most are built-in algorithms that work
 - Unlimited video, text and audio tracks, with lock, hide, mute, solo and per-track gain.
 - Tools: select (V), razor (C), ripple (B), roll (N), slip (Y), hand (H). Snapping, ripple delete, link/unlink, group, copy/paste attributes.
 - Clip colour labels, **auditions** (several takes in one timeline slot, Shift+Y for the next take) and a **before / after split** in the viewer (Shift+C).
+- **Standard / Magnetic timeline**: in Magnetic mode the bottom video track is the main storyline; titles, B-roll and music dropped on other tracks connect to the clip under them (yellow link line) and move with it when you ripple, trim or move it. Right-click › Connect / Disconnect.
+- **Several timelines per project**: tabs above the timeline; new (with its own aspect, e.g. a 16:9 cut and a 9:16 cut of the same media), duplicate, rename, delete, or drop one inside another to nest it. Export picks which timeline.
+- **Movable panels and layouts**: drag a panel tab to the other side or right-click it to move or float it. Window › Layout: Editing, Assembly, Color, Audio, Effects, Review. Window › Dual monitor puts the source monitor beside the program monitor.
 - **Import timelines** from Premiere / Resolve / Final Cut (FCP7 XML, FCPXML, OTIO, EDL); media is matched by name and missing files can be relinked.
 - **Review & comments:** time-coded notes with drawings on the frame, pins on the ruler, replies and resolve. *Send for review* makes a small `.fluxreview` file; a reviewer adds comments in their own copy of FluxCut and you import them back. No server, no account. Export comments as CSV or markers.
 - J-K-L shuttle, frame stepping, in/out points, markers, safe zones and social-UI overlays, preview resolution scaling.
 - Unlimited undo/redo with a visual history panel.
 
 ### Keyframes & effects
+- **WebGPU renderer**: compositing, blend modes, colour effects and transitions on the graphics card where WebGPU is available, with the Canvas renderer as the automatic fallback (View › Renderer to force either).
+- **Node-based colour** (Color workspace): serial, parallel and layer nodes; each corrector has Lift / Gamma / Gain / Offset wheels, primaries, HSL qualifier and a window; LUT, colour-space transform and grain nodes. Copy / paste / save grades, apply to every clip from the same source, and scopes over the viewer.
+- **Expressions**: press = next to any animatable value and type a formula (no code runs: a small safe language). `time`, `value`, `wiggle(2, 30)`, `beat`, `audio` / `bass` / `mid` / `high` from the music, `valueAt()`, `ease()` and more; presets such as Pulse to the beat, Glow with the music and Wiggle.
+- **Title templates**: save a group of text, shapes and stickers as your own template (Library › ⭐ My title templates) and choose which words, colours and durations it asks for when inserted.
 - Every property is keyframeable. The graph editor offers Bézier handles and ease presets.
 - Speed ramps (keyframed time remapping), reverse, frame blending.
 - Effect stack (drag to reorder): color correction, color wheels, HSL, LUTs (built-in looks + `.cube` import), chroma key, blurs, sharpen, vignette, grain, glitch, masks, camera shake, zoom punch.
@@ -117,6 +125,8 @@ Every AI feature runs **on your device**. Most are built-in algorithms that work
 - Detach audio from video, waveforms, fade handles, rubber-band volume envelopes, constant-power crossfades.
 - dB gain and pan, mixer with peak and LUFS (momentary / short-term / integrated) meters.
 - Noise reduction, stem isolation, auto-ducking under dialogue.
+- **AI 4-stem separation** (✨ AI tools): drums, bass, vocals and other on four new tracks, with the Demucs model (MIT) running on your device (WebGPU or WASM). The model (about 166 MB) is downloaded once, after you confirm.
+- **Millisecond audio keyframes**: hold Alt while dragging a volume / pan point to move it off the frame grid; the time shows in milliseconds.
 - **Stem export** (Dialogue / Music / SFX / other as separate WAVs in one ZIP), **5.1 surround** mix (per-track or per-bus position; AAC 5.1 where the browser can encode it, otherwise a 6-channel WAV), and **fit music to any length** by cutting or looping whole bars.
 
 ### Image Studio
@@ -128,6 +138,8 @@ Every AI feature runs **on your device**. Most are built-in algorithms that work
 ### Export & projects
 - MP4 (H.264 + AAC) or WebM (VP9/VP8 + Opus) via WebCodecs, with resolution, FPS, bitrate and aspect controls. Falls back to real-time recording where WebCodecs is unavailable.
 - **Pro formats** the browser can't play (ProRes, DNxHR, CineForm, MXF, AVI…) can be converted on the device to a high-quality H.264 copy. The converter (FFmpeg compiled to WebAssembly, GPL-2.0-or-later) is downloaded once, only when you choose to convert, and then works offline. Camera RAW video is not supported.
+- **ProRes / DNxHR export** (Export › Container › MOV): Apple ProRes 422, 422 HQ and 4444 (with transparency), Avid DNxHR LB, SQ and HQ, with uncompressed audio, made on your device with the same converter. Up to about 1.5 GB per file.
+- **10-bit HDR export** (Export › Color): HDR10 (PQ) or HLG in Rec.2100, when your browser has a 10-bit encoder (HEVC Main10, AV1 or VP9 profile 2). Your SDR grade is placed correctly in the HDR range; *Brighten highlights* expands the bright parts.
 - Still-frame export to PNG / JPG.
 - **Presets**: YouTube 1080p30/60, 1440p, 4K, Shorts/TikTok/Reels 1080×1920 (30/60), Twitch VOD, Instagram 4:5, quick share. Optional loudness normalization on export.
 - **Brand kit**: watermark/logo, intro, outro, brand fonts and colours, applied to any project in one click.
