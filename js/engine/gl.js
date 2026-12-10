@@ -2,6 +2,7 @@
 // draw the result back into that canvas. Unpremultiplied alpha throughout.
 import { canvas, hexToRgb, clamp, scratch } from '../core/util.js';
 import { curveTable } from './curves.js';
+import { cpuPass } from './cpufx.js';
 
 let gl, glc, quad;
 const progs = {};
@@ -189,7 +190,8 @@ export function gpuPass(type, c, p, data, time = 0) {
 /** True (and state reset) when an error came from the context dying mid-pass. */
 function lostNow() { if (gl && gl.isContextLost()) { resetGL(); return true; } return false; }
 function gpuPassRaw(type, c, p, data, time) {
-  if (!init() || !FS[type]) return;
+  if (!FS[type]) return;
+  if (!init()) { cpuPass(type, c, p, data, time); return; } // no graphics card / WebGL: same effect on the CPU
   const w = c.width, h = c.height;
   if (glc.width !== w || glc.height !== h) { glc.width = w; glc.height = h; }
   const pr = program(type);
@@ -259,10 +261,11 @@ const look = {
   cyber: ([r, g, b]) => { const l = 0.3 * r + 0.59 * g + 0.11 * b; return [r * 0.9 + 0.25 * l * (1 - l) * 2, g * 0.75, Math.min(1, b * 1.2 + 0.1 * (1 - l))]; },
 };
 
-export function getLut(data) {
-  const key = data.cube ? 'cube:' + data.cubeName + data.cube.length : 'p:' + (data.preset || 'tealOrange');
-  let L = lutTex.get(key);
-  if (L) return L;
+const lutKey = (data) => data.cube ? 'cube:' + data.cubeName + data.cube.length : 'p:' + (data.preset || 'tealOrange');
+const lutTables = new Map();
+/** The LUT as a plain table (index (b*size*size + g*size + r)*4) — used by the GPU texture and the CPU path. */
+export function lutTable(data) {
+  const key = lutKey(data); let T = lutTables.get(key); if (T) return T;
   let size, table;
   if (data.cube) ({ size, table } = parseCube(data.cube));
   else {
@@ -272,6 +275,14 @@ export function getLut(data) {
       table[i] = clamp(o[0], 0, 1) * 255; table[i + 1] = clamp(o[1], 0, 1) * 255; table[i + 2] = clamp(o[2], 0, 1) * 255; table[i + 3] = 255;
     }
   }
+  T = { size, table }; lutTables.set(key, T); if (lutTables.size > 16) lutTables.delete(lutTables.keys().next().value);
+  return T;
+}
+export function getLut(data) {
+  const key = lutKey(data);
+  let L = lutTex.get(key);
+  if (L) return L;
+  const { size, table } = lutTable(data);
   // Tiled layout: width = size*size (blue slices side by side), height = size
   const px = new Uint8Array(size * size * size * 4);
   for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {

@@ -30,7 +30,7 @@ export const VIDEO_CODECS = {
   h264: { name: 'H.264 (most compatible)', containers: ['mp4'], mux: { mp4: 'avc' } },
   hevc: { name: 'HEVC / H.265 (smaller files)', containers: ['mp4'], mux: { mp4: 'hevc' } },
   av1: { name: 'AV1 (smallest, newest)', containers: ['mp4', 'webm'], mux: { mp4: 'av1', webm: 'V_AV1' } },
-  vp9: { name: 'VP9', containers: ['webm'], mux: { webm: 'V_VP9' } },
+  vp9: { name: 'VP9 (5K / 8K on any computer)', containers: ['webm', 'mp4'], mux: { webm: 'V_VP9', mp4: 'vp9' } },
   vp8: { name: 'VP8 (old browsers)', containers: ['webm'], mux: { webm: 'V_VP8' } },
 };
 /** Bits per pixel per frame for each quality step (H.264 scale; newer codecs need less). */
@@ -45,17 +45,25 @@ function codecStrings(codec, width, height) {
   switch (codec) {
     case 'h264': return [px > 2560 * 1440 ? 'avc1.640033' : px > 1920 * 1088 ? 'avc1.640032' : 'avc1.640028', 'avc1.4d0028', 'avc1.42e01f', 'avc1.640033'];
     case 'hevc': return px > 2048 * 1152 ? ['hvc1.1.6.L153.B0', 'hev1.1.6.L153.B0', 'hvc1.1.6.L150.B0'] : ['hvc1.1.6.L123.B0', 'hev1.1.6.L123.B0', 'hvc1.1.6.L120.B0', 'hvc1.1.6.L150.B0'];
-    case 'av1': return px > 2048 * 1152 ? ['av01.0.12M.08', 'av01.0.13M.08'] : px > 1280 * 720 ? ['av01.0.08M.08', 'av01.0.09M.08', 'av01.0.12M.08'] : ['av01.0.05M.08', 'av01.0.08M.08'];
-    case 'vp9': return ['vp09.00.40.08', 'vp09.00.10.08', 'vp09.00.50.08'];
+    case 'av1': return px > 4096 * 2304 ? ['av01.0.16M.08', 'av01.0.17M.08'] : px > 2048 * 1152 ? ['av01.0.12M.08', 'av01.0.13M.08'] : px > 1280 * 720 ? ['av01.0.08M.08', 'av01.0.09M.08', 'av01.0.12M.08'] : ['av01.0.05M.08', 'av01.0.08M.08'];
+    case 'vp9': return px > 4096 * 2176 ? ['vp09.00.51.08', 'vp09.00.60.08', 'vp09.00.61.08'] : px > 2048 * 1088 ? ['vp09.00.50.08', 'vp09.00.51.08'] : ['vp09.00.40.08', 'vp09.00.10.08', 'vp09.00.50.08'];
     case 'vp8': return ['vp8'];
   }
   return [];
 }
-async function pickVideoCodec(format, width, height, fps, bitrate, { codec, alpha = false, quality = 'standard' } = {}) {
-  const order = codec ? [codec] : format === 'mp4' ? ['h264'] : ['vp9', 'vp8'];
-  for (const k of order) {
+/** Codec order when the user leaves the default: H.264 first, then codecs the CPU can encode up to 8K. */
+const defaultOrder = (format) => (format === 'mp4' ? ['h264', 'av1', 'vp9'] : ['vp9', 'av1', 'vp8']);
+/**
+ * encoder: 'auto' — the graphics card's encoder when it works, otherwise the CPU (browser's choice);
+ *          'cpu'  — software encoding only, so the export never depends on the GPU.
+ */
+async function pickVideoCodec(format, width, height, fps, bitrate, { codec, alpha = false, quality = 'standard', encoder = 'auto' } = {}) {
+  const order = codec ? [codec] : defaultOrder(format);
+  const accel = encoder === 'cpu' ? ['prefer-software'] : [undefined, 'prefer-software'];
+  for (const k of order) for (const hw of accel) {
     for (const cs of codecStrings(k, width, height)) {
       const cfg = { codec: cs, width, height, bitrate, framerate: fps, latencyMode: 'quality', bitrateMode: quality === 'max' ? 'constant' : 'variable' };
+      if (hw) cfg.hardwareAcceleration = hw;
       if (k === 'h264') cfg.avc = { format: 'avc' };
       if (k === 'hevc') cfg.hevc = { format: 'hevc' };
       if (alpha) cfg.alpha = 'keep';
@@ -64,12 +72,17 @@ async function pickVideoCodec(format, width, height, fps, bitrate, { codec, alph
     }
   }
   const name = codec ? VIDEO_CODECS[codec]?.name || codec : format.toUpperCase();
-  throw new Error(alpha ? `This browser can't encode ${name} with transparency. Use “PNG sequence” for alpha instead.` : `This browser can't encode ${name} at ${width}×${height}. Try H.264 or a smaller size.`);
+  throw new Error(alpha ? `This browser can't encode ${name} with transparency. Use “PNG sequence” for alpha instead.` : `This browser can't encode ${name} at ${width}×${height}${encoder === 'cpu' ? ' without the graphics card' : ''}. Try ${width * height > 4096 * 2304 ? 'VP9 or AV1' : 'H.264'} or a smaller size.`);
+}
+/** Which codec the default choice would really use at this size (null = none). */
+export async function resolveCodec(format, width, height, fps, encoder = 'auto') {
+  if (!canWebCodecs()) return null;
+  try { return (await pickVideoCodec(format, width, height, fps, suggestBitrate(width, height, fps), { encoder })).codec; } catch { return null; }
 }
 /** Can this browser encode `codec` in `format` at this size (optionally with alpha)? */
-export async function codecSupported(format, codec, width, height, fps, alpha = false) {
+export async function codecSupported(format, codec, width, height, fps, alpha = false, encoder = 'auto') {
   if (!canWebCodecs()) return false;
-  try { await pickVideoCodec(format, width, height, fps, suggestBitrate(width, height, fps, 'standard', codec), { codec, alpha }); return true; } catch { return false; }
+  try { await pickVideoCodec(format, width, height, fps, suggestBitrate(width, height, fps, 'standard', codec), { codec, alpha, encoder }); return true; } catch { return false; }
 }
 async function pickAudioCodec(format, bitrate = 192000) {
   const list = format === 'mp4' || format === 'm4a' ? [['mp4a.40.2', 'aac'], ['opus', 'opus']] : [['opus', 'A_OPUS']];
@@ -133,6 +146,16 @@ async function mixAudioInto(p, t0, t1, enc, signal, onProgress) {
  * Returns a Blob, or null when it was written to `writable`.
  */
 export async function exportVideo(opts) {
+  try { return await exportVideoOnce(opts); }
+  catch (e) {
+    // the graphics card's encoder died mid-export (driver reset, GPU crash): start again on the CPU
+    if (!e.encoderFailed || opts.encoder === 'cpu' || opts.signal?.aborted) throw e;
+    console.warn('[export] hardware encoder failed, retrying with the CPU encoder:', e);
+    opts.onProgress?.(0, 'Graphics encoder failed — exporting again on the CPU…');
+    return exportVideoOnce({ ...opts, encoder: 'cpu' });
+  }
+}
+async function exportVideoOnce(opts) {
   const p = snapshot(opts.project); // a frozen copy (or another project: batch export)
   const { format, width, height, fps, includeAudio = true, onProgress = () => {}, signal, alpha = false, writable = null } = opts;
   const t0 = opts.t0 ?? 0, t1 = opts.t1 ?? projectDuration(p);
@@ -146,7 +169,7 @@ export async function exportVideo(opts) {
   const bitrate = opts.bitrate || suggestBitrate(width, height, fps, opts.quality, opts.codec || (format === 'mp4' ? 'h264' : 'vp9'));
   try {
     M = await import(/* @vite-ignore */ format === 'mp4' ? MP4_MUXER : WEBM_MUXER);
-    pick = await pickVideoCodec(format, width, height, fps, bitrate, { codec: opts.codec, alpha: alpha && format === 'webm', quality: opts.quality });
+    pick = await pickVideoCodec(format, width, height, fps, bitrate, { codec: opts.codec, alpha: alpha && format === 'webm', quality: opts.quality, encoder: opts.encoder });
   } catch (e) {
     if (opts.codec || alpha) throw e; // the user asked for this codec: say so instead of silently changing it
     console.warn('[export] WebCodecs path unavailable, falling back to real-time capture:', e);
@@ -195,6 +218,12 @@ export async function exportVideo(opts) {
     if (writable) { await writable.close(); onProgress(1, 'Saved to disk'); return null; }
   } catch (e) {
     try { if (venc.state !== 'closed') venc.close(); } catch {}
+    const retry = encErr && opts.encoder !== 'cpu' && !signal?.aborted;
+    if (retry) {
+      const err = encErr instanceof Error ? encErr : new Error(String(encErr)); err.encoderFailed = true;
+      if (writable) { try { await writable.truncate(0); await writable.seek(0); } catch { await writable.abort?.().catch(() => {}); throw e; } } // reuse the same file
+      throw err;
+    }
     if (writable) await writable.abort?.().catch(() => {});
     throw e;
   } finally { store.ui.exporting = false; }

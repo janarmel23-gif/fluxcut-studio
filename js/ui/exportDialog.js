@@ -6,7 +6,8 @@ import { store } from '../core/store.js';
 import { projectDuration, clipEnd } from '../core/model.js';
 import { rootProject } from '../core/compound.js';
 import { LOUDNESS_TARGETS, normalizeLoudness } from '../engine/loudness.js';
-import { exportVideo, exportStill, exportGif, exportImageSequence, exportAudio, pickSaveFile, canWebCodecs, canSaveToDisk, canSaveToFolder, codecSupported, VIDEO_CODECS, QUALITY, suggestBitrate } from '../engine/export.js';
+import { exportVideo, exportStill, exportGif, exportImageSequence, exportAudio, pickSaveFile, canWebCodecs, canSaveToDisk, canSaveToFolder, codecSupported, resolveCodec, VIDEO_CODECS, QUALITY, suggestBitrate } from '../engine/export.js';
+import { gpuAvailable } from '../engine/gl.js';
 import { toast, modal, selectEl, checkbox } from './common.js';
 
 export const EXPORT_PRESETS = {
@@ -16,6 +17,9 @@ export const EXPORT_PRESETS = {
   yt1440: { label: 'YouTube 1440p (sharper on upload)', format: 'mp4', codec: 'h264', quality: 'high', res: 1440, fps: 60, loud: 'youtube', aspect: '16:9' },
   yt4k: { label: 'YouTube 4K', format: 'mp4', codec: 'h264', quality: 'high', res: 2160, fps: 30, loud: 'youtube', aspect: '16:9', disk: true },
   yt4kHevc: { label: '4K HEVC (half the size)', format: 'mp4', codec: 'hevc', quality: 'high', res: 2160, fps: 30, loud: 'youtube', disk: true },
+  any4k: { label: '4K on any computer (CPU only, no graphics card needed)', format: 'mp4', codec: 'h264', quality: 'high', res: 2160, fps: 30, loud: 'youtube', disk: true, encoder: 'cpu' },
+  yt8k: { label: 'YouTube 8K (AV1, works without a graphics card)', format: 'mp4', codec: 'av1', quality: 'high', res: 4320, fps: 30, loud: 'youtube', aspect: '16:9', disk: true },
+  vp9_8k: { label: '8K VP9 MP4 (CPU)', format: 'mp4', codec: 'vp9', quality: 'high', res: 4320, fps: 30, disk: true, encoder: 'cpu' },
   shorts: { label: 'Shorts / TikTok / Reels 1080×1920', format: 'mp4', codec: 'h264', quality: 'high', res: 1080, fps: 30, loud: 'tiktok', aspect: '9:16' },
   shorts60: { label: 'Shorts 60 fps (gaming)', format: 'mp4', codec: 'h264', quality: 'high', res: 1080, fps: 60, loud: 'tiktok', aspect: '9:16' },
   twitch: { label: 'Twitch / stream VOD 1080p60', format: 'mp4', codec: 'h264', quality: 'standard', res: 1080, fps: 60, loud: 'twitch', aspect: '16:9' },
@@ -38,7 +42,7 @@ export function exportDialog(initialTab = 'video') {
   const p0 = store.project, root = rootProject(p0), s = root.settings, dur = projectDuration(root);
   if (dur <= 0) { toast('Timeline is empty — nothing to export'); return; }
   const short = Math.min(s.width, s.height);
-  const resOpts = { project: `Project (${s.width}×${s.height})`, 2160: '2160p (4K)', 1440: '1440p', 1080: '1080p', 720: '720p', 480: '480p', 360: '360p' };
+  const resOpts = { project: `Project (${s.width}×${s.height})`, 4320: '4320p (8K)', 2880: '2880p (5K)', 2160: '2160p (4K)', 1440: '1440p', 1080: '1080p', 720: '720p', 480: '480p', 360: '360p' };
   const dims = (key) => { if (key === 'project') return [s.width, s.height]; const k = Number(key) / short; return [Math.round((s.width * k) / 2) * 2, Math.round((s.height * k) / 2) * 2]; };
   const sel = store.selectedClips.filter((c) => root.clips[c.id]);
   const ranges = { all: `Entire sequence (${dur.toFixed(1)}s)` };
@@ -47,7 +51,7 @@ export function exportDialog(initialTab = 'video') {
   const rangeOf = (k) => k === 'inout' ? [root.inPoint, root.outPoint] : k === 'sel' ? [Math.min(...sel.map((c) => c.start)), Math.max(...sel.map(clipEnd))] : [0, dur];
   const fpsOpts = { 23.976: '23.976', 24: '24', 25: '25', 29.97: '29.97', 30: '30', 50: '50', 60: '60', [s.fps]: `${s.fps} (project)` };
   const st = {
-    tab: initialTab, preset: 'custom', format: 'mp4', codec: 'h264', quality: 'high', mbps: 0, res: 'project', fps: String(s.fps), range: ranges.inout ? 'inout' : 'all', audio: true, alpha: false, loud: 'off',
+    tab: initialTab, preset: 'custom', format: 'mp4', codec: 'h264', quality: 'high', mbps: 0, res: 'project', encoder: 'auto', resolved: null, fps: String(s.fps), range: ranges.inout ? 'inout' : 'all', audio: true, alpha: false, loud: 'off',
     disk: canSaveToDisk() && (dur > 600 || short >= 2160),
     gifW: 480, gifFps: 12, gifDither: true, gifLoop: true, gifAlpha: false,
     seqType: 'image/png', seqRes: 'project', seqFps: String(s.fps), seqAlpha: true, seqDest: canSaveToFolder() ? 'folder' : 'zip',
@@ -62,15 +66,19 @@ export function exportDialog(initialTab = 'video') {
   const num = (value, onChange, { min, max, step = 1, width = '80px' } = {}) => { const i = h('input', { type: 'number', value, min, max, step, style: { width } }); i.addEventListener('change', () => onChange(Number(i.value) || 0)); i.addEventListener('keydown', (e) => e.stopPropagation()); return i; };
   const set = (k, v, rerender = true) => { st[k] = v; if (rerender) render(); };
   const codecsFor = (fmt) => Object.fromEntries(Object.entries(VIDEO_CODECS).filter(([, c]) => c.containers.includes(fmt)).map(([k, c]) => [k, c.name + (support[k] === false ? ' — not supported here' : '')]));
-  const bitrate = () => { const [w, hh] = dims(st.res); return st.mbps ? st.mbps * 1e6 : suggestBitrate(w, hh, Number(st.fps), st.quality, st.codec); };
+  const isDefault = () => (st.format === 'mp4' && st.codec === 'h264') || (st.format === 'webm' && st.codec === 'vp9');
+  /** The codec the file will really use (the default switches to AV1/VP9 above H.264's limit). */
+  const effCodec = () => (isDefault() && support[st.codec] === false && st.resolved ? st.resolved : st.codec);
+  const bitrate = () => { const [w, hh] = dims(st.res); return st.mbps ? st.mbps * 1e6 : suggestBitrate(w, hh, Number(st.fps), st.quality, effCodec()); };
   const probe = async () => {
     const [w, hh] = dims(st.res);
-    for (const k of Object.keys(VIDEO_CODECS)) { const f = VIDEO_CODECS[k].containers.includes(st.format) ? st.format : VIDEO_CODECS[k].containers[0]; support[k] = await codecSupported(f, k, w, hh, Number(st.fps)); }
+    for (const k of Object.keys(VIDEO_CODECS)) { const f = VIDEO_CODECS[k].containers.includes(st.format) ? st.format : VIDEO_CODECS[k].containers[0]; support[k] = await codecSupported(f, k, w, hh, Number(st.fps), false, st.encoder); }
+    st.resolved = await resolveCodec(st.format, w, hh, Number(st.fps), st.encoder);
     if (st.tab === 'video') render();
   };
   const applyPreset = (k) => {
     st.preset = k; const pr = EXPORT_PRESETS[k];
-    if (pr && k !== 'custom') Object.assign(st, { format: pr.format, codec: pr.codec, quality: pr.quality, res: String(pr.res), fps: pr.fps ? String(pr.fps) : String(s.fps), mbps: 0, alpha: !!pr.alpha, loud: pr.loud || 'off', disk: canSaveToDisk() && !!pr.disk });
+    if (pr && k !== 'custom') Object.assign(st, { format: pr.format, codec: pr.codec, quality: pr.quality, res: String(pr.res), fps: pr.fps ? String(pr.fps) : String(s.fps), mbps: 0, alpha: !!pr.alpha, loud: pr.loud || 'off', disk: canSaveToDisk() && !!pr.disk, encoder: pr.encoder || (pr.res >= 2160 ? st.encoder : 'auto') });
     render(); probe();
   };
 
@@ -86,15 +94,18 @@ export function exportDialog(initialTab = 'video') {
       fld('Container', selectEl({ mp4: 'MP4', webm: 'WebM' }, st.format, (v) => { st.format = v; if (!VIDEO_CODECS[st.codec].containers.includes(v)) st.codec = v === 'mp4' ? 'h264' : 'vp9'; if (v === 'mp4') st.alpha = false; st.preset = 'custom'; render(); probe(); })),
       fld('Video codec', selectEl(codecsFor(st.format), st.codec, (v) => { st.codec = v; if (v !== 'vp9' && v !== 'vp8') st.alpha = false; st.preset = 'custom'; render(); })),
       fld('Quality', selectEl(Object.fromEntries(Object.entries(QUALITY).map(([k, q]) => [k, q.name])), st.quality, (v) => { st.quality = v; st.mbps = 0; st.preset = 'custom'; render(); })),
-      fld('Bitrate (Mbps)', num(st.mbps || '', (v) => { st.mbps = v; render(); }, { min: 0.2, max: 300, step: 0.5 }), `blank = from quality (${(suggestBitrate(w, hh, Number(st.fps), st.quality, st.codec) / 1e6).toFixed(1)})`),
-      fld('Resolution', selectEl(resOpts, st.res, (v) => { st.res = v; st.preset = 'custom'; render(); probe(); })),
+      fld('Bitrate (Mbps)', num(st.mbps || '', (v) => { st.mbps = v; render(); }, { min: 0.2, max: 300, step: 0.5 }), `blank = from quality (${(suggestBitrate(w, hh, Number(st.fps), st.quality, effCodec()) / 1e6).toFixed(1)})`),
+      fld('Resolution', selectEl(resOpts, st.res, (v) => { st.res = v; st.preset = 'custom'; if (Number(v) >= 2160 && canSaveToDisk()) st.disk = true; render(); probe(); })),
+      canWebCodecs() ? fld('Encoder', selectEl({ auto: 'Auto — graphics card when it works, otherwise CPU', cpu: 'CPU only — any computer, no graphics card needed (slower)' }, st.encoder, (v) => { st.encoder = v; st.preset = 'custom'; render(); probe(); })) : null,
+      isDefault() && support[st.codec] === false && st.resolved && st.resolved !== st.codec ? h('div.small.muted', `ℹ H.264 can't go up to ${w}×${hh} on this computer — FluxCut will save it as ${VIDEO_CODECS[st.resolved].name.split(' (')[0]} in ${st.format.toUpperCase()} instead.`) : null,
+      !gpuAvailable() ? h('div.small.muted', 'ℹ No graphics acceleration right now — effects and encoding run on the CPU. Same result, just slower.') : null,
       fld('Frame rate', selectEl(fpsOpts, st.fps, (v) => { st.fps = v; st.preset = 'custom'; render(); })),
       fld('Range', selectEl(ranges, st.range, (v) => set('range', v))),
       fld('Loudness', selectEl({ off: 'Leave as is', ...Object.fromEntries(Object.entries(LOUDNESS_TARGETS).map(([k, v]) => [k, v.label])) }, st.loud, (v) => set('loud', v, false))),
       fld('Audio', checkbox('Include mixed audio', st.audio, (v) => set('audio', v))),
       fld('Transparency', alphaOk ? checkbox('Keep transparent areas (alpha channel)', st.alpha, (v) => set('alpha', v)) : h('span.small.faint', 'Choose WebM + VP9 for a transparent video (or use Image sequence → PNG)')),
       canSaveToDisk() ? fld('Destination', checkbox('Save straight to disk (no memory limit — best for long or 4K exports)', st.disk, (v) => set('disk', v, false))) : null,
-      h('div.small.muted', `${w}×${hh} · ${st.fps} fps · ${VIDEO_CODECS[st.codec].name.split(' (')[0]} ${mb.toFixed(1)} Mbps · ${len.toFixed(1)}s · ≈ ${sizeMB.toFixed(1)} MB${canWebCodecs() ? ' · frame-accurate' : ' · real-time capture (this browser has no WebCodecs)'}`));
+      h('div.small.muted', `${w}×${hh} · ${st.fps} fps · ${VIDEO_CODECS[effCodec()].name.split(' (')[0]} ${mb.toFixed(1)} Mbps${st.encoder === 'cpu' ? ' · CPU encoder' : ''} · ${len.toFixed(1)}s · ≈ ${sizeMB.toFixed(1)} MB${canWebCodecs() ? ' · frame-accurate' : ' · real-time capture (this browser has no WebCodecs)'}`));
   };
   const gifPane = () => {
     const [t0, t1] = rangeOf(st.range);
@@ -184,11 +195,11 @@ export function exportDialog(initialTab = 'video') {
         toast(blob ? `Audio exported (${(blob.size / 1e6).toFixed(1)} MB)` : 'Audio saved to disk', 'ok'); return true;
       }
       default: {
-        if (support[st.codec] === false && !(st.codec === 'h264' && !canWebCodecs())) throw new Error(`${VIDEO_CODECS[st.codec].name} can't be encoded by this browser — pick another codec`);
-        const [w, hh] = dims(st.res); const proj = await loudCopy(st.loud);
-        const isDefault = (st.format === 'mp4' && st.codec === 'h264') || (st.format === 'webm' && st.codec === 'vp9');
+        const [w, hh] = dims(st.res);
+        if (support[st.codec] === false && !(st.codec === 'h264' && !canWebCodecs()) && !(isDefault() && st.resolved)) throw new Error(`${VIDEO_CODECS[st.codec].name} can't be encoded by this browser at ${w}×${hh}${st.encoder === 'cpu' ? ' without the graphics card' : ''} — pick another codec`);
+        const proj = await loudCopy(st.loud);
         const writable = st.disk ? await pickSaveFile(safe, st.format, st.format === 'mp4' ? 'video/mp4' : 'video/webm') : null;
-        const blob = await exportVideo({ project: proj || undefined, format: st.format, codec: isDefault && !st.alpha ? undefined : st.codec, quality: st.quality, alpha: st.alpha && st.format === 'webm', width: w, height: hh, fps: Number(st.fps), bitrate: bitrate(), t0, t1, includeAudio: st.audio, writable, signal: ctrl.signal, onProgress });
+        const blob = await exportVideo({ project: proj || undefined, format: st.format, codec: isDefault() && !st.alpha ? undefined : st.codec, encoder: st.encoder, quality: st.quality, alpha: st.alpha && st.format === 'webm', width: w, height: hh, fps: Number(st.fps), bitrate: bitrate(), t0, t1, includeAudio: st.audio, writable, signal: ctrl.signal, onProgress });
         document.dispatchEvent(new CustomEvent('fc:exported'));
         if (blob) { downloadBlob(blob, `${safe}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`); toast(`Exported ${(blob.size / 1e6).toFixed(1)} MB`, 'ok'); }
         else toast('Video saved to disk', 'ok');
