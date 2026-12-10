@@ -34,7 +34,18 @@ export const VIDEO_CODECS = {
   vp8: { name: 'VP8 (old browsers)', containers: ['webm'], mux: { webm: 'V_VP8' } },
 };
 /** Bits per pixel per frame for each quality step (H.264 scale; newer codecs need less). */
-export const QUALITY = { draft: { name: 'Draft (small)', bpp: 0.045 }, standard: { name: 'Standard', bpp: 0.08 }, high: { name: 'High', bpp: 0.13 }, max: { name: 'Maximum', bpp: 0.22 } };
+export const QUALITY = { draft: { name: 'Draft (small)', bpp: 0.05 }, standard: { name: 'Standard', bpp: 0.1 }, high: { name: 'High', bpp: 0.16 }, max: { name: 'Maximum', bpp: 0.26 } };
+/**
+ * Constant-quality levels (per-frame quantizer) for each quality step. Many graphics-card encoders ignore the
+ * bitrate they are given (measured: asked 16 Mbps, got 5.5 → blocky snow and particles) but do obey a quantizer,
+ * so FluxCut encodes at constant quality whenever the encoder supports it. Lower = better.
+ */
+const QUANT = {
+  h264: { key: 'avc', q: { draft: 30, standard: 26, high: 23, max: 19 } },
+  hevc: { key: 'hevc', q: { draft: 32, standard: 28, high: 25, max: 21 } },
+  av1: { key: 'av1', q: { draft: 60, standard: 52, high: 44, max: 32 } },
+  vp9: { key: 'vp9', q: { draft: 60, standard: 52, high: 44, max: 32 } },
+};
 const CODEC_EFFICIENCY = { h264: 1, hevc: 0.62, av1: 0.55, vp9: 0.7, vp8: 1.1 };
 export function suggestBitrate(width, height, fps, quality = 'standard', codec = 'h264') {
   return Math.round(width * height * fps * (QUALITY[quality]?.bpp || 0.08) * (CODEC_EFFICIENCY[codec] || 1));
@@ -57,11 +68,19 @@ const defaultOrder = (format) => (format === 'mp4' ? ['h264', 'av1', 'vp9'] : ['
  * encoder: 'auto' — the graphics card's encoder when it works, otherwise the CPU (browser's choice);
  *          'cpu'  — software encoding only, so the export never depends on the GPU.
  */
-async function pickVideoCodec(format, width, height, fps, bitrate, { codec, alpha = false, quality = 'standard', encoder = 'auto' } = {}) {
+async function pickVideoCodec(format, width, height, fps, bitrate, { codec, alpha = false, quality = 'standard', encoder = 'auto', rateControl = 'quality' } = {}) {
   const order = codec ? [codec] : defaultOrder(format);
   const accel = encoder === 'cpu' ? ['prefer-software'] : [undefined, 'prefer-software'];
   for (const k of order) for (const hw of accel) {
     for (const cs of codecStrings(k, width, height)) {
+      if (rateControl === 'quality' && QUANT[k]) { // constant quality first
+        const qc = { codec: cs, width, height, framerate: fps, latencyMode: 'quality', bitrateMode: 'quantizer' };
+        if (hw) qc.hardwareAcceleration = hw;
+        if (k === 'h264') qc.avc = { format: 'avc' };
+        if (k === 'hevc') qc.hevc = { format: 'hevc' };
+        if (alpha) qc.alpha = 'keep';
+        try { const s = await VideoEncoder.isConfigSupported(qc); if (s.supported) return { cfg: qc, codec: k, quant: { [QUANT[k].key]: { quantizer: QUANT[k].q[quality] ?? QUANT[k].q.high } } }; } catch {}
+      }
       const cfg = { codec: cs, width, height, bitrate, framerate: fps, latencyMode: 'quality', bitrateMode: quality === 'max' ? 'constant' : 'variable' };
       if (hw) cfg.hardwareAcceleration = hw;
       if (k === 'h264') cfg.avc = { format: 'avc' };
@@ -169,7 +188,7 @@ async function exportVideoOnce(opts) {
   const bitrate = opts.bitrate || suggestBitrate(width, height, fps, opts.quality, opts.codec || (format === 'mp4' ? 'h264' : 'vp9'));
   try {
     M = await import(/* @vite-ignore */ format === 'mp4' ? MP4_MUXER : WEBM_MUXER);
-    pick = await pickVideoCodec(format, width, height, fps, bitrate, { codec: opts.codec, alpha: alpha && format === 'webm', quality: opts.quality, encoder: opts.encoder });
+    pick = await pickVideoCodec(format, width, height, fps, bitrate, { codec: opts.codec, alpha: alpha && format === 'webm', quality: opts.quality || 'high', encoder: opts.encoder, rateControl: opts.rateControl || 'quality' });
   } catch (e) {
     if (opts.codec || alpha) throw e; // the user asked for this codec: say so instead of silently changing it
     console.warn('[export] WebCodecs path unavailable, falling back to real-time capture:', e);
@@ -208,7 +227,7 @@ async function exportVideoOnce(opts) {
       await prepareFrame(p, t);
       renderFrame(cv, p, t, { exact: true, scale, transparent: alpha });
       const frame = new VideoFrame(cv, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps), alpha: alpha ? 'keep' : 'discard' });
-      venc.encode(frame, { keyFrame: i % keyEvery === 0 });
+      venc.encode(frame, { keyFrame: i % keyEvery === 0, ...(pick.quant || {}) });
       frame.close();
       while (venc.encodeQueueSize > 6) await sleep(4);
       if (i % 5 === 0) { const el = (performance.now() - started) / 1000; const eta = (el / (i + 1)) * (total - i - 1); onProgress(0.02 + 0.97 * (i / total), `Frame ${i + 1}/${total} · ETA ${Math.ceil(eta)}s`); await sleep(0); }

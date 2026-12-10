@@ -100,7 +100,7 @@ export function exportDialog(initialTab = 'video') {
       fld('Container', selectEl({ mp4: 'MP4', webm: 'WebM' }, st.format, (v) => { st.format = v; if (!VIDEO_CODECS[st.codec].containers.includes(v)) st.codec = v === 'mp4' ? 'h264' : 'vp9'; if (v === 'mp4') st.alpha = false; st.preset = 'custom'; render(); probe(); })),
       fld('Video codec', selectEl(codecsFor(st.format), st.codec, (v) => { st.codec = v; if (v !== 'vp9' && v !== 'vp8') st.alpha = false; st.preset = 'custom'; render(); })),
       fld('Quality', selectEl(Object.fromEntries(Object.entries(QUALITY).map(([k, q]) => [k, q.name])), st.quality, (v) => { st.quality = v; st.mbps = 0; st.preset = 'custom'; render(); })),
-      fld('Bitrate (Mbps)', num(st.mbps || '', (v) => { st.mbps = v; render(); }, { min: 0.2, max: 300, step: 0.5 }), `blank = from quality (${(suggestBitrate(w, hh, Number(st.fps), st.quality, effCodec()) / 1e6).toFixed(1)})`),
+      fld('Bitrate (Mbps)', num(st.mbps || '', (v) => { st.mbps = v; render(); }, { min: 0.2, max: 300, step: 0.5 }), 'blank = constant quality (sharpest — size depends on the video)'),
       fld('Resolution', selectEl(resOpts, st.res, (v) => { st.res = v; st.preset = 'custom'; if (Number(v) >= 2160 && canSaveToDisk()) st.disk = true; render(); probe(); })),
       canWebCodecs() ? fld('Encoder', selectEl({ auto: 'Auto — graphics card when it works, otherwise CPU', cpu: 'CPU only — any computer, no graphics card needed (slower)' }, st.encoder, (v) => { st.encoder = v; st.preset = 'custom'; render(); probe(); })) : null,
       isDefault() && support[st.codec] === false && st.resolved && st.resolved !== st.codec ? h('div.small.muted', `ℹ H.264 can't go up to ${w}×${hh} on this device — FluxCut will save it as ${VIDEO_CODECS[st.resolved].name.split(' (')[0]} in ${st.format.toUpperCase()} instead.`) : null,
@@ -112,7 +112,7 @@ export function exportDialog(initialTab = 'video') {
       fld('Audio', checkbox('Include mixed audio', st.audio, (v) => set('audio', v))),
       fld('Transparency', alphaOk ? checkbox('Keep transparent areas (alpha channel)', st.alpha, (v) => set('alpha', v)) : h('span.small.faint', 'Choose WebM + VP9 for a transparent video (or use Image sequence → PNG)')),
       canSaveToDisk() ? fld('Destination', checkbox('Save straight to disk (no memory limit — best for long or 4K exports)', st.disk, (v) => set('disk', v, false))) : null,
-      h('div.small.muted', `${w}×${hh} · ${st.fps} fps · ${VIDEO_CODECS[effCodec()].name.split(' (')[0]} ${mb.toFixed(1)} Mbps${st.encoder === 'cpu' ? ' · CPU encoder' : ''} · ${len.toFixed(1)}s · ≈ ${sizeMB.toFixed(1)} MB${(() => { const e = estimateExport(w, hh, Number(st.fps), len, effCodec()); return e ? ` · about ${fmtDur(e)} on this device` : ''; })()}${canWebCodecs() ? ' · frame-accurate' : ' · real-time capture (this browser has no WebCodecs)'}`));
+      h('div.small.muted', `${w}×${hh} · ${st.fps} fps · ${VIDEO_CODECS[effCodec()].name.split(' (')[0]} ${st.mbps ? mb.toFixed(1) + ' Mbps' : 'constant quality'}${st.encoder === 'cpu' ? ' · CPU encoder' : ''} · ${len.toFixed(1)}s · ${st.mbps ? '' : 'roughly '}≈ ${sizeMB.toFixed(1)} MB${(() => { const e = estimateExport(w, hh, Number(st.fps), len, effCodec()); return e ? ` · about ${fmtDur(e)} on this device` : ''; })()}${canWebCodecs() ? ' · frame-accurate' : ' · real-time capture (this browser has no WebCodecs)'}`));
   };
   const gifPane = () => {
     const [t0, t1] = rangeOf(st.range);
@@ -207,7 +207,7 @@ export function exportDialog(initialTab = 'video') {
         if (support[st.codec] === false && !(st.codec === 'h264' && !canWebCodecs()) && !(isDefault() && st.resolved)) throw new Error(`${VIDEO_CODECS[st.codec].name} can't be encoded by this browser at ${w}×${hh}${st.encoder === 'cpu' ? ' without the graphics card' : ''} — pick another codec`);
         const proj = await loudCopy(st.loud);
         const writable = st.disk ? await pickSaveFile(safe, st.format, st.format === 'mp4' ? 'video/mp4' : 'video/webm') : null;
-        const blob = await exportVideo({ project: proj || undefined, format: st.format, codec: isDefault() && !st.alpha ? undefined : st.codec, encoder: st.encoder, quality: st.quality, alpha: st.alpha && st.format === 'webm', width: w, height: hh, fps: Number(st.fps), bitrate: bitrate(), t0, t1, includeAudio: st.audio, writable, signal: ctrl.signal, onProgress });
+        const blob = await exportVideo({ project: proj || undefined, format: st.format, codec: isDefault() && !st.alpha ? undefined : st.codec, encoder: st.encoder, rateControl: st.mbps ? 'bitrate' : 'quality', quality: st.quality, alpha: st.alpha && st.format === 'webm', width: w, height: hh, fps: Number(st.fps), bitrate: bitrate(), t0, t1, includeAudio: st.audio, writable, signal: ctrl.signal, onProgress });
         document.dispatchEvent(new CustomEvent('fc:exported'));
         if (blob) { downloadBlob(blob, `${safe}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`); toast(`Exported ${(blob.size / 1e6).toFixed(1)} MB`, 'ok'); }
         else toast('Video saved to disk', 'ok');
