@@ -9,7 +9,7 @@ import { canvas, sleep, downloadBlob, clamp } from '../core/util.js';
 import { projectDuration, srcTime } from '../core/model.js';
 import { rootProject } from '../core/compound.js';
 import { renderFrame, activeVisualClips } from './renderer.js';
-import { renderMix, audio } from './audio.js';
+import { renderMix, audio, stemsOf } from './audio.js';
 import { ensureRuntime, videoFor, seekExact } from './media.js';
 import { frameAt, frameDuration } from './frames.js';
 import { transport } from './playback.js';
@@ -105,11 +105,11 @@ export async function codecSupported(format, codec, width, height, fps, alpha = 
   if (!canWebCodecs()) return false;
   try { await pickVideoCodec(format, width, height, fps, suggestBitrate(width, height, fps, 'standard', codec), { codec, alpha, encoder }); return true; } catch { return false; }
 }
-async function pickAudioCodec(format, bitrate = 192000) {
+async function pickAudioCodec(format, bitrate = 192000, channels = 2) {
   const list = format === 'mp4' || format === 'm4a' ? [['mp4a.40.2', 'aac'], ['opus', 'opus']] : [['opus', 'A_OPUS']];
   if (typeof AudioEncoder === 'undefined') return null;
   for (const [codec, mux] of list) {
-    const cfg = { codec, sampleRate: 48000, numberOfChannels: 2, bitrate };
+    const cfg = { codec, sampleRate: 48000, numberOfChannels: channels, bitrate };
     try { const s = await AudioEncoder.isConfigSupported(cfg); if (s.supported) return { cfg, mux }; } catch {}
   }
   return null;
@@ -145,8 +145,23 @@ async function prepareFrame(project, t) {
 /** Freeze the timeline to export (always the main timeline, even while a compound clip is open). */
 const snapshot = (project) => JSON.parse(JSON.stringify(rootProject(project || store.project)));
 
-async function mixAudioInto(p, t0, t1, enc, signal, onProgress) {
+async function mixAudioInto(p, t0, t1, enc, signal, onProgress, channels = 2) {
   const WIN = t1 - t0 > 240 ? 60 : t1 - t0; let base = 0;
+  if (channels === 6) { // 5.1: planar, six channels
+    for (let w = t0; w < t1 - 1e-6; w += WIN) {
+      if (signal?.aborted) throw new Error('Export cancelled');
+      const we = Math.min(t1, w + WIN); onProgress?.(`Mixing 5.1 audio ${Math.round(w - t0)}s / ${Math.round(t1 - t0)}s…`, (w - t0) / (t1 - t0));
+      const mix = await renderMix(p, w, we, 48000, { channels: 6 }); const N = 1024;
+      for (let i = 0; i < mix.length; i += N) {
+        const n = Math.min(N, mix.length - i), buf = new Float32Array(n * 6);
+        for (let c = 0; c < 6; c++) buf.set(mix.getChannelData(Math.min(c, mix.numberOfChannels - 1)).subarray(i, i + n), c * n);
+        const ad = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: n, numberOfChannels: 6, timestamp: Math.round(((base + i) / 48000) * 1e6), data: buf });
+        enc(ad); ad.close();
+      }
+      base += mix.length; await sleep(0);
+    }
+    return;
+  }
   for (let w = t0; w < t1 - 1e-6; w += WIN) {
     if (signal?.aborted) throw new Error('Export cancelled');
     const we = Math.min(t1, w + WIN); onProgress?.(`Mixing audio ${Math.round(w - t0)}s / ${Math.round(t1 - t0)}s…`, (w - t0) / (t1 - t0));
@@ -329,30 +344,66 @@ export async function exportImageSequence(opts) {
   return dir ? null : zip.finish();
 }
 
-/** WAV writer for a mixdown streamed in windows (16 or 24 bit). */
-async function exportWav(p, t0, t1, { bits = 24, signal, onProgress, writable } = {}) {
-  const sr = 48000, ch = 2, bps = bits / 8, frames = Math.round((t1 - t0) * sr), dataBytes = frames * ch * bps;
-  const head = new DataView(new ArrayBuffer(44)); const w4 = (o, s) => [...s].forEach((c, i) => head.setUint8(o + i, c.charCodeAt(0)));
-  w4(0, 'RIFF'); head.setUint32(4, 36 + dataBytes, true); w4(8, 'WAVE'); w4(12, 'fmt '); head.setUint32(16, 16, true); head.setUint16(20, 1, true); head.setUint16(22, ch, true);
-  head.setUint32(24, sr, true); head.setUint32(28, sr * ch * bps, true); head.setUint16(32, ch * bps, true); head.setUint16(34, bits, true); w4(36, 'data'); head.setUint32(40, dataBytes, true);
-  const parts = [head.buffer]; if (writable) await writable.write(head.buffer);
+/** WAV header: plain PCM for mono / stereo, WAVE_FORMAT_EXTENSIBLE with the 5.1 channel mask for more channels. */
+export function wavHeader(frames, ch, bits, sr = 48000) {
+  const bps = bits / 8, dataBytes = frames * ch * bps, ext = ch > 2, fmtLen = ext ? 40 : 16, size = 20 + fmtLen + 8;
+  const v = new DataView(new ArrayBuffer(size)); const w4 = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w4(0, 'RIFF'); v.setUint32(4, size - 8 + dataBytes, true); w4(8, 'WAVE'); w4(12, 'fmt '); v.setUint32(16, fmtLen, true);
+  v.setUint16(20, ext ? 0xfffe : 1, true); v.setUint16(22, ch, true); v.setUint32(24, sr, true); v.setUint32(28, sr * ch * bps, true); v.setUint16(32, ch * bps, true); v.setUint16(34, bits, true);
+  if (ext) { // cbSize, valid bits, channel mask (FL FR FC LFE BL BR = 0x3F for 5.1), KSDATAFORMAT_SUBTYPE_PCM
+    v.setUint16(36, 22, true); v.setUint16(38, bits, true); v.setUint32(40, ch === 6 ? 0x3f : (1 << ch) - 1, true);
+    [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71].forEach((b, i) => v.setUint8(44 + i, b));
+  }
+  w4(size - 8, 'data'); v.setUint32(size - 4, dataBytes, true);
+  return v.buffer;
+}
+/** Interleave planar float channels into 16- or 24-bit PCM. */
+export function pcmBytes(chans, n, bits) {
+  const ch = chans.length, bps = bits / 8, buf = new DataView(new ArrayBuffer(n * ch * bps));
+  for (let i = 0, o = 0; i < n; i++) for (let c = 0; c < ch; c++) {
+    const v = Math.max(-1, Math.min(1, chans[c][i]));
+    if (bits === 16) { buf.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true); o += 2; }
+    else { const x = Math.round(v < 0 ? v * 0x800000 : v * 0x7fffff); buf.setUint8(o, x & 255); buf.setUint8(o + 1, (x >> 8) & 255); buf.setUint8(o + 2, (x >> 16) & 255); o += 3; }
+  }
+  return buf.buffer;
+}
+/** WAV writer for a mixdown streamed in windows (16 or 24 bit; stereo or 5.1; whole mix or one stem). */
+async function exportWav(p, t0, t1, { bits = 24, channels = 2, stem = null, signal, onProgress, writable } = {}) {
+  const sr = 48000, ch = channels === 6 ? 6 : 2, frames = Math.round((t1 - t0) * sr);
+  const head = wavHeader(frames, ch, bits, sr);
+  const parts = [head]; if (writable) await writable.write(head);
   const WIN = 60; let written = 0;
   for (let w = t0; w < t1 - 1e-6 && written < frames; w += WIN) {
     if (signal?.aborted) throw new Error('Export cancelled');
     onProgress?.((w - t0) / (t1 - t0), `Mixing ${Math.round(w - t0)}s / ${Math.round(t1 - t0)}s…`);
-    const mix = await renderMix(p, w, Math.min(t1, w + WIN), sr);
-    const L = mix.getChannelData(0), R = mix.numberOfChannels > 1 ? mix.getChannelData(1) : L, n = Math.min(mix.length, frames - written);
-    const buf = new DataView(new ArrayBuffer(n * ch * bps));
-    for (let i = 0, o = 0; i < n; i++) for (const s of [L[i], R[i]]) {
-      const v = Math.max(-1, Math.min(1, s));
-      if (bits === 16) { buf.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true); o += 2; }
-      else { const x = Math.round(v < 0 ? v * 0x800000 : v * 0x7fffff); buf.setUint8(o, x & 255); buf.setUint8(o + 1, (x >> 8) & 255); buf.setUint8(o + 2, (x >> 16) & 255); o += 3; }
-    }
+    const mix = await renderMix(p, w, Math.min(t1, w + WIN), sr, { channels: ch, stem });
+    const chans = []; for (let c = 0; c < ch; c++) chans.push(mix.getChannelData(Math.min(c, mix.numberOfChannels - 1)));
+    const n = Math.min(mix.length, frames - written), buf = pcmBytes(chans, n, bits);
     written += n;
-    if (writable) await writable.write(buf.buffer); else parts.push(buf.buffer);
+    if (writable) await writable.write(buf); else parts.push(buf);
   }
   if (writable) { await writable.close(); return null; }
   return new Blob(parts, { type: 'audio/wav' });
+}
+const STEM_NAMES = { dialogue: 'Dialogue', music: 'Music', sfx: 'SFX', other: 'Other' };
+/** One WAV per stem (Dialogue / Music / SFX buses, plus Other for tracks not routed to a bus), in a ZIP. */
+export async function exportStems(opts) {
+  const p = snapshot(opts.project);
+  const t0 = opts.t0 ?? 0, t1 = opts.t1 ?? projectDuration(p);
+  if (t1 - t0 <= 0) throw new Error('Nothing to export — the timeline is empty.');
+  if (store.ui.playing) transport.pause();
+  for (const a of Object.values(p.assets)) await ensureRuntime(a);
+  const stems = stemsOf(p);
+  if (!stems.length) throw new Error('No sound on the timeline');
+  const { ZipWriter } = await import('./zip.js'); const zip = new ZipWriter();
+  const base = (opts.name || p.name || 'mix').replace(/[^\w\- ]+/g, '').trim() || 'mix';
+  for (let i = 0; i < stems.length; i++) {
+    const s = stems[i];
+    const blob = await exportWav(p, t0, t1, { bits: opts.bits || 24, channels: opts.channels, stem: s, signal: opts.signal, onProgress: (f, m) => opts.onProgress?.((i + f) / stems.length, `${STEM_NAMES[s]}: ${m}`) });
+    await zip.add(`${base} - ${STEM_NAMES[s]}.wav`, blob);
+  }
+  opts.onProgress?.(1, 'Done');
+  return { blob: zip.finish(), stems: stems.map((s) => STEM_NAMES[s]) };
 }
 
 /** Audio only. opts: { format: 'wav'|'m4a'|'opus', bits, bitrate, t0, t1, writable, onProgress(f,msg), signal } */
@@ -364,15 +415,16 @@ export async function exportAudio(opts) {
   await ensureProjectFonts(p); // titles use their real font from the first frame
   for (const a of Object.values(p.assets)) await ensureRuntime(a);
   const prog = (f, m) => opts.onProgress?.(f, m);
-  if (opts.format === 'wav') return exportWav(p, t0, t1, { bits: opts.bits || 24, signal: opts.signal, onProgress: prog, writable: opts.writable });
+  const ch = opts.channels === 6 ? 6 : 2;
+  if (opts.format === 'wav') return exportWav(p, t0, t1, { bits: opts.bits || 24, channels: ch, signal: opts.signal, onProgress: prog, writable: opts.writable });
   const fmt = opts.format === 'opus' ? 'webm' : 'mp4';
-  const acodec = await pickAudioCodec(opts.format === 'opus' ? 'webm' : 'm4a', opts.bitrate || 256000);
-  if (!acodec) throw new Error('This browser has no audio encoder — choose WAV');
+  const acodec = await pickAudioCodec(opts.format === 'opus' ? 'webm' : 'm4a', opts.bitrate || (ch === 6 ? 384000 : 256000), ch);
+  if (!acodec) throw new Error(ch === 6 ? 'This browser can’t encode 5.1 in this format — choose WAV for 5.1' : 'This browser has no audio encoder — choose WAV');
   const M = await import(/* @vite-ignore */ fmt === 'mp4' ? MP4_MUXER : WEBM_MUXER);
   const target = opts.writable ? new M.FileSystemWritableFileStreamTarget(opts.writable) : new M.ArrayBufferTarget();
-  const muxer = new M.Muxer({ target, firstTimestampBehavior: 'offset', audio: { codec: acodec.mux, numberOfChannels: 2, sampleRate: 48000 }, ...(fmt === 'mp4' ? { fastStart: opts.writable ? false : 'in-memory' } : {}) });
+  const muxer = new M.Muxer({ target, firstTimestampBehavior: 'offset', audio: { codec: acodec.mux, numberOfChannels: ch, sampleRate: 48000 }, ...(fmt === 'mp4' ? { fastStart: opts.writable ? false : 'in-memory' } : {}) });
   let err = null; const enc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: (e) => (err = e) }); enc.configure(acodec.cfg);
-  await mixAudioInto(p, t0, t1, (ad) => { if (err) throw err; enc.encode(ad); }, opts.signal, (m, f) => prog(f, m));
+  await mixAudioInto(p, t0, t1, (ad) => { if (err) throw err; enc.encode(ad); }, opts.signal, (m, f) => prog(f, m), ch);
   await enc.flush(); enc.close(); muxer.finalize();
   if (opts.writable) { await opts.writable.close(); return null; }
   prog(1, 'Done');

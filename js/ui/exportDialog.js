@@ -6,7 +6,7 @@ import { store } from '../core/store.js';
 import { projectDuration, clipEnd } from '../core/model.js';
 import { rootProject } from '../core/compound.js';
 import { LOUDNESS_TARGETS, normalizeLoudness } from '../engine/loudness.js';
-import { exportVideo, exportStill, exportGif, exportImageSequence, exportAudio, pickSaveHandle, writeBlobTo, canWebCodecs, canSaveToDisk, canSaveToFolder, codecSupported, resolveCodec, VIDEO_CODECS, QUALITY, suggestBitrate } from '../engine/export.js';
+import { exportVideo, exportStill, exportGif, exportImageSequence, exportAudio, exportStems, pickSaveHandle, writeBlobTo, canWebCodecs, canSaveToDisk, canSaveToFolder, codecSupported, resolveCodec, VIDEO_CODECS, QUALITY, suggestBitrate } from '../engine/export.js';
 import { gpuAvailable } from '../engine/gl.js';
 import { deviceProfile, estimateExport, TIERS } from './deviceCheck.js';
 import { toast, modal, selectEl, checkbox } from './common.js';
@@ -61,7 +61,7 @@ export function exportDialog(initialTab = 'video') {
     disk: canSaveToDisk() && (dur > 600 || short >= 2160),
     gifW: 480, gifFps: 12, gifDither: true, gifLoop: true, gifAlpha: false,
     seqType: 'image/png', seqRes: 'project', seqFps: String(s.fps), seqAlpha: true, seqDest: canSaveToFolder() ? 'folder' : 'zip',
-    aFmt: 'wav', aBits: 24, aLoud: 'off', aDisk: false,
+    aFmt: 'wav', aBits: 24, aLoud: 'off', aDisk: false, aCh: 2, aStems: false,
     ask: canSaveToDisk() && localStorage.getItem(ASK_KEY) !== '0',
     imgType: 'image/png', imgRes: 'project', imgAlpha: false,
     xFmt: 'fcpxml',
@@ -72,6 +72,10 @@ export function exportDialog(initialTab = 'video') {
   const fld = (label, el, hint) => h('div.field', h('label', label), hint ? h('div.row', el, h('span.small.faint', hint)) : el);
   const num = (value, onChange, { min, max, step = 1, width = '80px' } = {}) => { const i = h('input', { type: 'number', value, min, max, step, style: { width } }); i.addEventListener('change', () => onChange(Number(i.value) || 0)); i.addEventListener('keydown', (e) => e.stopPropagation()); return i; };
   const set = (k, v, rerender = true) => { st[k] = v; if (rerender) render(); };
+  // 5.1 in M4A / Opus only where the browser has a 6-channel encoder; otherwise a 6-channel WAV is made instead
+  const enc6 = { m4a: null, opus: null };
+  if (typeof AudioEncoder !== 'undefined') for (const [k, codec] of [['m4a', 'mp4a.40.2'], ['opus', 'opus']]) AudioEncoder.isConfigSupported({ codec, sampleRate: 48000, numberOfChannels: 6, bitrate: 384000 }).then((r) => { enc6[k] = !!r.supported; }, () => { enc6[k] = false; });
+  const aFmtEff = () => (st.aCh === 6 && st.aFmt !== 'wav' && !enc6[st.aFmt] ? 'wav' : st.aFmt);
   const codecsFor = (fmt) => Object.fromEntries(Object.entries(VIDEO_CODECS).filter(([, c]) => c.containers.includes(fmt)).map(([k, c]) => [k, c.name + (support[k] === false ? ' — not supported here' : '')]));
   const tooBig = (w, hh) => !!deviceProfile() && w * hh > deviceProfile().maxCanvasPx;
   const recMax = () => TIERS[deviceProfile()?.tier]?.maxExport || 4320;
@@ -149,12 +153,17 @@ export function exportDialog(initialTab = 'video') {
   };
   const audioPane = () => h('div',
     fld('Format', selectEl({ wav: 'WAV (uncompressed)', m4a: 'M4A (AAC)', opus: 'Opus (WebM)' }, st.aFmt, (v) => set('aFmt', v))),
-    st.aFmt === 'wav' ? fld('Bit depth', selectEl({ 16: '16-bit', 24: '24-bit' }, String(st.aBits), (v) => set('aBits', Number(v), false))) : null,
+    aFmtEff() === 'wav' || st.aStems ? fld('Bit depth', selectEl({ 16: '16-bit', 24: '24-bit' }, String(st.aBits), (v) => set('aBits', Number(v), false))) : null,
+    fld('Channels', selectEl({ 2: 'Stereo', 6: '5.1 surround (L R C LFE Ls Rs)' }, String(st.aCh), (v) => set('aCh', Number(v)))),
+    !st.aStems && aFmtEff() !== st.aFmt ? h('div.small', { style: { color: 'var(--warn, #e0a030)' } }, `This browser can’t encode 5.1 as ${st.aFmt === 'm4a' ? 'AAC' : 'Opus'} — it will be saved as a 6-channel WAV.`) : null,
+    fld('Stems', checkbox('One WAV per bus (Dialogue · Music · SFX · Other), in a ZIP', st.aStems, (v) => set('aStems', v))),
     fld('Range', selectEl(ranges, st.range, (v) => set('range', v))),
     fld('Loudness', selectEl({ off: 'Leave as is', ...Object.fromEntries(Object.entries(LOUDNESS_TARGETS).map(([k, v]) => [k, v.label])) }, st.aLoud, (v) => set('aLoud', v, false))),
     askField(),
     canSaveToDisk() && !st.ask ? fld('', checkbox('Save straight to disk', st.aDisk, (v) => set('aDisk', v, false))) : null,
-    h('div.small.muted', 'Exports the full mix: every audio track, clip effects, track effects and the Dialogue / Music / SFX buses, 48 kHz stereo.'));
+    h('div.small.muted', st.aStems ? 'Stems: every bus as its own WAV (tracks not routed to a bus go in “Other”), before the master limiter, ready to remix in another app. Route tracks in Window › Audio buses.'
+      : st.aCh === 6 ? '5.1: dialogue goes to the centre, music all around, SFX to the front (change it per bus in Window › Audio buses, or per track in Track effects). Master effects apply to stereo only.'
+      : 'Exports the full mix: every audio track, clip effects, track effects and the Dialogue / Music / SFX buses, 48 kHz stereo.'));
   const imagePane = () => h('div',
     fld('Format', selectEl({ 'image/png': 'PNG (lossless)', 'image/jpeg': 'JPG', 'image/webp': 'WebP' }, st.imgType, (v) => set('imgType', v))),
     fld('Resolution', selectEl(resOpts, st.imgRes, (v) => set('imgRes', v, false))),
@@ -192,7 +201,7 @@ export function exportDialog(initialTab = 'video') {
       case 'xml': { const [ext, mime] = XML_EXT[st.xFmt] || ['fcpxml', 'application/xml']; return [safe, ext, mime]; }
       case 'gif': return [safe, 'gif', 'image/gif'];
       case 'seq': return null;
-      case 'audio': { const ext = st.aFmt === 'opus' ? 'webm' : st.aFmt; return [safe, ext, { wav: 'audio/wav', m4a: 'audio/mp4', webm: 'audio/webm' }[ext]]; }
+      case 'audio': { if (st.aStems) return [`${safe} stems`, 'zip', 'application/zip']; const af = aFmtEff(), ext = af === 'opus' ? 'webm' : af; return [safe, ext, { wav: 'audio/wav', m4a: 'audio/mp4', webm: 'audio/webm' }[ext]]; }
       default: return [safe, st.format, st.format === 'mp4' ? 'video/mp4' : 'video/webm'];
     }
   };
@@ -225,10 +234,16 @@ export function exportDialog(initialTab = 'video') {
         toast(dir ? 'Image sequence saved to the folder' : 'Image sequence exported', 'ok'); return true;
       }
       case 'audio': {
+        if (st.aStems) {
+          const proj = await loudCopy(st.aLoud);
+          const r = await exportStems({ project: proj || undefined, bits: st.aBits, channels: st.aCh, t0, t1, name: safe, signal: ctrl.signal, onProgress });
+          const saved = await deliver(handle, r.blob, `${safe} stems.zip`);
+          toast(`${saved ? saved + ' — ' : ''}${r.stems.length} stem${r.stems.length === 1 ? '' : 's'}: ${r.stems.join(', ')}`, 'ok', 6000); return true;
+        }
         const proj = await loudCopy(st.aLoud);
-        const ext = st.aFmt === 'opus' ? 'webm' : st.aFmt, mime = { wav: 'audio/wav', m4a: 'audio/mp4', webm: 'audio/webm' }[ext];
+        const af = aFmtEff(), ext = af === 'opus' ? 'webm' : af, mime = { wav: 'audio/wav', m4a: 'audio/mp4', webm: 'audio/webm' }[ext];
         void mime; const writable = handle ? await handle.createWritable() : null;
-        const blob = await exportAudio({ project: proj || undefined, format: st.aFmt, bits: st.aBits, t0, t1, writable, signal: ctrl.signal, onProgress });
+        const blob = await exportAudio({ project: proj || undefined, format: af, bits: st.aBits, channels: st.aCh, t0, t1, writable, signal: ctrl.signal, onProgress });
         if (blob) downloadBlob(blob, `${safe}.${ext}`);
         toast(blob ? `Audio exported (${(blob.size / 1e6).toFixed(1)} MB)` : `Saved “${handle.name}”`, 'ok'); return true;
       }

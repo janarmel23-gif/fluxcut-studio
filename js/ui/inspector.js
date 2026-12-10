@@ -377,6 +377,20 @@ function fitWrapToPicture(id) {
 function setV(prop, t, v) { if (prop.k && prop.k.length) { const ex = prop.k.find((k) => Math.abs(k.t - t) < 1 / 120); if (ex) ex.v = v; else { prop.k.push({ t, v, ease: 'linear' }); prop.k.sort((a, b) => a.t - b.t); } } else prop.v = v; }
 
 // ── audio ────────────────────────────────────────────────────────────
+/** Music remix: make the song exactly N seconds (cuts / loops whole bars, keeps the real ending). */
+function fitMusicRow(c) {
+  const vis = Object.values(store.project.clips).filter((q) => q.type !== 'audio');
+  const vEnd = vis.length ? Math.max(...vis.map((q) => q.start + q.duration)) : 0;
+  let target = Math.round((vEnd > c.start + 1 ? vEnd - c.start : c.duration) * 10) / 10;
+  const go = async (t) => {
+    try { const { remixMusic } = await import('../ai/audiotools.js'); await remixMusic(c.id, t, { log: (m) => toast(m, 'ok', 5000) }); }
+    catch (e) { toast(e.message, 'err'); }
+  };
+  return field('Fit to length', h('div.row', { title: 'Makes the song exactly this long: whole bars are cut or looped in the middle on the beat, the intro and the real ending stay' },
+    numInput(target, (v) => (target = v), { step: 0.5, min: 1 }), h('span.small.muted', 's'),
+    h('button.btn.small', { onclick: () => go(target) }, '🎵 Fit'),
+    vEnd > c.start + 1 ? h('button.btn.small', { title: 'Fit the song to the end of the video', onclick: () => go(vEnd - c.start) }, 'To video end') : null));
+}
 function audioPanel(c, ref) {
   const A = c.audio;
   const ua = (label, fn) => upd(label, (cl) => fn(cl.audio, cl));
@@ -388,6 +402,7 @@ function audioPanel(c, ref) {
     field('Fade curve', selectEl({ power: 'Constant power', linear: 'Linear' }, A.fadeCurve, (v) => ua('Fade curve', (a) => (a.fadeCurve = v)))),
     field('Stem', selectEl(STEMS, A.stem, (v) => ua('Stem', (a) => (a.stem = v)))),
     field('Noise reduction', h('div.row', rangeInput(A.denoise, 0, 100, 1, (v) => ua('Noise reduction', (a) => (a.denoise = v)), 'Noise reduction'), h('span.small.muted', `${A.denoise}%`))),
+    c.type === 'audio' ? fitMusicRow(c) : null,
     voiceControls(A, ua),
     voiceFxControls(A, ua),
     h('div.row.wrap', { style: { marginTop: '6px' } },

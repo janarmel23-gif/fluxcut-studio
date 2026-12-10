@@ -229,3 +229,78 @@ export async function autoSoundDesign({ transitions = true, titles = true, zooms
   log(`✓ Sound design: ${Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ')}`);
   return keep.length;
 }
+
+// ── Music remix to length ─────────────────────────────────────────────
+// Makes a song exactly T seconds long without a hard cut: whole bars are removed from the middle (or a middle
+// section is looped) so the edit lands on the beat, the intro and the real ending stay, and any leftover is
+// trimmed with a fade-out. Joins get 20 ms fades. Pure planner (tested) + the edit on the timeline.
+const JOIN = 0.02;
+/** D = song length, T = wanted length, beat info { bpm, beats }. → [{ in, dur, fadeIn, fadeOut }] with Σ dur = T. */
+export function planRemix(D, T, { bpm = 0, beats = [] } = {}) {
+  if (!(D > 0) || !(T > 0)) return [];
+  const diffs = []; for (let i = 1; i < beats.length; i++) diffs.push(beats[i] - beats[i - 1]);
+  diffs.sort((a, b) => a - b);
+  const beat = bpm > 30 ? 60 / bpm : diffs.length > 3 ? diffs[diffs.length >> 1] : 0.5;
+  const bar = beat * 4, phase = beats.length ? beats[0] % bar : 0;
+  const snap = (t) => phase + Math.round((t - phase) / bar) * bar;
+  const endFade = (r) => (r > 1e-3 ? Math.min(3, Math.max(0.5, T * 0.08)) : 0);
+  if (Math.abs(T - D) < 1e-3) return [{ in: 0, dur: D, fadeIn: 0, fadeOut: 0 }];
+  if (T < D) {
+    const cut = D - T, k = Math.floor(cut / bar + 1e-6), cutK = k * bar, r = cut - cutK;
+    if (k === 0 || T < bar * 2) return [{ in: 0, dur: T, fadeIn: 0, fadeOut: endFade(1) }]; // too short to edit inside: fade the end
+    let a = snap((D - cutK) / 2);
+    a = Math.min(Math.max(a, phase + bar), D - cutK - bar);
+    if (a <= 0) return [{ in: 0, dur: T, fadeIn: 0, fadeOut: endFade(1) }];
+    const b = a + cutK;
+    return [{ in: 0, dur: a, fadeIn: 0, fadeOut: JOIN }, { in: b, dur: D - b - r, fadeIn: JOIN, fadeOut: endFade(r) }];
+  }
+  // longer: loop a middle section of up to 8 bars (at most half the song) as often as needed
+  const add = T - D;
+  let bars = Math.max(1, Math.min(8, Math.floor((D * 0.5) / bar)));
+  if (bars * bar > D - 2 * bar) bars = Math.floor((D - 2 * bar) / bar);
+  const L = bars * bar;
+  if (!(L > 0) || L >= D) { // song shorter than two bars: repeat it whole
+    const segs = []; let left = T;
+    while (left > 1e-6) { const d = Math.min(D, left); segs.push({ in: 0, dur: d, fadeIn: segs.length ? JOIN : 0, fadeOut: JOIN }); left -= d; }
+    segs[segs.length - 1].fadeOut = endFade(1); return segs;
+  }
+  // loop [a, b); the tail after b is at least one bar, so the < 1 bar overshoot can be faded off the real ending
+  const hiA = D - L - bar, onBar = (t) => phase + Math.floor((t - phase) / bar + 1e-9) * bar;
+  let a = Math.min(Math.max(snap(D * 0.35), phase), hiA); if (onBar(a) >= 0) a = onBar(a); const b = a + L;
+  const n = Math.floor(add / L + 1e-9), k = Math.ceil((add - n * L) / bar - 1e-9), extra = Math.min(L, k * bar), r = D + n * L + extra - T;
+  const segs = [{ in: 0, dur: b, fadeIn: 0, fadeOut: JOIN }];
+  for (let i = 0; i < n; i++) segs.push({ in: a, dur: L, fadeIn: JOIN, fadeOut: JOIN });
+  if (extra > 1e-6) segs.push({ in: a, dur: extra, fadeIn: JOIN, fadeOut: JOIN }); // part of the loop: whole bars from its start
+  segs.push({ in: b, dur: D - b - r, fadeIn: JOIN, fadeOut: endFade(r) });
+  return segs.filter((s) => s.dur > 1e-4);
+}
+
+/** Remix a music clip on the timeline to `target` seconds (replaces it with the planned pieces). */
+export async function remixMusic(clipId, target, { log = () => {} } = {}) {
+  const p0 = store.project, c = p0.clips[clipId], a = c && p0.assets[c.assetId];
+  if (!c || !a || !clipHasAudio(p0, c)) throw new Error('Select a music clip first');
+  if (Math.abs((c.props.speed.v || 1) - 1) > 1e-3 || c.props.speed.k?.length) throw new Error('Set the clip back to 100% speed first');
+  const D = (a.duration || c.duration) - 0; if (!(target > 1)) throw new Error('Pick a length of at least 1 second');
+  const { getAnalysis } = await import('./analysis.js');
+  log('Finding the beat…');
+  const made = a.music?.bpm; // music made here: the tempo (and the first beat at 0) are known exactly
+  const an = made ? null : await getAnalysis(store, a, 'audio').catch(() => null);
+  const bpm = made || an?.bpm || 0;
+  const segs = planRemix(D, target, made ? { bpm, beats: [0] } : { bpm, beats: an?.beats || [] });
+  if (!segs.length) throw new Error('Could not plan this song');
+  store.commit(`Fit music to ${target.toFixed(1)} s`, (p) => {
+    const orig = p.clips[clipId]; delete p.clips[clipId];
+    const busy = Object.values(p.clips).some((x) => x.trackId === orig.trackId && x.start < orig.start + target && x.start + x.duration > orig.start);
+    const trackId = busy ? freeAudioTrack(p, 'Music', orig.start, target).id : orig.trackId;
+    let t = orig.start; const group = uid('grp');
+    for (const s of segs) {
+      const n = structuredClone(orig); n.id = uid('clp'); n.trackId = trackId; n.start = t; n.in = s.in; n.duration = s.dur; n.groupId = group; n.linkId = null;
+      n.audio = { ...n.audio, fadeIn: s.fadeIn, fadeOut: s.fadeOut }; n.remix = { of: a.id, target };
+      if (n.props.volume.k?.length) n.props.volume.k = []; // a volume envelope belongs to the old timing
+      p.clips[n.id] = n; t += s.dur;
+    }
+  });
+  const joins = segs.length - 1;
+  log(`✓ ${a.name}: ${D.toFixed(1)} s → ${target.toFixed(1)} s${joins ? `, ${joins} edit${joins === 1 ? '' : 's'} on the beat` : ', faded out'}${bpm ? ` (${Math.round(bpm)} BPM)` : ''}`);
+  return segs;
+}

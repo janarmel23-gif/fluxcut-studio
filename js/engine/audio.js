@@ -78,8 +78,45 @@ function denoiseChain(ctx, input, amt) {
   return hiss;
 }
 
-/** Build the bus graph (tracks + master) on any BaseAudioContext. */
+// ── 5.1 surround ─────────────────────────────────────────────────────
+// Channel order L, R, C, LFE, Ls, Rs (WAV / AAC / Web Audio). Each track (or the bus it goes to) is placed with a preset.
+export const SURROUND = { front: 'Front (L / R)', center: 'Centre (dialogue)', wide: 'All around (front + rear)', rear: 'Rear (surround L / R)', lfe: 'Subwoofer (LFE)' };
+export const BUS_SURROUND = { dialogue: 'center', music: 'wide', sfx: 'front' };
+/** Gains from stereo L / R into the 6 channels for a placement. → [[fromL, fromR, toChannel, gain]] */
+export function surroundMap(mode) {
+  const h = Math.SQRT1_2;
+  switch (mode) {
+    case 'center': return [[1, 0, 2, 0.5], [0, 1, 2, 0.5]];
+    case 'wide': return [[1, 0, 0, h], [0, 1, 1, h], [1, 0, 4, h], [0, 1, 5, h]];
+    case 'rear': return [[1, 0, 4, 1], [0, 1, 5, 1]];
+    case 'lfe': return [[1, 0, 3, 0.5], [0, 1, 3, 0.5]];
+    default: return [[1, 0, 0, 1], [0, 1, 1, 1]];
+  }
+}
+function place51(ctx, node, mode, out) {
+  const st = ctx.createGain(); st.channelCount = 2; st.channelCountMode = 'explicit'; st.channelInterpretation = 'speakers'; // mono → L = R
+  if (mode === 'lfe') { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 120; node.connect(lp).connect(st); } else node.connect(st);
+  const sp = ctx.createChannelSplitter(2), mg = ctx.createChannelMerger(6); st.connect(sp);
+  for (const [l, , ch, g] of surroundMap(mode)) { const gn = ctx.createGain(); gn.gain.value = g; sp.connect(gn, l ? 0 : 1); gn.connect(mg, 0, ch); }
+  mg.connect(out);
+}
+/** A view of the project that plays only one stem: tracks routed to bus `stem` ('other' = not routed), no master limiter. */
+export function stemView(project, stem) {
+  return { ...project, tracks: project.tracks.map((t) => ({ ...t, solo: false, muted: t.muted || (t.bus || 'other') !== stem })), master: { ...project.master, limiter: false } };
+}
+/** Stems that have sound in them: bus ids plus 'other'. */
+export function stemsOf(project) {
+  const used = new Set();
+  for (const c of Object.values(project.clips)) {
+    const t = project.tracks.find((x) => x.id === c.trackId); if (!t || t.muted) continue;
+    if (c.type === 'audio' || (c.type === 'video' && !c.audio?.detached && !c.audio?.muted && project.assets[c.assetId]?.hasAudio)) used.add(t.bus || 'other');
+  }
+  return ['dialogue', 'music', 'sfx', 'other'].filter((s) => used.has(s));
+}
+
+/** Build the bus graph (tracks + master) on any BaseAudioContext. With a 6-channel destination it mixes 5.1. */
 export function buildBuses(ctx, project, destination, t0 = 0, when = 0, tEnd = null) {
+  if (destination.channelCount === 6 && destination.maxChannelCount >= 6) return buildBuses51(ctx, project, destination, t0, when, tEnd);
   // timeline-time keyframes on track / bus / master effects run from t0 (at context time `when`) to tEnd
   const S = tEnd == null ? null : { t0, startAt: when, dur: Math.max(0, tEnd - t0) };
   const master = ctx.createGain(); master.gain.value = dbToGain(project.master.gainDb);
@@ -103,6 +140,35 @@ export function buildBuses(ctx, project, destination, t0 = 0, when = 0, tEnd = n
     p.pan.value = clamp(t.pan / 100, -1, 1);
     buildAfx(ctx, input, t.fx, S).connect(g);
     g.connect(p).connect(subs.get(t.bus)?.input || master);
+    buses.set(t.id, { input, g, p, t });
+  }
+  return { master, buses, subs };
+}
+function buildBuses51(ctx, project, destination, t0, when, tEnd) {
+  const S = tEnd == null ? null : { t0, startAt: when, dur: Math.max(0, tEnd - t0) };
+  const master = ctx.createGain(); master.channelCount = 6; master.channelCountMode = 'explicit'; master.channelInterpretation = 'discrete';
+  master.gain.value = dbToGain(project.master.gainDb);
+  destination.channelCountMode = 'explicit'; destination.channelInterpretation = 'discrete';
+  if (project.master.limiter !== false) { // one limiter per channel (the compressor node itself is stereo-only)
+    const sp = ctx.createChannelSplitter(6), mg = ctx.createChannelMerger(6); master.connect(sp);
+    for (let ch = 0; ch < 6; ch++) { const lim = ctx.createDynamicsCompressor(); lim.threshold.value = project.master.ceiling ?? -1.5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.12; sp.connect(lim, ch); lim.connect(mg, 0, ch); }
+    mg.connect(destination);
+  } else master.connect(destination);
+  const subs = new Map();
+  for (const [bid, b] of Object.entries(project.buses || {})) {
+    const input = ctx.createGain(), g = ctx.createGain(); g.gain.value = b.muted ? 0 : dbToGain(b.gainDb || 0);
+    buildAfx(ctx, input, b.fx, S).connect(g);
+    place51(ctx, g, b.surround || BUS_SURROUND[bid] || 'front', master);
+    subs.set(bid, { input, g, b });
+  }
+  const anySolo = project.tracks.some((t) => t.kind === 'audio' && t.solo);
+  const buses = new Map();
+  for (const t of project.tracks) {
+    const input = ctx.createGain(), g = ctx.createGain(), p = ctx.createStereoPanner();
+    g.gain.value = trackGain(t, anySolo, project); p.pan.value = clamp(t.pan / 100, -1, 1);
+    buildAfx(ctx, input, t.fx, S).connect(g); g.connect(p);
+    const sub = subs.get(t.bus);
+    if (sub) p.connect(sub.input); else place51(ctx, p, t.surround || 'front', master);
     buses.set(t.id, { input, g, p, t });
   }
   return { master, buses, subs };
@@ -383,11 +449,12 @@ class AudioEngine {
 }
 export const audio = new AudioEngine();
 
-/** Offline mixdown of [t0, t1] → AudioBuffer. */
-export async function renderMix(project, t0, t1, sampleRate = 48000) {
+/** Offline mixdown of [t0, t1] → AudioBuffer. opts: { channels: 2 | 6 (5.1), stem: bus id | 'other' } */
+export async function renderMix(project, t0, t1, sampleRate = 48000, opts = {}) {
+  if (opts.stem) project = stemView(project, opts.stem);
   await prefetchProject(audioView(project), t0, t1);
   const len = Math.max(1, Math.ceil((t1 - t0) * sampleRate));
-  const ctx = new OfflineAudioContext(2, len, sampleRate);
+  const ctx = new OfflineAudioContext(opts.channels === 6 ? 6 : 2, len, sampleRate);
   await ensureWorklets(ctx);
   const { buses } = buildBuses(ctx, project, ctx.destination, t0, 0, t1);
   scheduleClips(ctx, project, buses, t0, 0, t1);

@@ -4,7 +4,7 @@ import { h } from '../core/util.js';
 import { store } from '../core/store.js';
 import { propRow, selectEl, rangeInput, section, toast } from './common.js';
 import { AFX_DEFS, AFX_PRESETS, BUS_DEFS, newAudioFx, ensureBuses, eqResponse } from '../engine/audiofx.js';
-import { audio } from '../engine/audio.js';
+import { audio, SURROUND, BUS_SURROUND } from '../engine/audio.js';
 import { floatPanel } from './proPanels.js';
 
 /** ref: { clipId } | { trackId } | { busId } ('master' = the master bus) */
@@ -82,6 +82,8 @@ function livePanel(id, title, build, sigFn, opts) {
 }
 
 const busOpts = () => ({ '': '→ Master', ...Object.fromEntries(Object.entries(BUS_DEFS).map(([k, v]) => [k, `→ ${v} bus`])) });
+const surroundSel = (value, onChange, def = 'front') => selectEl(SURROUND, value || def, onChange);
+export function setTrackSurround(trackId, mode) { store.commit('5.1 position', (p) => { const t = p.tracks.find((x) => x.id === trackId); if (t) t.surround = mode; }); }
 export function setTrackBus(trackId, bus) {
   store.commit('Route track', (p) => { ensureBuses(p); const t = p.tracks.find((x) => x.id === trackId); if (t) t.bus = bus || null; });
 }
@@ -92,9 +94,10 @@ export function openTrackFx(trackId) {
     const t = store.project.tracks.find((x) => x.id === trackId); if (!t) return h('div.muted', 'Track deleted.');
     return h('div',
       h('div.row', { style: { gap: '6px', marginBottom: '6px' } }, h('span.small.muted', 'Output'), selectEl(busOpts(), t.bus || '', (v) => setTrackBus(trackId, v))),
+      t.bus ? h('div.small.faint', { style: { marginBottom: '6px' } }, `5.1 position: set on the ${BUS_DEFS[t.bus] || t.bus} bus`) : h('div.row', { style: { gap: '6px', marginBottom: '6px' }, title: 'Where this track sits in a 5.1 surround export (stereo exports are not affected)' }, h('span.small.muted', '5.1 position'), surroundSel(t.surround, (v) => setTrackSurround(trackId, v))),
       afxStack({ trackId }, R),
       h('div.small.faint', { style: { marginTop: '4px' } }, 'Track effects process everything on this track, after each clip’s own effects. Keyframes use timeline time.'));
-  }, () => { const t = store.project.tracks.find((x) => x.id === trackId); return t ? afxSig(t, { trackId }) + (t.bus || '') + t.name : 'gone'; }, { width: '400px' });
+  }, () => { const t = store.project.tracks.find((x) => x.id === trackId); return t ? afxSig(t, { trackId }) + (t.bus || '') + (t.surround || '') + t.name : 'gone'; }, { width: '400px' });
 }
 
 export function openBuses() {
@@ -109,6 +112,7 @@ export function openBuses() {
       const routed = p.tracks.filter((t) => t.bus === bid);
       return h('div.bus-strip', h('div.row', h('b.grow', name), h('button.ibtn' + (b.muted ? '.on' : ''), { title: 'Mute bus', onclick: () => { ub(`Mute ${name} bus`, (bb) => (bb.muted = !bb.muted)); audio.updateBuses(store.project); } }, 'M')),
         h('div.row', fader, db),
+        h('div.row', { title: 'Where this bus sits in a 5.1 surround export' }, h('span.small.muted', '5.1'), surroundSel(b.surround, (v) => ub(`${name} bus 5.1 position`, (bb) => (bb.surround = v)), BUS_SURROUND[bid])),
         h('div.small.faint', routed.length ? routed.map((t) => t.name).join(', ') : 'No tracks routed'),
         h('button.btn.small', { onclick: () => openBusFx(bid) }, `🎛 Effects (${b.fx?.length || 0})`));
     }));
@@ -120,7 +124,7 @@ export function openBuses() {
         h('button.btn.small', { title: 'Route voice tracks to Dialogue, music to Music and the rest to SFX', onclick: autoRoute }, '✨ Auto-route tracks'),
         h('button.btn.small', { onclick: () => openBusFx('master') }, `🎚 Master effects (${p.master.fx?.length || 0})`)),
       section('Track routing', routing, { key: 'routing' }));
-  }, () => { const p = store.project; return JSON.stringify(Object.entries(p.buses || {}).map(([k, b]) => [k, b.muted, (b.fx || []).length])) + p.tracks.map((t) => t.id + (t.bus || '') + t.name).join() + (p.master.fx || []).length; }, { width: '520px' });
+  }, () => { const p = store.project; return JSON.stringify(Object.entries(p.buses || {}).map(([k, b]) => [k, b.muted, b.surround, (b.fx || []).length])) + p.tracks.map((t) => t.id + (t.bus || '') + t.name).join() + (p.master.fx || []).length; }, { width: '520px' });
 }
 
 export function openBusFx(busId) {
