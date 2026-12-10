@@ -40,6 +40,7 @@ const XML_FORMATS = {
   edl: 'CMX 3600 EDL — any editor / colour suite (one video track)',
 };
 
+const EXPORT_TABS = ['video', 'gif', 'seq', 'audio', 'image', 'xml']; // anything else (e.g. a click event) opens Video
 const Q_KEY = 'fluxcut.export.quality'; // the quality you last picked (Best by default)
 export function exportDialog(initialTab = 'video') {
   const p0 = store.project, root = rootProject(p0), s = root.settings, dur = projectDuration(root);
@@ -54,7 +55,7 @@ export function exportDialog(initialTab = 'video') {
   const rangeOf = (k) => k === 'inout' ? [root.inPoint, root.outPoint] : k === 'sel' ? [Math.min(...sel.map((c) => c.start)), Math.max(...sel.map(clipEnd))] : [0, dur];
   const fpsOpts = { 23.976: '23.976', 24: '24', 25: '25', 29.97: '29.97', 30: '30', 50: '50', 60: '60', [s.fps]: `${s.fps} (project)` };
   const st = {
-    tab: initialTab, preset: 'custom', format: 'mp4', codec: 'h264', quality: QUALITY[localStorage.getItem(Q_KEY)] ? localStorage.getItem(Q_KEY) : 'best', mbps: 0, res: 'project', encoder: 'auto', resolved: null, fps: String(s.fps), range: ranges.inout ? 'inout' : 'all', audio: true, alpha: false, loud: 'off',
+    tab: EXPORT_TABS.includes(initialTab) ? initialTab : 'video', preset: 'custom', format: 'mp4', codec: 'h264', quality: QUALITY[localStorage.getItem(Q_KEY)] ? localStorage.getItem(Q_KEY) : 'best', mbps: 0, res: 'project', encoder: 'auto', resolved: null, fps: String(s.fps), range: ranges.inout ? 'inout' : 'all', audio: true, alpha: false, loud: 'off',
     disk: canSaveToDisk() && (dur > 600 || short >= 2160),
     gifW: 480, gifFps: 12, gifDither: true, gifLoop: true, gifAlpha: false,
     seqType: 'image/png', seqRes: 'project', seqFps: String(s.fps), seqAlpha: true, seqDest: canSaveToFolder() ? 'folder' : 'zip',

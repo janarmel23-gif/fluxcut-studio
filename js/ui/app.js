@@ -192,7 +192,7 @@ function buildTopbar() {
     ws, h('button.btn.small.proj-btn', { onclick: () => openProjects(), title: 'Projects: recent, new, rename, delete' }, '📁 Projects'), nameEl, saveEl, pcEl,
     h('button.btn.small.ask-btn', { onclick: () => openCommandBar(), title: 'Tell the AI what to do: runs on this device (Ctrl+J)' }, '✨ Ask AI'),
     installButton(),
-    h('button.btn.primary.export-btn', { onclick: exportDialog, title: 'Export (Ctrl+E)' }, '⬇ Export'));
+    h('button.btn.primary.export-btn', { onclick: () => exportDialog(), title: 'Export (Ctrl+E)' }, '⬇ Export'));
   store.on('project', (e) => { if (e?.reset) nameEl.value = store.project.name; });
   document.addEventListener('fc:project-name', () => { nameEl.value = store.project.name; });
 }
