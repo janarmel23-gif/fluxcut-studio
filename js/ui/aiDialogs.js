@@ -103,3 +103,38 @@ export async function trackerDialog({ mode = 'follow' } = {}) {
   if (!res) return;
   await runTask('Motion tracking', ({ log, progress }) => motionTrack({ sourceClipId: src.id, targetClipId: res.target || null, region: res.region, refTime: st, mode: res.mode, zoom: res.zoom, log, onProgress: progress }));
 }
+
+// ── remove an object from video / smart extend ───────────────────────
+/** Draw a box around something in the clip under the playhead; it is tracked and filled in on every frame. */
+export async function removeObjectDialog(clipId = null) {
+  const p = store.project, T = store.ui.time;
+  const under = (c) => c.type === 'video' && c.start <= T && T < clipEnd(c);
+  const order = (c) => p.tracks.findIndex((t) => t.id === c.trackId);
+  const src = (clipId && p.clips[clipId]) || store.selectedClips.find((c) => c.type === 'video') || Object.values(p.clips).filter(under).sort((a, b) => order(a) - order(b))[0];
+  if (!src || src.type !== 'video') { toast('Select a video clip (or put the playhead over one)', 'err'); return; }
+  const a = p.assets[src.assetId], rate = Math.max(0.01, src.props.speed.v);
+  const st = under(src) ? src.in + (T - src.start) * rate : src.in;
+  const { frameReader } = await import('../ai/vision.js');
+  let id; try { const fr = await frameReader(a, 640); id = await fr.at(st); fr.close(); } catch (e) { toast(e.message, 'err'); return; }
+  const W = id.width, H = id.height, bgc = h('canvas', { width: W, height: H }); bgc.getContext('2d').putImageData(id, 0, 0);
+  const cv = h('canvas.track-cv', { width: W, height: H, style: { width: '100%', cursor: 'crosshair', touchAction: 'none' } }), x = cv.getContext('2d');
+  let rect = null, drag = null;
+  const draw = () => { x.clearRect(0, 0, W, H); x.drawImage(bgc, 0, 0); if (rect) { x.fillStyle = 'rgba(244,63,94,0.35)'; x.fillRect(rect.x, rect.y, rect.w, rect.h); x.strokeStyle = '#f43f5e'; x.lineWidth = 2; x.setLineDash([6, 4]); x.strokeRect(rect.x, rect.y, rect.w, rect.h); x.setLineDash([]); } };
+  const pos = (e) => { const b = cv.getBoundingClientRect(); return [clamp(((e.clientX - b.left) / b.width) * W, 0, W), clamp(((e.clientY - b.top) / b.height) * H, 0, H)]; };
+  cv.addEventListener('pointerdown', (e) => { try { cv.setPointerCapture(e.pointerId); } catch {} drag = pos(e); e.preventDefault(); });
+  cv.addEventListener('pointermove', (e) => { if (!drag) return; const [px, py] = pos(e); rect = { x: Math.min(drag[0], px), y: Math.min(drag[1], py), w: Math.abs(px - drag[0]), h: Math.abs(py - drag[1]) }; draw(); });
+  cv.addEventListener('pointerup', () => (drag = null));
+  draw();
+  const res = await modal('🧽 Remove an object', h('div',
+    h('div.small.muted', { style: { marginBottom: '6px' } }, `Drag a box around what to remove in “${src.name}” (a person walking by, a sign, a logo, a microphone…). Keep it snug.`),
+    cv,
+    h('div.small.faint', { style: { marginTop: '6px' } }, 'Works best when the object moves and the background shows behind it in other frames; areas never seen are painted in from around them. Up to 20 s per clip, on this device. The result is a separate layer: delete it to undo.')),
+  [{ label: 'Cancel', value: null }, { label: '🧽 Remove', primary: true, onClick: () => (rect && rect.w > 3 && rect.h > 3 ? { x: rect.x / W, y: rect.y / H, w: rect.w / W, h: rect.h / H } : (toast('Drag a box around the object first'), false)) }], { width: '680px' });
+  if (!res) return;
+  await runTask('Remove object', async ({ log, progress, signal }) => { const { removeObject } = await import('../ai/objectRemoval.js'); return removeObject(src.id, res, st, { log, onProgress: progress, signal }); });
+}
+export async function smartExtendRun(clipId = null, side = 'end') {
+  const c = (clipId && store.project.clips[clipId]) || store.selectedClips.find((x) => x.type === 'video');
+  if (!c) { toast('Select a video clip', 'err'); return; }
+  try { const { smartExtend } = await import('../ai/objectRemoval.js'); smartExtend(c.id, { side, log: (m) => toast(m, 'ok', 7000) }); } catch (e) { toast(e.message, 'err', 5000); }
+}

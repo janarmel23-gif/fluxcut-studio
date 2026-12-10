@@ -853,6 +853,9 @@ function onContext(e) {
     { label: c.reverse ? 'Un-reverse' : 'Reverse', action: () => store.commit('Reverse', (p) => (p.clips[c.id].reverse = !c.reverse)) },
     '-', { label: 'Add Cross Dissolve', action: () => ops.setTransition('dissolve') }, { label: 'Remove transition', disabled: !c.transitionIn, action: () => ops.setTransition(null) },
     { label: 'Ken Burns (auto pan & zoom)', disabled: !(c.type === 'image' || c.type === 'video'), action: () => ops.kenBurns() },
+    ...(c.type === 'video' ? [{ label: '🧽 Remove an object…', action: () => import('./aiDialogs.js').then((m) => m.removeObjectDialog(c.id)) },
+      { label: '↔ Smart extend end (fill the gap after)', action: () => import('./aiDialogs.js').then((m) => m.smartExtendRun(c.id, 'end')) },
+      { label: '↔ Smart extend start (fill the gap before)', action: () => import('./aiDialogs.js').then((m) => m.smartExtendRun(c.id, 'start')) }] : []),
     { label: 'Rename…', action: async () => { const n = await promptDlg('Clip name', c.name); if (n) store.commit('Rename clip', (p) => (p.clips[c.id].name = n)); } },
     '-', ...proItems(c),
   ]);

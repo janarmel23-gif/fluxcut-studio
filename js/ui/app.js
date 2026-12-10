@@ -37,7 +37,7 @@ import { brandKitDialog, applyBrandKit } from './brandKit.js';
 import { initImageStudio, freezeFrame, showImageStudio } from './imageStudio.js';
 import { toast, modal, confirmDlg, selectEl, section } from './common.js';
 import { initCommandBar, openCommandBar } from './commandBar.js';
-import { recordVoiceDialog, screenRecordDialog, trackerDialog } from './aiDialogs.js';
+import { recordVoiceDialog, screenRecordDialog, trackerDialog, removeObjectDialog, smartExtendRun } from './aiDialogs.js';
 import { initOfflineSetup, openOfflineCard } from './offlineSetup.js';
 import { ASPECTS } from '../core/defs.js';
 import { initShortcuts, shortcutsDialog, keyOf, runAction } from './shortcuts.js';
@@ -193,6 +193,8 @@ function buildTopbar() {
       { label: '🎬 B-roll suggestions from the script…', action: () => aiPro().then((m) => m.brollDialog()) },
       '-', { label: '🎙 Record voiceover…', action: () => recordVoiceDialog() }, { label: '🖥 Record screen…', action: () => screenRecordDialog() },
       { label: '🎯 Track an object…', action: () => trackerDialog() },
+      { label: '🧽 Remove an object from video…', action: () => removeObjectDialog() },
+      { label: '↔ Smart extend clip (fill the gap after it)', action: () => smartExtendRun(null, 'end') },
       '-', { label: '🎬 Smart Director', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'director' })) },
       { label: '🎮 Highlights & Shorts', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'highlights' })) },
       { label: '🎓 Tutorial tools', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'tutorial' })) },
