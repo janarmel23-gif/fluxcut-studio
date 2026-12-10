@@ -138,11 +138,23 @@ const FS = {
     gl_FragColor=mix(a,b,frac); }`,
 };
 
+let lostAt = 0;
+/** Forget every GL object: they all die with the context. */
+function resetGL() {
+  gl = undefined; glc = null; quad = null; lostAt = performance.now();
+  for (const k of Object.keys(progs)) delete progs[k];
+  lutTex.clear(); curveTexs.clear();
+}
 function init() {
+  // the GPU process can crash (driver reset, "Context was lost"): rebuild instead of breaking playback,
+  // retrying at most every 2 s while the browser is still recovering
+  if (gl && gl.isContextLost()) resetGL();
   if (gl !== undefined) return !!gl;
+  if (lostAt && performance.now() - lostAt < 2000) return false;
   glc = canvas(2, 2);
   gl = glc.getContext('webgl', { premultipliedAlpha: false, preserveDrawingBuffer: true, alpha: true, antialias: false });
-  if (!gl) { console.warn('WebGL unavailable — GPU effects disabled'); gl = null; return false; }
+  if (!gl || gl.isContextLost()) { if (!lostAt) console.warn('WebGL unavailable — GPU effects disabled'); gl = lostAt ? undefined : null; if (lostAt) lostAt = performance.now(); return false; }
+  glc.addEventListener?.('webglcontextlost', (e) => { e.preventDefault(); console.warn('WebGL context lost — rebuilding GPU effects'); resetGL(); });
   quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -172,6 +184,11 @@ const hueVec = (hue, amt) => { const a = (hue * Math.PI) / 180, m = amt / 100; r
 
 /** Apply GPU effect `type` to canvas `c` in place. p = evaluated params, data = static data. */
 export function gpuPass(type, c, p, data, time = 0) {
+  try { return gpuPassRaw(type, c, p, data, time); } catch (e) { if (lostNow()) return; throw e; }
+}
+/** True (and state reset) when an error came from the context dying mid-pass. */
+function lostNow() { if (gl && gl.isContextLost()) { resetGL(); return true; } return false; }
+function gpuPassRaw(type, c, p, data, time) {
   if (!init() || !FS[type]) return;
   const w = c.width, h = c.height;
   if (glc.width !== w || glc.height !== h) { glc.width = w; glc.height = h; }
@@ -315,6 +332,9 @@ export function cornerPinInverse(p) {
 
 /** Motion-compensated in-between of A and B (flow: fw×fh normalised vectors). Returns a canvas. */
 export function gpuInterp(A, B, flow, fw, fh, frac) {
+  try { return gpuInterpRaw(A, B, flow, fw, fh, frac); } catch (e) { if (lostNow()) return null; throw e; }
+}
+function gpuInterpRaw(A, B, flow, fw, fh, frac) {
   if (!init()) return null;
   const w = A.width, h = A.height;
   if (glc.width !== w || glc.height !== h) { glc.width = w; glc.height = h; }
