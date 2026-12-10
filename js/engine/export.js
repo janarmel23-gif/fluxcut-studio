@@ -34,27 +34,29 @@ export const VIDEO_CODECS = {
   vp8: { name: 'VP8 (old browsers)', containers: ['webm'], mux: { webm: 'V_VP8' } },
 };
 /** Bits per pixel per frame for each quality step (H.264 scale; newer codecs need less). */
-export const QUALITY = { draft: { name: 'Draft (small)', bpp: 0.05 }, standard: { name: 'Standard', bpp: 0.1 }, high: { name: 'High', bpp: 0.16 }, max: { name: 'Maximum', bpp: 0.26 } };
+export const QUALITY = { draft: { name: 'Draft (small)', bpp: 0.05 }, standard: { name: 'Standard', bpp: 0.1 }, high: { name: 'High', bpp: 0.16 }, max: { name: 'Maximum', bpp: 0.26 }, best: { name: 'Best — visually lossless (largest files)', bpp: 0.4 } };
 /**
  * Constant-quality levels (per-frame quantizer) for each quality step. Many graphics-card encoders ignore the
  * bitrate they are given (measured: asked 16 Mbps, got 5.5 → blocky snow and particles) but do obey a quantizer,
  * so FluxCut encodes at constant quality whenever the encoder supports it. Lower = better.
  */
 const QUANT = {
-  h264: { key: 'avc', q: { draft: 30, standard: 26, high: 23, max: 19 } },
-  hevc: { key: 'hevc', q: { draft: 32, standard: 28, high: 25, max: 21 } },
-  av1: { key: 'av1', q: { draft: 60, standard: 52, high: 44, max: 32 } },
-  vp9: { key: 'vp9', q: { draft: 60, standard: 52, high: 44, max: 32 } },
+  // best: measured ≥ 46 dB on the hardest frames of a snowy 1080p project (no visible difference); lower adds size, not detail
+  h264: { key: 'avc', q: { draft: 30, standard: 26, high: 23, max: 19, best: 16 } },
+  hevc: { key: 'hevc', q: { draft: 32, standard: 28, high: 25, max: 21, best: 18 } },
+  av1: { key: 'av1', q: { draft: 60, standard: 52, high: 44, max: 32, best: 20 } },
+  vp9: { key: 'vp9', q: { draft: 60, standard: 52, high: 44, max: 32, best: 20 } },
 };
 const CODEC_EFFICIENCY = { h264: 1, hevc: 0.62, av1: 0.55, vp9: 0.7, vp8: 1.1 };
 export function suggestBitrate(width, height, fps, quality = 'standard', codec = 'h264') {
   return Math.round(width * height * fps * (QUALITY[quality]?.bpp || 0.08) * (CODEC_EFFICIENCY[codec] || 1));
 }
 
-function codecStrings(codec, width, height) {
-  const px = width * height;
+function codecStrings(codec, width, height, quality) {
+  const px = width * height, top = quality === 'max' || quality === 'best';
   switch (codec) {
-    case 'h264': return [px > 2560 * 1440 ? 'avc1.640033' : px > 1920 * 1088 ? 'avc1.640032' : 'avc1.640028', 'avc1.4d0028', 'avc1.42e01f', 'avc1.640033'];
+    // Maximum/Best go past level 4.0's 25 Mbps limit, so they declare level 4.2 (62.5 Mbps) at 1080p
+    case 'h264': return [px > 2560 * 1440 ? 'avc1.640033' : px > 1920 * 1088 ? 'avc1.640032' : top ? 'avc1.64002a' : 'avc1.640028', 'avc1.640028', 'avc1.4d0028', 'avc1.42e01f', 'avc1.640033'];
     case 'hevc': return px > 2048 * 1152 ? ['hvc1.1.6.L153.B0', 'hev1.1.6.L153.B0', 'hvc1.1.6.L150.B0'] : ['hvc1.1.6.L123.B0', 'hev1.1.6.L123.B0', 'hvc1.1.6.L120.B0', 'hvc1.1.6.L150.B0'];
     case 'av1': return px > 4096 * 2304 ? ['av01.0.16M.08', 'av01.0.17M.08'] : px > 2048 * 1152 ? ['av01.0.12M.08', 'av01.0.13M.08'] : px > 1280 * 720 ? ['av01.0.08M.08', 'av01.0.09M.08', 'av01.0.12M.08'] : ['av01.0.05M.08', 'av01.0.08M.08'];
     case 'vp9': return px > 4096 * 2176 ? ['vp09.00.51.08', 'vp09.00.60.08', 'vp09.00.61.08'] : px > 2048 * 1088 ? ['vp09.00.50.08', 'vp09.00.51.08'] : ['vp09.00.40.08', 'vp09.00.10.08', 'vp09.00.50.08'];
@@ -72,7 +74,7 @@ async function pickVideoCodec(format, width, height, fps, bitrate, { codec, alph
   const order = codec ? [codec] : defaultOrder(format);
   const accel = encoder === 'cpu' ? ['prefer-software'] : [undefined, 'prefer-software'];
   for (const k of order) for (const hw of accel) {
-    for (const cs of codecStrings(k, width, height)) {
+    for (const cs of codecStrings(k, width, height, quality)) {
       if (rateControl === 'quality' && QUANT[k]) { // constant quality first
         const qc = { codec: cs, width, height, framerate: fps, latencyMode: 'quality', bitrateMode: 'quantizer' };
         if (hw) qc.hardwareAcceleration = hw;

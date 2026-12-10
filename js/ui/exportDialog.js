@@ -26,6 +26,7 @@ export const EXPORT_PRESETS = {
   twitch: { label: 'Twitch / stream VOD 1080p60', format: 'mp4', codec: 'h264', quality: 'standard', res: 1080, fps: 60, loud: 'twitch', aspect: '16:9' },
   ig45: { label: 'Instagram feed 4:5', format: 'mp4', codec: 'h264', quality: 'standard', res: 1080, fps: 30, loud: 'tiktok', aspect: '4:5' },
   master: { label: 'Master file (maximum quality)', format: 'mp4', codec: 'h264', quality: 'max', res: 'project', disk: true },
+  best: { label: 'Best quality — visually lossless (large file)', format: 'mp4', codec: 'h264', quality: 'best', res: 'project', disk: true },
   small: { label: 'Small file (AV1)', format: 'mp4', codec: 'av1', quality: 'standard', res: 'project' },
   alpha: { label: 'Transparent overlay (WebM + alpha)', format: 'webm', codec: 'vp9', quality: 'high', res: 'project', alpha: true },
   quick: { label: 'Quick share 720p', format: 'mp4', codec: 'h264', quality: 'draft', res: 720, fps: 30 },
@@ -39,6 +40,7 @@ const XML_FORMATS = {
   edl: 'CMX 3600 EDL — any editor / colour suite (one video track)',
 };
 
+const Q_KEY = 'fluxcut.export.quality'; // the quality you last picked (Best by default)
 export function exportDialog(initialTab = 'video') {
   const p0 = store.project, root = rootProject(p0), s = root.settings, dur = projectDuration(root);
   if (dur <= 0) { toast('Timeline is empty — nothing to export'); return; }
@@ -52,7 +54,7 @@ export function exportDialog(initialTab = 'video') {
   const rangeOf = (k) => k === 'inout' ? [root.inPoint, root.outPoint] : k === 'sel' ? [Math.min(...sel.map((c) => c.start)), Math.max(...sel.map(clipEnd))] : [0, dur];
   const fpsOpts = { 23.976: '23.976', 24: '24', 25: '25', 29.97: '29.97', 30: '30', 50: '50', 60: '60', [s.fps]: `${s.fps} (project)` };
   const st = {
-    tab: initialTab, preset: 'custom', format: 'mp4', codec: 'h264', quality: 'high', mbps: 0, res: 'project', encoder: 'auto', resolved: null, fps: String(s.fps), range: ranges.inout ? 'inout' : 'all', audio: true, alpha: false, loud: 'off',
+    tab: initialTab, preset: 'custom', format: 'mp4', codec: 'h264', quality: QUALITY[localStorage.getItem(Q_KEY)] ? localStorage.getItem(Q_KEY) : 'best', mbps: 0, res: 'project', encoder: 'auto', resolved: null, fps: String(s.fps), range: ranges.inout ? 'inout' : 'all', audio: true, alpha: false, loud: 'off',
     disk: canSaveToDisk() && (dur > 600 || short >= 2160),
     gifW: 480, gifFps: 12, gifDither: true, gifLoop: true, gifAlpha: false,
     seqType: 'image/png', seqRes: 'project', seqFps: String(s.fps), seqAlpha: true, seqDest: canSaveToFolder() ? 'folder' : 'zip',
@@ -99,7 +101,7 @@ export function exportDialog(initialTab = 'video') {
       mism ? h('div.small.warn', `⚠ This preset is ${pr.aspect} but the project is ${s.aspect}. Use ✨ AI → Auto-reframe first — exporting now keeps ${s.aspect}.`) : null,
       fld('Container', selectEl({ mp4: 'MP4', webm: 'WebM' }, st.format, (v) => { st.format = v; if (!VIDEO_CODECS[st.codec].containers.includes(v)) st.codec = v === 'mp4' ? 'h264' : 'vp9'; if (v === 'mp4') st.alpha = false; st.preset = 'custom'; render(); probe(); })),
       fld('Video codec', selectEl(codecsFor(st.format), st.codec, (v) => { st.codec = v; if (v !== 'vp9' && v !== 'vp8') st.alpha = false; st.preset = 'custom'; render(); })),
-      fld('Quality', selectEl(Object.fromEntries(Object.entries(QUALITY).map(([k, q]) => [k, q.name])), st.quality, (v) => { st.quality = v; st.mbps = 0; st.preset = 'custom'; render(); })),
+      fld('Quality', selectEl(Object.fromEntries(Object.entries(QUALITY).map(([k, q]) => [k, q.name])), st.quality, (v) => { st.quality = v; localStorage.setItem(Q_KEY, v); st.mbps = 0; st.preset = 'custom'; render(); })),
       fld('Bitrate (Mbps)', num(st.mbps || '', (v) => { st.mbps = v; render(); }, { min: 0.2, max: 300, step: 0.5 }), 'blank = constant quality (sharpest — size depends on the video)'),
       fld('Resolution', selectEl(resOpts, st.res, (v) => { st.res = v; st.preset = 'custom'; if (Number(v) >= 2160 && canSaveToDisk()) st.disk = true; render(); probe(); })),
       canWebCodecs() ? fld('Encoder', selectEl({ auto: 'Auto — graphics card when it works, otherwise CPU', cpu: 'CPU only — any computer, no graphics card needed (slower)' }, st.encoder, (v) => { st.encoder = v; st.preset = 'custom'; render(); probe(); })) : null,
