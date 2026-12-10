@@ -125,6 +125,16 @@ Window → Layout has presets (Editing, Assembly with dual monitor, Color, Audio
 Dual monitor docks the source monitor beside the program monitor (#srcdock). Simple mode and narrow / phone
 screens always use the default layout, without changing the saved one.
 
+### Interface languages
+
+core/i18n.js: English text is the key; `t('Save')` returns the translation from locales/<lang>.json (Tagalog and
+Spanish so far: menus, toolbars, tabs, start panel, tour, common dialogs, Inspector sections, about 380
+phrases), or the English when a phrase has no entry. The language is chosen in View → Language (default: the
+browser's) and loaded before the interface is built. ui/i18nDom.js translates the interface as it appears
+(text, tooltips, placeholders; typed content is skipped), so modules don't need changes. In the browser
+console, `fcMissingStrings()` lists phrases seen on screen that the current language lacks. The Pages build
+copies locales/ and caches it for offline use.
+
 Every edit (manual or AI) goes through `store.commit(label, fn)`. The history keeps a forward and a reverse
 patch per step, so undo and redo never copy the whole project. The renderer and audio engine only *read*
 the project; they never change it.

@@ -14,6 +14,7 @@ import { clipGainAt, audio } from '../engine/audio.js';
 import { transport } from '../engine/playback.js';
 import { contextMenu, promptDlg, toast, modal, selectEl } from './common.js';
 import * as TL from '../core/timelines.js';
+import { t as tr } from '../core/i18n.js';
 import { templatable } from '../core/titleTemplates.js';
 import { TRANSITIONS } from '../core/defs.js';
 import { openCompound, closeCompound, makeCompound, breakApart, makeMulticam, flattenMulticam, autoSwitch, navPath, angleAt } from '../core/compound.js';
@@ -338,8 +339,8 @@ function drawNow() {
   if (!Object.keys(p.clips).length) { // empty state: say what to do
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(200,200,220,0.38)'; ctx.font = '600 15px Inter';
     const cy = RULER + Math.min(hgt - RULER, 260) / 2;
-    ctx.fillText('Drag videos, photos or music here', w / 2, cy - 10); ctx.font = '12px Inter'; ctx.fillStyle = 'rgba(200,200,220,0.3)';
-    ctx.fillText('or drop files anywhere in the window · ✨ Ctrl+J to ask for anything', w / 2, cy + 12); ctx.restore();
+    ctx.fillText(tr('Drag videos, photos or music here'), w / 2, cy - 10); ctx.font = '12px Inter'; ctx.fillStyle = 'rgba(200,200,220,0.3)';
+    ctx.fillText(tr('or drop files anywhere in the window · ✨ Ctrl+J to ask for anything'), w / 2, cy + 12); ctx.restore();
   }
   if (envTip) { // volume key readout while dragging
     ctx.save(); ctx.font = '600 11px Inter'; const tw = ctx.measureText(envTip.text).width + 12, bx = clamp(envTip.x + 12, 2, w - tw - 2), by = Math.max(RULER + 2, envTip.y - 26);

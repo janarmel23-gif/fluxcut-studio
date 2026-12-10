@@ -1,8 +1,13 @@
 // FluxCut Studio entry point.
 import { initApp } from './ui/app.js';
+import { loadLang, missing } from './core/i18n.js';
+/** For translators: phrases seen on screen that the current language doesn't have yet. */
+globalThis.fcMissingStrings = () => [...missing].sort();
+import { startDomTranslation } from './ui/i18nDom.js';
 
-function boot() {
-  try { initApp(); }
+async function boot() {
+  await loadLang().catch(() => 'en');
+  try { initApp(); startDomTranslation(); }
   catch (e) {
     console.error(e);
     document.body.innerHTML = `<div style="padding:40px;font:14px Inter,sans-serif;color:#eee">

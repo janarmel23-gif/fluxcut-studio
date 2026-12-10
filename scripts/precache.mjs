@@ -12,7 +12,7 @@ const walk = (dir) => {
     if (statSync(join(root, rel)).isDirectory()) walk(rel); else files.push(rel);
   }
 };
-for (const d of ['css', 'js', 'assets']) walk(d);
+for (const d of ['css', 'js', 'assets', 'locales']) walk(d);
 files.sort();
 writeFileSync(join(root, 'precache.json'), JSON.stringify(files));
 console.log(`precache.json: ${files.length} files`);

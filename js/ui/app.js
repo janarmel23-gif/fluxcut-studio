@@ -7,6 +7,7 @@ import * as ops from '../core/ops.js';
 import * as storage from '../core/storage.js';
 import { ensureRuntime, offlineAssets } from '../engine/media.js';
 import { setEnvReady } from '../engine/exprEnv.js';
+import { LANGS, currentLang, setLangPref, t as tr } from '../core/i18n.js';
 import { initDocking, showPanel, layoutItems, rememberSizes, dualOn, setDual } from './docking.js';
 import { LOUDNESS_TARGETS, normalizeLoudness } from '../engine/loudness.js';
 import { transport } from '../engine/playback.js';
@@ -61,6 +62,11 @@ const proReady = (items) => (AI_PRO_READY ? items : items.filter((it) => it === 
 const fxUI = () => import('./audioFxUI.js');
 
 let pcEl, saveEl, nameEl, leftTabs = {}, rightPanes = {}, wsBtns = {}, dockingReady = false;
+async function chooseLang(k) {
+  if (k === currentLang()) return;
+  setLangPref(k);
+  if (await confirmDlg(tr('Interface language'), `${LANGS[k]}: reload the page now? Your project is saved first.`, 'Reload')) { await saveAll(); location.reload(); }
+}
 function toggleDual(on = !dualOn()) {
   if (!setDual(on)) return;
   pro().then((m) => { m.closePanel('source'); if (on) m.openSourceMonitor(store.primaryClip?.assetId || null); });
@@ -182,6 +188,7 @@ function buildTopbar() {
       '-', { label: () => `${isSimple() ? '☑' : '☐'} Simple mode (hide pro tools)`, action: () => toggleMode() },
       { label: 'Theme', sub: [{ label: () => `${theme() === 'dark' ? '☑' : '☐'} Dark`, action: () => setTheme('dark') }, { label: () => `${theme() === 'light' ? '☑' : '☐'} Light`, action: () => setTheme('light') }] },
       { label: () => `${viewerScopesOn() ? '☑' : '☐'} Scopes on the viewer`, pro: true, action: () => { if (store.ui.workspace === 'image') setWorkspace('edit'); toggleViewerScopes(); } },
+      { label: 'Language', sub: Object.entries(LANGS).map(([k, n]) => ({ label: () => `${currentLang() === k ? '☑' : '☐'} ${n}`, action: () => chooseLang(k) })) },
       { label: 'Renderer', pro: true, sub: Object.entries(RENDERERS).map(([k, name]) => ({ label: () => `${getRendererPref() === k ? '☑' : '☐'} ${name}`, action: () => chooseRenderer(k) })) },
       { label: 'Bigger / smaller interface…', action: () => toast(`Press ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} + to make everything bigger, ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} − smaller, ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} 0 to reset. FluxCut remembers it.`, 'ok', 7000) },
       '-', { pro: true, label: () => `${exactFramesOn() ? '☑' : '☐'} Exact frames (frame-accurate preview)`, action: () => { setExactFrames(!exactFramesOn()); toast(exactFramesOn() ? 'Exact frames on: the preview decodes the precise frame (WebCodecs)' : 'Exact frames off: faster, approximate preview while paused', 'ok', 4000); store.emit('ui', {}); } },
