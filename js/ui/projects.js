@@ -110,21 +110,28 @@ export async function newProjectDlg() {
   const name = await promptDlg('New project — name', 'Untitled Project'); if (name == null) return false;
   await hooks.newProj(name.trim() || 'Untitled Project'); renderRecents(); return true;
 }
+/** Open a saved project (the one open now is saved first). Used by the Projects window and the sidebar. */
+export async function openProjectById(id) {
+  if (store.ui.dirty) await hooks.save(false);
+  const pr = await storage.loadProject(id); if (!pr) { toast('That project could not be found', 'err'); return false; }
+  await hooks.openProject(pr); renderRecents(); return true;
+}
 async function duplicate(id) {
   const p = await storage.loadProject(id); if (!p) return;
   p.id = uid('prj'); p.name = `${p.name} (copy)`; p.createdAt = p.updatedAt = Date.now();
   const thumb = (await storage.listProjects()).find((x) => x.id === id)?.thumb;
   const cur = store.project.id; await storage.saveProject(p, thumb);
   if (cur) await storage.setMeta('lastProject', cur).catch(() => {}); // duplicating must not change what reopens next time
-  toast(`Duplicated as “${p.name}”`, 'ok');
+  toast(`Duplicated as “${p.name}”`, 'ok'); notifyChanged();
 }
+const notifyChanged = () => document.dispatchEvent(new CustomEvent('fc:projects-changed'));
 async function rename(id, oldName) {
   const name = (await promptDlg('Rename project', oldName))?.trim(); if (!name || name === oldName) return false;
   if (id === store.project.id) { store.commit('Rename project', (p) => (p.name = name)); document.dispatchEvent(new CustomEvent('fc:project-name')); await hooks.save(false); return true; }
   const p = await storage.loadProject(id); if (!p) return false; p.name = name;
   const thumb = (await storage.listProjects()).find((x) => x.id === id)?.thumb;
   await storage.saveProject(p, thumb); await storage.setMeta('lastProject', store.project.id).catch(() => {});
-  return true;
+  notifyChanged(); return true;
 }
 async function remove(id, name) {
   if (!(await confirmDlg('Delete project', `Delete “${name}” permanently? This cannot be undone. A file you saved to your PC is not touched.`, 'Delete'))) return false;
@@ -133,6 +140,7 @@ async function remove(id, name) {
   else toast(`Deleted “${name}”`, 'ok');
   renderRecents(); return true;
 }
+export { rename as renameProject, duplicate as duplicateProject, remove as removeProject };
 
 /** The project manager window. */
 export async function openProjects() {
@@ -148,7 +156,7 @@ export async function openProjects() {
     count.textContent = `${list.length} project${list.length === 1 ? '' : 's'} · autosaved in this app`;
     grid.replaceChildren(...(shown.length ? shown.map((p) => {
       const cur = p.id === store.project.id;
-      return h('div.proj-card' + (cur ? '.current' : ''), { title: cur ? 'Open now' : 'Click to open', onclick: async () => { if (cur) return bg?.close?.(); const pr = await storage.loadProject(p.id); bg?.close?.(); if (pr) { await hooks.openProject(pr); renderRecents(); } } },
+      return h('div.proj-card' + (cur ? '.current' : ''), { title: cur ? 'Open now' : 'Click to open', onclick: async () => { if (cur) return bg?.close?.(); bg?.close?.(); await openProjectById(p.id); } },
         h('div.th', { style: p.thumb ? { backgroundImage: `url(${p.thumb})` } : {} }, cur ? h('span.proj-badge', 'OPEN') : null),
         h('div.nm', h('b', p.name), KIND[p.kind] ? h('span.kind-tag', KIND[p.kind]) : null, h('div.faint.small', `Edited ${ago(p.updatedAt)}`),
           h('div.proj-acts',
@@ -169,6 +177,7 @@ export async function openProjects() {
 // ── start screen strip ───────────────────────────────────────────────
 let stripEl = null;
 export async function renderRecents() {
+  notifyChanged(); // the Projects sidebar follows the same changes
   stripEl ||= document.querySelector('.viewer-empty .recent-strip'); if (!stripEl) return;
   const list = (await storage.listProjects().catch(() => [])).filter((p) => p.id !== store.project.id && (!p.kind || p.kind === 'edit')).slice(0, 4);
   stripEl.replaceChildren(...(list.length ? [h('div.small.muted', { style: { width: '100%' } }, 'Recent projects'),

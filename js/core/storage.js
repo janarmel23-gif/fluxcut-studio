@@ -90,7 +90,7 @@ export async function deleteAnalysis(key) { return tx('analysis', 'readwrite', (
 
 // ── projects ──
 export async function saveProject(project, thumb) {
-  const rec = { id: project.id, name: project.name, updatedAt: Date.now(), thumb: thumb || null, json: JSON.stringify(project), kind: project.kind || 'edit', parentId: project.parentId || null };
+  const rec = { id: project.id, name: project.name, updatedAt: Date.now(), createdAt: project.createdAt || null, thumb: thumb || null, json: JSON.stringify(project), kind: project.kind || 'edit', parentId: project.parentId || null };
   await tx('projects', 'readwrite', (s) => s.put(rec));
   if (!project.kind || project.kind === 'edit') await setMeta('lastProject', project.id);
 }
@@ -100,7 +100,9 @@ export async function loadProject(id) {
 }
 export async function listProjects() {
   const d = await db(); const all = await req(d.transaction('projects').objectStore('projects').getAll());
-  return all.map(({ id, name, updatedAt, thumb, kind, parentId }) => ({ id, name, updatedAt, thumb, kind: kind || 'edit', parentId })).sort((a, b) => b.updatedAt - a.updatedAt);
+  // createdAt: kept on the record since v20; older records carry it only inside the project JSON (near the start)
+  const born = (r) => r.createdAt || Number(/"createdAt":(\d{12,})/.exec(r.json?.slice(0, 6000) || '')?.[1]) || null;
+  return all.map((r) => ({ id: r.id, name: r.name, updatedAt: r.updatedAt, createdAt: born(r), thumb: r.thumb, kind: r.kind || 'edit', parentId: r.parentId })).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 export async function deleteProject(id) { return tx('projects', 'readwrite', (s) => s.delete(id)); }
 export async function setMeta(k, v) { return tx('meta', 'readwrite', (s) => s.put(v, k)); }

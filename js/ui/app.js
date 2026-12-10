@@ -42,6 +42,7 @@ import { ASPECTS } from '../core/defs.js';
 import { initShortcuts, shortcutsDialog, keyOf, runAction } from './shortcuts.js';
 import { makeCompound, makeMulticam, closeCompound, navPath, cutToAngle } from '../core/compound.js';
 import { setExactFrames, exactFramesOn } from '../engine/frames.js';
+import { initProjectRail, toggleRail } from './projectRail.js';
 import { initProjects, openProjects, newProjectDlg, saveToPC, openFromPC, pcLink, unlinkPC, canPickFiles, renderRecents } from './projects.js';
 const pro = () => import('./proPanels.js');
 const insp = () => import('./inspectorPro.js');
@@ -158,6 +159,8 @@ function buildTopbar() {
       '-', { label: 'Keyboard shortcuts…', act: 'help', action: shortcutsDialog }, { label: 'Check for updates…', action: () => checkForUpdates(true) }, { label: 'Device check…', action: deviceDialog }, { label: 'About FluxCut', action: aboutDialog },
     ]),
     menu('Window', [
+      { label: '📁 Projects sidebar: pin / auto-hide', action: () => toggleRail() },
+      '-',
       { label: 'Source monitor', act: 'sourceMonitor', action: () => runAction('sourceMonitor') },
       { label: 'Multicam angle viewer', action: () => { const c = multicamAt(); if (c) pro().then((m) => m.openAngleViewer(c.id)); else toast('Select a multicam clip (Clip → Create multicam clip)'); } },
       { label: 'Marker list', act: 'markers', action: () => pro().then((m) => m.openMarkers()) },
@@ -358,12 +361,14 @@ async function initPersistence() {
     if (p) { await openProject(p, true); toast(`Restored “${p.name}”`); }
     else saveEl.textContent = 'new project';
     initProjects({ openProject, newProj, save, setStatus: (t, pc) => { if (t != null) saveEl.textContent = t; if (pc != null) pcEl.textContent = pc; } });
+    initProjectRail();
   } catch (e) { console.warn('Persistence unavailable', e); saveEl.textContent = 'not saved (storage blocked)'; }
 }
 async function save(explicit) {
   try {
     const thumb = await projectThumb();
     await storage.saveProject(store.project, thumb);
+    document.dispatchEvent(new CustomEvent('fc:saved'));
     store.ui.dirty = false; saveEl.textContent = `saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     if (explicit) toast('Project saved', 'ok');
   } catch (e) { saveEl.textContent = 'save failed'; if (explicit) toast('Save failed: ' + e.message, 'err'); }
