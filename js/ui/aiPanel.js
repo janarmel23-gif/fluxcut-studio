@@ -22,7 +22,7 @@ async function run(label, fn) {
 async function stems4Run() {
   const c = store.selectedClips.find((x) => clipHasAudio(store.project, x)); if (!c) { toast('Select a clip with sound', 'warn'); return; }
   const S4 = await import('../ai/stems4.js');
-  if (!(await S4.modelCached()) && !(await confirmDlg('Download the stem AI?', `Splitting into drums, bass, vocals and other uses the HT-Demucs AI (MIT licence). It is a one-time download of about ${Math.round(S4.MODEL.bytes / 1e6)} MB from Hugging Face, kept in this browser. Everything then runs on your device; nothing is uploaded. Splitting takes about 4× the clip's length (a 1-minute song ≈ 4 minutes); you can keep editing meanwhile.`, 'Download and split'))) return;
+  if (!(await S4.modelCached()) && !(await confirmDlg('Download the stem AI?', `Splitting into drums, bass, vocals and other uses the HT-Demucs AI (MIT licence). It is a one-time download of about ${Math.round(S4.MODEL.bytes / 1e6)} MB from Hugging Face, kept in this browser. Everything then runs on your device; nothing is uploaded. Splitting takes about 5× the clip's length (a 1-minute song ≈ 5 minutes); you can keep editing meanwhile.`, 'Download and split'))) return;
   await run('AI stems (4)', async () => {
     const r = await S4.stems4(c.id, { onStatus: (msg, f) => { log(msg); if (f != null) progress(Math.max(0.03, f)); } });
     log(`Drums, bass, instruments and vocals on 4 new tracks (${r.seconds.toFixed(0)} s on ${r.on})`);

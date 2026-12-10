@@ -2,7 +2,7 @@
 // Massa & Défossez 2023) exported to ONNX (huggingface.co/adowu/htdemucs-onnx, MIT). The model (166 MB) is
 // downloaded once when asked and kept in the browser's cache. It runs on the CPU (WebAssembly) in a background
 // worker, so the editor stays usable: tested, onnxruntime-web 1.22's WebGPU backend can't load this model, and its
-// graph optimizer runs out of memory on it, so optimization is off (about 4× the clip's length on a laptop). Audio goes in as 7.8 s stereo chunks at 44.1 kHz with 25% overlap,
+// graph optimizer runs out of memory on it, so optimization is off (about 5× the clip's length on a laptop). Audio goes in as 7.8 s stereo chunks at 44.1 kHz with 25% overlap,
 // blended back with linear cross-fades. Each stem becomes a WAV asset and a clip on a new track.
 import { store } from '../core/store.js';
 import { uid } from '../core/util.js';

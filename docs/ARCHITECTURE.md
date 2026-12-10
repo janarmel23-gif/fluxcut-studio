@@ -113,7 +113,7 @@ ai/stems4.js splits a clip into drums / bass / instruments / vocals with HT-Demu
 (huggingface.co/adowu/htdemucs-onnx, fp16 weights, 166 MB), downloaded once on request into Cache Storage and
 run with onnxruntime-web on the CPU (WebAssembly, in its proxy worker so the editor stays usable; graph
 optimization off, because the optimizer runs out of memory on this model, and the WebGPU backend can't load it;
-about 4× the clip's length). The clip's sound is rendered at 44.1 kHz stereo,
+about 5× the clip's length). The clip's sound is rendered at 44.1 kHz stereo,
 cut into 7.8 s chunks with 25% overlap and blended back with linear cross-fades; each stem becomes a WAV asset
 on its own track, grouped, in one undo step. The DSP vocals / music split stays as the quick option.
 Volume keys snap to frames when snapping is on; hold Alt while dragging for millisecond steps (readout shown).
