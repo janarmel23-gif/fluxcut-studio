@@ -108,7 +108,7 @@ function layout() {
   disp = { s, ox: (sw - W * s) / 2 + pan.x, oy: (sh - H * s) / 2 + pan.y };
   Object.assign(out.style, { width: W * s + 'px', height: H * s + 'px', left: disp.ox + 'px', top: disp.oy + 'px' });
   ovl.width = sw * devicePixelRatio; ovl.height = sh * devicePixelRatio; ovl.style.width = sw + 'px'; ovl.style.height = sh + 'px';
-  emptyEl.classList.toggle('hidden', Object.keys(p.clips).length > 0);
+  emptyEl.classList.toggle('hidden', Object.keys(p.clips).length > 0 || (p.timelines?.length || 0) > 1 || !!p.nav?.length);
   renderNow(); updateTC();
 }
 

@@ -5,6 +5,7 @@ import { h, fmtTC, downloadBlob } from '../core/util.js';
 import { store } from '../core/store.js';
 import { projectDuration, clipEnd } from '../core/model.js';
 import { rootProject } from '../core/compound.js';
+import { timelines, activeTimeline, timelineProject } from '../core/timelines.js';
 import { LOUDNESS_TARGETS, normalizeLoudness } from '../engine/loudness.js';
 import { exportVideo, exportStill, exportGif, exportImageSequence, exportAudio, exportStems, pickSaveHandle, writeBlobTo, canWebCodecs, canSaveToDisk, canSaveToFolder, codecSupported, resolveCodec, VIDEO_CODECS, QUALITY, suggestBitrate } from '../engine/export.js';
 import { gpuAvailable } from '../engine/gl.js';
@@ -44,8 +45,8 @@ const EXPORT_TABS = ['video', 'gif', 'seq', 'audio', 'image', 'xml']; // anythin
 const ASK_KEY = 'fluxcut.export.askWhere'; // ask for the folder & file name on Export (on unless turned off)
 const XML_EXT = { xmeml: ['xml', 'application/xml'], otio: ['otio', 'application/json'], edl: ['edl', 'text/plain'] };
 const Q_KEY = 'fluxcut.export.quality'; // the quality you last picked (Best by default)
-export function exportDialog(initialTab = 'video') {
-  const p0 = store.project, root = rootProject(p0), s = root.settings, dur = projectDuration(root);
+export function exportDialog(initialTab = 'video', tlId = null) {
+  const p0 = store.project, root = tlId ? timelineProject(p0, tlId) : rootProject(p0), other = !!tlId && tlId !== activeTimeline(p0), s = root.settings, dur = projectDuration(root);
   if (dur <= 0) { toast('Timeline is empty — nothing to export'); return; }
   const short = Math.min(s.width, s.height);
   const resOpts = { project: `Project (${s.width}×${s.height})`, 4320: '4320p (8K)', 2880: '2880p (5K)', 2160: '2160p (4K)', 1440: '1440p', 1080: '1080p', 720: '720p', 480: '480p', 360: '360p' };
@@ -187,7 +188,7 @@ export function exportDialog(initialTab = 'video') {
   const onProgress = (f, m) => { prog.style.width = Math.round((f || 0) * 100) + '%'; msg.textContent = m || ''; };
   const loudCopy = async (key) => {
     if (key === 'off') return null;
-    const T = LOUDNESS_TARGETS[key]; const proj = structuredClone(rootProject(store.project));
+    const T = LOUDNESS_TARGETS[key]; const proj = structuredClone(root);
     msg.textContent = 'Normalizing loudness…';
     const r = await normalizeLoudness(T.lufs, { ceiling: T.peak, project: proj, signal: ctrl.signal, onProgress });
     msg.textContent = `Loudness ${r.measured.integrated.toFixed(1)} LUFS`; return proj;
@@ -223,27 +224,27 @@ export function exportDialog(initialTab = 'video') {
         toast(`${saved ? saved + ' — ' : ''}Exported ${r.count} clip(s) as ${r.ext.toUpperCase()}${r.skipped ? ` · ${r.skipped} title / graphic clip(s) stay in FluxCut` : ''}`, 'ok', 6000); return true;
       }
       case 'gif': {
-        const blob = await exportGif({ width: st.gifW, fps: st.gifFps, t0, t1, dither: st.gifDither, loop: st.gifLoop ? 0 : -1, transparent: st.gifAlpha, signal: ctrl.signal, onProgress });
+        const blob = await exportGif({ project: other ? root : undefined, width: st.gifW, fps: st.gifFps, t0, t1, dither: st.gifDither, loop: st.gifLoop ? 0 : -1, transparent: st.gifAlpha, signal: ctrl.signal, onProgress });
         const saved = await deliver(handle, blob, `${safe}.gif`); toast(saved ? `${saved} (${(blob.size / 1e6).toFixed(1)} MB)` : `GIF exported (${(blob.size / 1e6).toFixed(1)} MB)`, 'ok'); return true;
       }
       case 'seq': {
         let dir = null; const [w, hh] = dims(st.seqRes);
         if (st.seqDest === 'folder' && canSaveToFolder()) { try { dir = await window.showDirectoryPicker({ mode: 'readwrite' }); } catch (e) { if (e.name === 'AbortError') return false; throw e; } }
-        const zip = await exportImageSequence({ width: w, height: hh, fps: Number(st.seqFps), t0, t1, dir, transparent: st.seqAlpha, type: st.seqType, name: safe, signal: ctrl.signal, onProgress });
+        const zip = await exportImageSequence({ project: other ? root : undefined, width: w, height: hh, fps: Number(st.seqFps), t0, t1, dir, transparent: st.seqAlpha, type: st.seqType, name: safe, signal: ctrl.signal, onProgress });
         if (zip) downloadBlob(zip, `${safe}-frames.zip`);
         toast(dir ? 'Image sequence saved to the folder' : 'Image sequence exported', 'ok'); return true;
       }
       case 'audio': {
         if (st.aStems) {
           const proj = await loudCopy(st.aLoud);
-          const r = await exportStems({ project: proj || undefined, bits: st.aBits, channels: st.aCh, t0, t1, name: safe, signal: ctrl.signal, onProgress });
+          const r = await exportStems({ project: proj || (other ? root : undefined), bits: st.aBits, channels: st.aCh, t0, t1, name: safe, signal: ctrl.signal, onProgress });
           const saved = await deliver(handle, r.blob, `${safe} stems.zip`);
           toast(`${saved ? saved + ' — ' : ''}${r.stems.length} stem${r.stems.length === 1 ? '' : 's'}: ${r.stems.join(', ')}`, 'ok', 6000); return true;
         }
         const proj = await loudCopy(st.aLoud);
         const af = aFmtEff(), ext = af === 'opus' ? 'webm' : af, mime = { wav: 'audio/wav', m4a: 'audio/mp4', webm: 'audio/webm' }[ext];
         void mime; const writable = handle ? await handle.createWritable() : null;
-        const blob = await exportAudio({ project: proj || undefined, format: af, bits: st.aBits, channels: st.aCh, t0, t1, writable, signal: ctrl.signal, onProgress });
+        const blob = await exportAudio({ project: proj || (other ? root : undefined), format: af, bits: st.aBits, channels: st.aCh, t0, t1, writable, signal: ctrl.signal, onProgress });
         if (blob) downloadBlob(blob, `${safe}.${ext}`);
         toast(blob ? `Audio exported (${(blob.size / 1e6).toFixed(1)} MB)` : `Saved “${handle.name}”`, 'ok'); return true;
       }
@@ -253,7 +254,7 @@ export function exportDialog(initialTab = 'video') {
         if (support[st.codec] === false && !(st.codec === 'h264' && !canWebCodecs()) && !(isDefault() && st.resolved)) throw new Error(`${VIDEO_CODECS[st.codec].name} can't be encoded by this browser at ${w}×${hh}${st.encoder === 'cpu' ? ' without the graphics card' : ''} — pick another codec`);
         const proj = await loudCopy(st.loud);
         const writable = handle ? await handle.createWritable() : null; // streamed straight into the chosen file
-        const blob = await exportVideo({ project: proj || undefined, format: st.format, codec: isDefault() && !st.alpha ? undefined : st.codec, encoder: st.encoder, rateControl: st.mbps ? 'bitrate' : 'quality', quality: st.quality, alpha: st.alpha && st.format === 'webm', width: w, height: hh, fps: Number(st.fps), bitrate: bitrate(), t0, t1, includeAudio: st.audio, writable, signal: ctrl.signal, onProgress });
+        const blob = await exportVideo({ project: proj || (other ? root : undefined), format: st.format, codec: isDefault() && !st.alpha ? undefined : st.codec, encoder: st.encoder, rateControl: st.mbps ? 'bitrate' : 'quality', quality: st.quality, alpha: st.alpha && st.format === 'webm', width: w, height: hh, fps: Number(st.fps), bitrate: bitrate(), t0, t1, includeAudio: st.audio, writable, signal: ctrl.signal, onProgress });
         document.dispatchEvent(new CustomEvent('fc:exported'));
         if (blob) { downloadBlob(blob, `${safe}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`); toast(`Exported ${(blob.size / 1e6).toFixed(1)} MB`, 'ok'); }
         else toast(`Saved “${handle.name}”`, 'ok');
@@ -261,7 +262,9 @@ export function exportDialog(initialTab = 'video') {
       }
     }
   };
-  modal('Export', h('div', tabs, body, h('div.progress', prog), msg), [
+  const tlRow = timelines(p0).length > 1 ? h('label.row.small', { style: { gap: '8px', marginBottom: '8px' } }, 'Timeline',
+    selectEl(Object.fromEntries(timelines(p0).map((t) => [t.id, t.name + (t.id === activeTimeline(p0) ? ' (open)' : '')])), tlId || activeTimeline(p0), (v) => { [...document.querySelectorAll('.modal-bg')].pop()?.close?.(null); exportDialog(st.tab, v); })) : null;
+  modal('Export', h('div', tlRow, tabs, body, h('div.progress', prog), msg), [
     { label: 'Cancel', onClick: () => { if (ctrl) { ctrl.abort(); return false; } } },
     { label: 'Export', primary: true, onClick: async () => {
       if (ctrl) return false;

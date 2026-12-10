@@ -12,7 +12,8 @@ import { openStickerPicker } from './stickerPicker.js';
 import { runtime, thumbAt, mediaEvents } from '../engine/media.js';
 import { clipGainAt, audio } from '../engine/audio.js';
 import { transport } from '../engine/playback.js';
-import { contextMenu, promptDlg, toast } from './common.js';
+import { contextMenu, promptDlg, toast, modal, selectEl } from './common.js';
+import * as TL from '../core/timelines.js';
 import { TRANSITIONS } from '../core/defs.js';
 import { openCompound, closeCompound, makeCompound, breakApart, makeMulticam, flattenMulticam, autoSwitch, navPath, angleAt } from '../core/compound.js';
 import { targets, setTarget } from './proPanels.js';
@@ -25,6 +26,7 @@ const RULER = 28;
 const COLORS = { video: '#5065e6', image: '#3484d6', audio: '#16946d', text: '#a95ce0', caption: '#c0549e', adjustment: '#c98d2a', shape: '#c9557f', solid: '#6a6a86', compound: '#7d5fd6', multicam: '#c8643a', null: '#6b6f7a' };
 const TOOLS = [['select', '⬉', 'Selection (V)'], ['razor', '✂', 'Razor (C)'], ['ripple', '⇤', 'Ripple trim (B)'], ['roll', '⇹', 'Roll edit (N)'], ['slip', '⇿', 'Slip (Y)'], ['slide', '⇆', 'Slide (U): move a clip between its neighbours'], ['hand', '✋', 'Hand (H)']];
 
+let tabsEl, tabsSig = '';
 let root, cv, ctx, scroller, spacer, headsInner, crumb, meterEls = {}, toolBtns = {}, toggles = {};
 let drag = null, hover = null, snapLine = null, marquee = null, razorX = null;
 const W = () => cv.width / devicePixelRatio, Hh = () => cv.height / devicePixelRatio;
@@ -77,8 +79,8 @@ export function initTimeline(el) {
   spacer = h('div.tl-spacer');
   scroller = h('div.tl-scroll', spacer, cv);
   const meters = buildMeters();
-  crumb = h('div.tl-crumb.hidden');
-  root.append(bar, crumb, h('div.tl-main', heads, scroller, meters));
+  crumb = h('div.tl-crumb.hidden'); tabsEl = h('div.tl-tabs');
+  root.append(bar, tabsEl, crumb, h('div.tl-main', heads, scroller, meters));
   heads.addEventListener('wheel', (e) => { scroller.scrollTop += e.deltaY; }, { passive: true });
 
   new ResizeObserver(resize).observe(scroller);
@@ -95,7 +97,9 @@ export function initTimeline(el) {
   cv.addEventListener('dragleave', () => { dropHint = null; draw(); });
   cv.addEventListener('drop', onDrop);
 
-  store.on('project', () => { renderHeads(); renderCrumb(); draw(); });
+  store.on('project', () => { renderHeads(); renderCrumb(); renderTabs(); draw(); });
+  store.on('timelines', () => { tabsSig = ''; renderTabs(); });
+  renderTabs();
   store.on('selection', draw);
   store.on('time', (src) => { if (src === 'play') followPlayhead(); draw(); });
   store.on('ui', (u) => { if (u && 'target' in u) renderHeads(); syncToolbar(); draw(); });
@@ -150,6 +154,42 @@ function onWheel(e) {
   else if (e.altKey) { e.preventDefault(); scroller.scrollLeft += e.deltaY; }
 }
 
+/** Tabs: the project's timelines (one open at a time), + for a new one, right-click for more. */
+function renderTabs() {
+  const p = store.project, list = TL.timelines(p), act = TL.activeTimeline(p);
+  const sig = list.map((t) => t.id + t.name).join('|') + '#' + act + '#' + p.settings.aspect;
+  if (sig === tabsSig) return; tabsSig = sig;
+  tabsEl.classList.toggle('pro-only', list.length < 2);
+  tabsEl.replaceChildren(...list.map((t) => h('button.tl-tab' + (t.id === act ? '.on' : ''), {
+    title: t.id === act ? `${t.name} (open) · right-click for more` : `Open ${t.name} · right-click for more`,
+    onclick: () => TL.openTimeline(t.id),
+    ondblclick: () => t.id === act && timelineMenu(t.id, null),
+    oncontextmenu: (e) => { e.preventDefault(); timelineMenu(t.id, e); },
+  }, '🎞 ' + t.name, t.id === act ? h('span.faint', ' ' + p.settings.aspect) : null)),
+  h('button.tl-tab.add', { title: 'New timeline (e.g. a 9:16 cut of the same media)', onclick: () => newTimelineDlg() }, '+'));
+}
+export function newTimelineDlg() {
+  const name = h('input', { value: `Timeline ${TL.timelines().length + 1}`, style: { width: '100%' } });
+  let aspect = store.project.settings.aspect in TL.ASPECTS ? store.project.settings.aspect : '16:9';
+  const pick = selectEl({ '16:9': '16:9 landscape (YouTube)', '9:16': '9:16 vertical (Shorts, Reels, TikTok)', '1:1': '1:1 square', '4:5': '4:5 portrait (feed)', '4:3': '4:3', '21:9': '21:9 cinema' }, aspect, (v) => { aspect = v; });
+  modal('New timeline', h('div', h('p.small.dim', 'A timeline is a separate edit using the same media: for example a 16:9 cut and a 9:16 cut. Switch with the tabs above the timeline.'),
+    h('label.small', 'Name'), name, h('label.small', { style: { display: 'block', marginTop: '8px' } }, 'Frame'), pick),
+  [{ label: 'Cancel' }, { label: 'Create', primary: true, onClick: () => { TL.newTimeline({ name: name.value.trim() || undefined, aspect }); toast('New timeline open: drag media in, or switch back with the tabs', 'ok', 2500); } }]);
+}
+function timelineMenu(id, e) {
+  const act = TL.activeTimeline(), r = e ? { x: e.clientX, y: e.clientY } : (() => { const b = tabsEl.querySelector('.on').getBoundingClientRect(); return { x: b.left, y: b.bottom }; })();
+  const run = (fn) => { try { fn(); } catch (err) { toast(err.message, 'err'); } };
+  contextMenu(r.x, r.y, [
+    { label: 'Open', disabled: id === act, action: () => TL.openTimeline(id) },
+    { label: 'Rename…', action: async () => { const n = await promptDlg('Timeline name', TL.timelineName(id)); if (n) TL.renameTimeline(id, n.trim()); } },
+    { label: 'Duplicate', action: () => { TL.duplicateTimeline(id); toast('Timeline duplicated', 'ok', 1500); } },
+    { label: `Put it in “${TL.timelineName(act)}” at the playhead`, disabled: id === act, action: () => run(() => TL.nestTimeline(id)) },
+    { label: 'Export this timeline…', action: () => import('./exportDialog.js').then((m) => m.exportDialog('video', id)) },
+    '-', { label: 'New timeline…', action: () => newTimelineDlg() },
+    { label: 'Delete timeline', disabled: id === act || TL.timelines().length < 2, action: () => run(() => TL.deleteTimeline(id)) },
+  ]);
+}
+
 /** "Main timeline › Compound 1": shown while editing inside a compound clip. */
 let crumbSig = '';
 function renderCrumb() {
@@ -158,7 +198,7 @@ function renderCrumb() {
   crumb.classList.toggle('hidden', !path.length); crumb.innerHTML = '';
   if (!path.length) return;
   crumb.append(h('button.btn.small', { title: 'Back to the parent timeline (Esc)', onclick: () => closeCompound(1) }, '◀ Back'),
-    h('a.crumb', { onclick: () => closeCompound(path.length) }, '🎬 Main timeline'),
+    h('a.crumb', { onclick: () => closeCompound(path.length) }, '🎬 ' + TL.timelineName(TL.activeTimeline())),
     ...path.map((x, i) => [h('span.faint', ' › '), i === path.length - 1 ? h('b', '▣ ' + x.name) : h('a.crumb', { onclick: () => closeCompound(path.length - 1 - i) }, '▣ ' + x.name)]).flat(),
     h('span.small.faint', { style: { marginLeft: '10px' } }, 'Editing inside a compound clip: changes show everywhere it is used'));
 }

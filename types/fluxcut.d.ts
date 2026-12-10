@@ -176,7 +176,12 @@ export interface Comment {
 }
 export interface Settings { width: number; height: number; fps: number; aspect: string; background: Hex; sampleRate: number; [k: string]: any; }
 /** A stored timeline that is not open (the open one lives in project.tracks / project.clips). */
-export interface Sequence { id: ID; name: string; tracks: Track[]; clips: Record<ID, Clip>; settings: Settings; markers: Marker[]; }
+export interface CompoundEntry {
+  id: ID; name: string; tracks: Track[] | null; clips: Record<ID, Clip> | null; duration: Seconds;
+  /** one of the project's timelines (not a compound clip made from a selection) */
+  timeline?: boolean; markers?: Marker[] | null; inPoint?: Seconds | null; outPoint?: Seconds | null;
+  width?: number; height?: number; aspect?: string;
+}
 export interface Project {
   version: number; id: ID; name: string; createdAt: number; updatedAt: number;
   kind?: 'edit' | 'short' | 'reel' | 'director';
@@ -189,14 +194,15 @@ export interface Project {
   master: { gainDb: number; [k: string]: any };
   inPoint: Seconds | null;
   outPoint: Seconds | null;
-  compounds?: Record<ID, { id: ID; name: string; tracks: Track[]; clips: Record<ID, Clip>; duration: Seconds }>;
+  /** Nested timelines: compound clips, and (timeline: true) the project's other timelines. The open timeline's
+   *  entry has tracks / clips set to null while its content is in tracks / clips above. */
+  compounds?: Record<ID, CompoundEntry>;
   multicams?: Record<ID, any>;
   comments?: Comment[];
   deletedComments?: ID[];
-  /** other timelines of this project */
-  sequences?: Record<ID, Sequence>;
-  /** id and name of the open timeline */
-  sequenceId?: ID;
-  sequenceName?: string;
+  /** the project's timelines in order (absent in old projects: one timeline, "Main") */
+  timelines?: { id: ID; name: string }[];
+  /** id of the open timeline */
+  activeTimeline?: ID;
   [k: string]: any;
 }

@@ -85,6 +85,16 @@ Deleting the main clip leaves them where they are. This is one rule in core/conn
 commit hook (`store.addCommitHook`), so every edit path is covered and undo restores everything. Standard mode
 keeps the links but never moves a clip.
 
+### Several timelines
+
+core/timelines.js. The open timeline is always `p.tracks` / `p.clips` / `p.markers` (frame size in `p.settings`),
+so every tool, the renderer and export work on it unchanged. The others are kept like compound clips in
+`p.compounds[id]` with `timeline: true`; `p.timelines` lists them in order and `p.activeTimeline` names the open
+one. Switching is one undoable commit that swaps the contents. Nesting a timeline into another is a compound
+clip pointing at its entry (loops are refused), so it renders on both renderers and opens with a double-click.
+Each timeline has its own frame size (a 16:9 cut and a 9:16 cut of the same media). `timelineProject(p, id)`
+gives any timeline for export. Old projects have no list and read as one timeline called "Main".
+
 Every edit (manual or AI) goes through `store.commit(label, fn)`. The history keeps a forward and a reverse
 patch per step, so undo and redo never copy the whole project. The renderer and audio engine only *read*
 the project; they never change it.

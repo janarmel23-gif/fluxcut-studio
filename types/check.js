@@ -15,7 +15,9 @@ c.grade = { nodes: [{ id: 'n1', kind: 'corrector', enabled: true, params: { lift
 p.clips[c.id] = c;
 p.tracks.push(newTrack('audio', 'A3'));
 p.comments = [newComment({ t: 2, text: 'logo too small', author: 'Me' })];
-/** @type {import('./fluxcut').Sequence} */
-const seq = { id: 'seq1', name: 'Vertical cut', tracks: p.tracks, clips: p.clips, settings: { ...p.settings, aspect: '9:16', width: 1080, height: 1920 }, markers: [] };
-p.sequences = { [seq.id]: seq };
+/** @type {import('./fluxcut').CompoundEntry} */
+const vertical = { id: 'tl_v', name: 'Vertical cut', timeline: true, tracks: [newTrack('video', 'V1')], clips: {}, duration: 0, markers: [], width: 1080, height: 1920, aspect: '9:16' };
+p.compounds = { [vertical.id]: vertical, tl_main: { id: 'tl_main', name: 'Main', timeline: true, tracks: null, clips: null, duration: 0 } };
+p.timelines = [{ id: 'tl_main', name: 'Main' }, { id: vertical.id, name: vertical.name }];
+p.activeTimeline = 'tl_main';
 export default p;

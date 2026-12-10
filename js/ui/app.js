@@ -128,6 +128,7 @@ function buildTopbar() {
     menu('File', [
       { label: 'New project…', act: 'newProject', action: newProjectDlg },
       { label: 'Projects…', act: 'open', action: openProjects },
+      { label: 'New timeline…', pro: true, action: () => import('./timeline.js').then((m) => m.newTimelineDlg()) },
       { label: 'Save', act: 'save', action: () => saveAll() },
       '-', { label: () => (canPickFiles() ? 'Save to PC…' : 'Download project file…'), action: () => saveToPC() },
       { label: 'Save to PC as…', action: () => saveToPC({ as: true }) },
