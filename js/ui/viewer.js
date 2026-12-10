@@ -11,6 +11,7 @@ import { onVideoFrame, mediaEvents } from '../engine/media.js';
 import { transport } from '../engine/playback.js';
 import { ASPECTS } from '../core/defs.js';
 import { selectEl, toast } from './common.js';
+import { bindPreviewScale, reportFrame, markPreviewManual } from './deviceCheck.js';
 
 let stage, out, ovl, octx, tcEl, durEl, playBtn, shuttleEl, emptyEl, zoomSel;
 let pan = { x: 0, y: 0 }, disp = { s: 1, ox: 0, oy: 0 }, gizmoDrag = null;
@@ -30,7 +31,9 @@ export function initViewer(el) {
   tcEl = h('span.tc', '00:00:00:00'); durEl = h('span.tc.dur', '/ 00:00:00:00');
   playBtn = h('button.ibtn.play', { title: 'Play/Pause (Space)', onclick: () => transport.toggle() }, '▶');
   shuttleEl = h('span.shuttle-ind');
-  const res = selectEl({ 'r1': 'Full', 'r0.5': '1/2', 'r0.25': '1/4' }, 'r' + store.ui.previewScale, (v) => { store.setUI({ previewScale: Number(v.slice(1)) }); layout(); });
+  const res = selectEl({ 'r1': 'Full', 'r0.5': '1/2', 'r0.25': '1/4' }, 'r' + store.ui.previewScale, (v) => { markPreviewManual(); store.setUI({ previewScale: Number(v.slice(1)) }); layout(); });
+  // the device check (and playback watchdog) can change the preview resolution too
+  bindPreviewScale((s) => { if (store.ui.previewScale === s) return; store.setUI({ previewScale: s }); res.value = 'r' + s; layout(); });
   res.title = 'Preview resolution';
   zoomSel = selectEl({ 'z0': 'Fit', 'z0.25': '25%', 'z0.5': '50%', 'z1': '100%', 'z2': '200%' }, 'z0', (v) => { store.ui.viewerZoom = Number(v.slice(1)); pan = { x: 0, y: 0 }; layout(); });
   zoomSel.title = 'Viewer zoom (wheel to zoom, middle-drag to pan)';
@@ -103,7 +106,9 @@ const requestRender = rafThrottle(() => renderNow());
 export { requestRender };
 function renderNow() {
   if (!out || store.ui.exporting || document.body.classList.contains('ws-image')) return;
+  const t0 = store.ui.playing ? performance.now() : 0;
   renderFrame(out, store.project, store.ui.time, { playing: store.ui.playing });
+  if (t0) reportFrame(performance.now() - t0);
   drawOverlay();
 }
 function updateTC() {

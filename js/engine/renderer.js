@@ -857,14 +857,17 @@ function renderText(clip, local, env) {
 function roundRect(x, X, Y, w, h, r) { x.beginPath(); x.roundRect ? x.roundRect(X, Y, w, h, r) : x.rect(X, Y, w, h); }
 
 const shapeCache = new Map();
+/** Playback quality, tuned per device by the device check (ui/deviceCheck.js). Exports always use full quality. */
+export const renderQuality = { themeScale: 0.45, themeSteps: 15 };
+export function setRenderQuality(q) { Object.assign(renderQuality, q); shapeCache.clear(); }
 function renderShape(clip, env, local = 0) {
   const S = clip.shape, theme = S.kind === 'theme', live = env.playing && !env.exact;
   // theme layers are soft, animated backgrounds: while playing (not exporting) draw them at a lower resolution
   // and 15 steps a second — 3–4× cheaper on computers without GPU acceleration, and looks the same in motion
-  const s = theme && live ? Math.min(0.45, env.scale * 1.25) : Math.min(2, env.scale * 1.25);
+  const s = theme && live ? Math.min(renderQuality.themeScale, env.scale * 1.25) : Math.min(2, env.scale * 1.25);
   // moving mosaic tiles: 'shuffle' re-deals the tiles, 'scroll' slides them sideways
   const mv = S.kind === 'mosaic' && S.motion && S.motion !== 'none' ? S.motion : '';
-  const tstep = theme ? (live ? Math.round(local * 15) * 2 : Math.round(local * 30)) : mv === 'shuffle' ? Math.floor(local * 2 * (S.speed || 1)) : mv === 'scroll' ? Math.round(local * 30) : 0;
+  const tstep = theme ? (live ? (Math.round(local * renderQuality.themeSteps) * 30) / renderQuality.themeSteps : Math.round(local * 30)) : mv === 'shuffle' ? Math.floor(local * 2 * (S.speed || 1)) : mv === 'scroll' ? Math.round(local * 30) : 0;
   const key = JSON.stringify([S, s, tstep]);
   let ent = shapeCache.get(clip.id); if (ent && ent.key === key) return ent.src;
   const c = ent?.c || canvas(4, 4); const pad = (S.strokeWidth || 0) * s + 2;

@@ -17,6 +17,7 @@ import { initPWA, installButton, installApp } from './pwa.js';
 import { initUpdates, checkForUpdates, currentVersion, fmtVersion } from './updates.js';
 import { initTimeline, zoom, zoomFit } from './timeline.js';
 import { initViewer, captureFrame } from './viewer.js';
+import { initDeviceCheck, deviceDialog } from './deviceCheck.js';
 import { initInspector } from './inspector.js';
 import { initGraph } from './graph.js';
 import { initMixer } from './mixer.js';
@@ -57,6 +58,7 @@ export function initApp() {
   buildLeft();
   buildRight();
   initViewer(document.getElementById('viewer'));
+  initDeviceCheck(); // look at this PC / laptop / phone and pick settings that keep it smooth
   initTimeline(document.getElementById('timeline'));
   initImageStudio(document.getElementById('imagestudio'), rightPanes.image);
   initResizers();
@@ -153,7 +155,7 @@ function buildTopbar() {
       '-', { label: () => `${exactFramesOn() ? '☑' : '☐'} Exact frames (frame-accurate preview)`, action: () => { setExactFrames(!exactFramesOn()); toast(exactFramesOn() ? 'Exact frames on: the preview decodes the precise frame (WebCodecs)' : 'Exact frames off: faster, approximate preview while paused', 'ok', 4000); store.emit('ui', {}); } },
       { label: () => `${store.ui.hidePaths ? '☐' : '☑'} Motion paths in the viewer`, action: () => store.setUI({ hidePaths: !store.ui.hidePaths }) },
       { label: () => `${store.ui.audioScrub === false ? '☐' : '☑'} Audio scrubbing`, act: 'audioScrub', action: () => runAction('audioScrub') },
-      '-', { label: 'Keyboard shortcuts…', act: 'help', action: shortcutsDialog }, { label: 'Check for updates…', action: () => checkForUpdates(true) }, { label: 'About FluxCut', action: aboutDialog },
+      '-', { label: 'Keyboard shortcuts…', act: 'help', action: shortcutsDialog }, { label: 'Check for updates…', action: () => checkForUpdates(true) }, { label: 'Device check…', action: deviceDialog }, { label: 'About FluxCut', action: aboutDialog },
     ]),
     menu('Window', [
       { label: 'Source monitor', act: 'sourceMonitor', action: () => runAction('sourceMonitor') },

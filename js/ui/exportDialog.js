@@ -8,6 +8,7 @@ import { rootProject } from '../core/compound.js';
 import { LOUDNESS_TARGETS, normalizeLoudness } from '../engine/loudness.js';
 import { exportVideo, exportStill, exportGif, exportImageSequence, exportAudio, pickSaveFile, canWebCodecs, canSaveToDisk, canSaveToFolder, codecSupported, resolveCodec, VIDEO_CODECS, QUALITY, suggestBitrate } from '../engine/export.js';
 import { gpuAvailable } from '../engine/gl.js';
+import { deviceProfile, estimateExport, TIERS } from './deviceCheck.js';
 import { toast, modal, selectEl, checkbox } from './common.js';
 
 export const EXPORT_PRESETS = {
@@ -66,6 +67,11 @@ export function exportDialog(initialTab = 'video') {
   const num = (value, onChange, { min, max, step = 1, width = '80px' } = {}) => { const i = h('input', { type: 'number', value, min, max, step, style: { width } }); i.addEventListener('change', () => onChange(Number(i.value) || 0)); i.addEventListener('keydown', (e) => e.stopPropagation()); return i; };
   const set = (k, v, rerender = true) => { st[k] = v; if (rerender) render(); };
   const codecsFor = (fmt) => Object.fromEntries(Object.entries(VIDEO_CODECS).filter(([, c]) => c.containers.includes(fmt)).map(([k, c]) => [k, c.name + (support[k] === false ? ' — not supported here' : '')]));
+  const tooBig = (w, hh) => !!deviceProfile() && w * hh > deviceProfile().maxCanvasPx;
+  const recMax = () => TIERS[deviceProfile()?.tier]?.maxExport || 4320;
+  const recLabel = () => (recMax() >= 4320 ? '8K' : recMax() >= 2160 ? '4K' : '1080p');
+  const overRec = (w, hh) => !!deviceProfile() && Math.min(w, hh) > recMax();
+  const fmtDur = (s) => (s < 60 ? `${Math.max(1, Math.round(s))} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
   const isDefault = () => (st.format === 'mp4' && st.codec === 'h264') || (st.format === 'webm' && st.codec === 'vp9');
   /** The codec the file will really use (the default switches to AV1/VP9 above H.264's limit). */
   const effCodec = () => (isDefault() && support[st.codec] === false && st.resolved ? st.resolved : st.codec);
@@ -97,7 +103,8 @@ export function exportDialog(initialTab = 'video') {
       fld('Bitrate (Mbps)', num(st.mbps || '', (v) => { st.mbps = v; render(); }, { min: 0.2, max: 300, step: 0.5 }), `blank = from quality (${(suggestBitrate(w, hh, Number(st.fps), st.quality, effCodec()) / 1e6).toFixed(1)})`),
       fld('Resolution', selectEl(resOpts, st.res, (v) => { st.res = v; st.preset = 'custom'; if (Number(v) >= 2160 && canSaveToDisk()) st.disk = true; render(); probe(); })),
       canWebCodecs() ? fld('Encoder', selectEl({ auto: 'Auto — graphics card when it works, otherwise CPU', cpu: 'CPU only — any computer, no graphics card needed (slower)' }, st.encoder, (v) => { st.encoder = v; st.preset = 'custom'; render(); probe(); })) : null,
-      isDefault() && support[st.codec] === false && st.resolved && st.resolved !== st.codec ? h('div.small.muted', `ℹ H.264 can't go up to ${w}×${hh} on this computer — FluxCut will save it as ${VIDEO_CODECS[st.resolved].name.split(' (')[0]} in ${st.format.toUpperCase()} instead.`) : null,
+      isDefault() && support[st.codec] === false && st.resolved && st.resolved !== st.codec ? h('div.small.muted', `ℹ H.264 can't go up to ${w}×${hh} on this device — FluxCut will save it as ${VIDEO_CODECS[st.resolved].name.split(' (')[0]} in ${st.format.toUpperCase()} instead.`) : null,
+      tooBig(w, hh) ? h('div.small.warn', `⚠ ${w}×${hh} is too big for this device's browser (max about ${Math.round(Math.sqrt(deviceProfile().maxCanvasPx * 16 / 9))}×${Math.round(Math.sqrt(deviceProfile().maxCanvasPx * 9 / 16))}). Pick 4K or smaller.`) : overRec(w, hh) ? h('div.small.muted', `ℹ Recommended on this device: up to ${recLabel()}. Larger exports work, they just take longer.`) : null,
       !gpuAvailable() ? h('div.small.muted', 'ℹ No graphics acceleration right now — effects and encoding run on the CPU. Same result, just slower.') : null,
       fld('Frame rate', selectEl(fpsOpts, st.fps, (v) => { st.fps = v; st.preset = 'custom'; render(); })),
       fld('Range', selectEl(ranges, st.range, (v) => set('range', v))),
@@ -105,7 +112,7 @@ export function exportDialog(initialTab = 'video') {
       fld('Audio', checkbox('Include mixed audio', st.audio, (v) => set('audio', v))),
       fld('Transparency', alphaOk ? checkbox('Keep transparent areas (alpha channel)', st.alpha, (v) => set('alpha', v)) : h('span.small.faint', 'Choose WebM + VP9 for a transparent video (or use Image sequence → PNG)')),
       canSaveToDisk() ? fld('Destination', checkbox('Save straight to disk (no memory limit — best for long or 4K exports)', st.disk, (v) => set('disk', v, false))) : null,
-      h('div.small.muted', `${w}×${hh} · ${st.fps} fps · ${VIDEO_CODECS[effCodec()].name.split(' (')[0]} ${mb.toFixed(1)} Mbps${st.encoder === 'cpu' ? ' · CPU encoder' : ''} · ${len.toFixed(1)}s · ≈ ${sizeMB.toFixed(1)} MB${canWebCodecs() ? ' · frame-accurate' : ' · real-time capture (this browser has no WebCodecs)'}`));
+      h('div.small.muted', `${w}×${hh} · ${st.fps} fps · ${VIDEO_CODECS[effCodec()].name.split(' (')[0]} ${mb.toFixed(1)} Mbps${st.encoder === 'cpu' ? ' · CPU encoder' : ''} · ${len.toFixed(1)}s · ≈ ${sizeMB.toFixed(1)} MB${(() => { const e = estimateExport(w, hh, Number(st.fps), len, effCodec()); return e ? ` · about ${fmtDur(e)} on this device` : ''; })()}${canWebCodecs() ? ' · frame-accurate' : ' · real-time capture (this browser has no WebCodecs)'}`));
   };
   const gifPane = () => {
     const [t0, t1] = rangeOf(st.range);
@@ -196,6 +203,7 @@ export function exportDialog(initialTab = 'video') {
       }
       default: {
         const [w, hh] = dims(st.res);
+        if (tooBig(w, hh)) throw new Error(`${w}×${hh} is too big for this device — choose 4K or smaller`);
         if (support[st.codec] === false && !(st.codec === 'h264' && !canWebCodecs()) && !(isDefault() && st.resolved)) throw new Error(`${VIDEO_CODECS[st.codec].name} can't be encoded by this browser at ${w}×${hh}${st.encoder === 'cpu' ? ' without the graphics card' : ''} — pick another codec`);
         const proj = await loudCopy(st.loud);
         const writable = st.disk ? await pickSaveFile(safe, st.format, st.format === 'mp4' ? 'video/mp4' : 'video/webm') : null;
