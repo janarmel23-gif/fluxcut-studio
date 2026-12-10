@@ -6,6 +6,7 @@ import { newProject, projectDuration, editPoints, clipEnd } from '../core/model.
 import * as ops from '../core/ops.js';
 import * as storage from '../core/storage.js';
 import { ensureRuntime, offlineAssets } from '../engine/media.js';
+import { setEnvReady } from '../engine/exprEnv.js';
 import { LOUDNESS_TARGETS, normalizeLoudness } from '../engine/loudness.js';
 import { transport } from '../engine/playback.js';
 import { audio } from '../engine/audio.js';
@@ -215,6 +216,7 @@ function buildTopbar() {
     installButton(),
     h('button.btn.primary.export-btn', { onclick: () => exportDialog(), title: 'Export (Ctrl+E)' }, '⬇ Export'));
   store.on('project', (e) => { if (e?.reset) nameEl.value = store.project.name; });
+  setEnvReady(() => store.emit('time')); // a sound's loudness is ready for expressions: redraw
   document.addEventListener('fc:project-name', () => { nameEl.value = store.project.name; });
 }
 

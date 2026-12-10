@@ -6,6 +6,7 @@
 //        transform, opacity and blend mode
 //  cpu – the Canvas renderer draws the clip into a transparent frame-sized layer; that layer is uploaded and
 //        blended. Nothing is lost while effects are ported one by one.
+import { exprScope } from '../exprEnv.js';
 import { FULLSCREEN_VS, fxShader, FX_AUX, COMPOSITE, TRANSITION, TRANSITION_CODE, PRESENT } from './wgsl.js';
 import { clipRoute, blendCode, ndcMatrix, GPU_TRANSITIONS } from './plan.js';
 import { gpuState, markBroken } from './device.js';
@@ -216,6 +217,7 @@ function cpuLayer(draw, code) {
 function readback(ctx) { presentTo(ctx, false); }
 
 function drawEntry(clip, t, env, isolated = false) {
+  exprScope(env.project, clip);
   const route = clipRoute(clip); if (route === 'skip') return;
   const code = isolated ? 0 : blendCode(clip.blend);
   if (clip.type === 'adjustment') { if (route === 'gpu') gpuAdjust(clip, t, env); else cpuAdjust(clip, t, env); return; }

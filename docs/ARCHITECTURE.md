@@ -95,6 +95,18 @@ clip pointing at its entry (loops are refused), so it renders on both renderers 
 Each timeline has its own frame size (a 16:9 cut and a 9:16 cut of the same media). `timelineProject(p, id)`
 gives any timeline for export. Old projects have no list and read as one timeline called "Main".
 
+### Expressions and title templates
+
+Any keyframeable value can carry `prop.expr`, a formula in a small language parsed by core/expr.js (no `eval`:
+a tokenizer and a precedence parser compile it to closures over a fixed list of names and functions).
+`val()` in core/keyframes.js evaluates the keyframes, then the expression through a hook installed by
+engine/exprEnv.js, which supplies `value`, `time`, `local`, `beat` (beat markers), `audio` / `bass` / `mid` /
+`high` (loudness envelopes computed once per asset from its decoded audio) and the rest. The renderers set
+the clip being drawn with `exprScope`. A broken expression falls back to the keyframed value and its message
+shows on the Inspector's "=" button. `prop.seed` keeps wiggle() / random() the same after saving.
+Title templates (core/titleTemplates.js) save selected text / shape layers with the fields to ask for each time;
+they live in localStorage and insert above the picture, stretched to the chosen length and frame size.
+
 Every edit (manual or AI) goes through `store.commit(label, fn)`. The history keeps a forward and a reverse
 patch per step, so undo and redo never copy the whole project. The renderer and audio engine only *read*
 the project; they never change it.

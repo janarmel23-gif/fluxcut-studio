@@ -14,6 +14,7 @@ import { clipGainAt, audio } from '../engine/audio.js';
 import { transport } from '../engine/playback.js';
 import { contextMenu, promptDlg, toast, modal, selectEl } from './common.js';
 import * as TL from '../core/timelines.js';
+import { templatable } from '../core/titleTemplates.js';
 import { TRANSITIONS } from '../core/defs.js';
 import { openCompound, closeCompound, makeCompound, breakApart, makeMulticam, flattenMulticam, autoSwitch, navPath, angleAt } from '../core/compound.js';
 import { targets, setTarget } from './proPanels.js';
@@ -931,6 +932,7 @@ function onContext(e) {
       { label: '↔ Smart extend start (fill the gap before)', action: () => import('./aiDialogs.js').then((m) => m.smartExtendRun(c.id, 'start')) }] : []),
     { label: 'Rename…', action: async () => { const n = await promptDlg('Clip name', c.name); if (n) store.commit('Rename clip', (p) => (p.clips[c.id].name = n)); } },
     { label: 'Label colour…', action: () => labelDialog() },
+    ...(templatable(c) ? [{ label: '⭐ Save as title template…', action: () => import('./titleTemplatesUI.js').then((m) => m.saveTitleTemplateDlg()) }] : []),
     ...(store.selectedClips.length >= 2 ? [{ label: '🎭 Make an audition (takes in one slot)', action: () => { try { let m; store.commit('Make audition', (p) => (m = makeAudition(p, store.selectedClips.map((x) => x.id)))); store.select([m.id]); toast(`Audition with ${m.takes.length} takes — Shift+Y plays the next one`, 'ok', 5000); } catch (e) { toast(e.message, 'err'); } } }] : []),
     ...(c.takes?.length ? [{ label: '🎭 Next take', key: 'Shift+Y', action: () => store.commit('Next take', (p) => nextTake(p, c.id, 1)) }, { label: '🎭 Previous take', action: () => store.commit('Previous take', (p) => nextTake(p, c.id, -1)) }, { label: '🎭 Keep this take (end audition)', action: () => store.commit('Keep take', (p) => finishAudition(p, c.id)) }] : []),
     '-', ...proItems(c),

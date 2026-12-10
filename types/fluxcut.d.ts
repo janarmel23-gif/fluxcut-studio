@@ -23,6 +23,8 @@ export interface AnimProp {
   k: Keyframe[];
   /** expression evaluated after the keyframes (core/expr.js); `value` is the keyframed value */
   expr?: string | null;
+  /** seed for wiggle() / random() in the expression, saved so the motion is the same every time */
+  seed?: number;
 }
 
 // ── effects & color ─────────────────────────────────────────────────

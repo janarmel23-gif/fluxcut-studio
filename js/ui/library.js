@@ -6,6 +6,7 @@ import { EFFECT_DEFS, TRANSITIONS, TRANSITION_GROUPS, TEXT_PRESETS, LUT_PRESETS,
 import { transitionCard, effectCard, filterCard } from './fxPreview.js';
 import { openThemePicker, themeLibraryCards } from './themePicker.js';
 import { stickerLibrary } from './stickerPicker.js';
+import { titleTemplatesList } from './titleTemplatesUI.js';
 import { newEffect } from '../core/model.js';
 import * as ops from '../core/ops.js';
 import { section, toast } from './common.js';
@@ -31,6 +32,7 @@ export function initLibrary(el) {
   let txt = textSect(); body.appendChild(txt);
   store.on('project', () => { const s = store.project.settings; const k = s.width + 'x' + s.height; if (k !== txt._k) { const n = textSect(); n._k = k; txt.replaceWith(n); txt = n; } });
   txt._k = store.project.settings.width + 'x' + store.project.settings.height;
+  body.appendChild(section('⭐ My title templates', titleTemplatesList(), { key: 'lib-my-titles' }));
 
   const themeSect = () => section('🎨 Themes & backgrounds', [
     h('button.btn.primary.txt-open', { onclick: openThemePicker, title: 'Bigger previews, and type your own title' }, '🎨 Open themes… (type your title)'),

@@ -2,6 +2,7 @@
 import { h, clamp, round } from '../core/util.js';
 import { store } from '../core/store.js';
 import { val, setVal, isAnimated, toggleAnimation, keyAt, addKey, removeKeyAt, nextKeyTime, prevKeyTime } from '../core/keyframes.js';
+import { exprScope, exprErrors } from '../engine/exprEnv.js';
 
 export function toast(msg, kind = '', ms = 3200) {
   const el = h('div.toast' + (kind ? '.' + kind : ''), msg);
@@ -88,7 +89,8 @@ export function propRow(ref, spec, refreshers) {
   const prev = h('button.ibtn', { title: 'Previous keyframe' }, '◀');
   const dia = h('button.ibtn.kf-dia', { title: 'Add/remove keyframe' }, '◆');
   const next = h('button.ibtn', { title: 'Next keyframe' }, '▶');
-  const row = h('div.prop', sw, lab, rng, num, h('div.kf', prev, dia, next));
+  const ex = timelineRef(ref) || ref.docId ? null : h('button.ibtn.expr-btn', { title: 'Expression: drive this value with a formula (wiggle, follow the music, pulse to the beat…)', onclick: () => import('./exprUI.js').then((m) => m.exprDialog(ref, label)) }, '=');
+  const row = h('div.prop', sw, lab, rng, num, h('div.kf', prev, dia, next, ex));
   const P = () => propOf(store.project, ref);
   const T = () => localTime(store.project, ref);
   const set = (v, label2) => {
@@ -118,7 +120,9 @@ export function propRow(ref, spec, refreshers) {
   lab.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!timelineRef(ref)) store.setUI({ graphProp: { ...ref, label, min, max } }); });
   const refresh = () => {
     const pr = P(); if (!pr) return;
+    if (pr.expr) exprScope(store.project, ownerOf(store.project, ref));
     const v = val(pr, T());
+    if (ex) { ex.classList.toggle('on', !!pr.expr); const err = pr.expr && exprErrors.get(pr); ex.classList.toggle('err', !!err); ex.title = pr.expr ? `Expression: ${pr.expr}${err ? `\n⚠ ${err}` : ''}\n(click to edit)` : 'Expression: drive this value with a formula (wiggle, follow the music, pulse to the beat…)'; }
     if (document.activeElement !== num) num.value = round(v, step < 1 ? 2 : 0);
     if (document.activeElement !== rng || !store.inGesture) rng.value = v;
     const anim = isAnimated(pr);

@@ -36,9 +36,20 @@ export function keyBz(key) {
   return EASES[key.ease] || EASES.linear;
 }
 
-/** Evaluate a property (number, or animatable object) at local time t. */
+/** @type {((prop: any, t: number, base: number) => number) | null} */
+let exprHook = null;
+/** Expressions (core/expr.js) are evaluated through this hook, installed by engine/exprEnv.js. */
+export const setExprHook = (fn) => { exprHook = fn; };
+/** Evaluate a property (number, or animatable object) at local time t, expression included. */
 /** @param {AnimProp} prop @param {number} t @returns {number} */
 export function val(prop, t) {
+  if (prop == null) return 0;
+  if (typeof prop !== 'object') return prop;
+  if (prop.expr && exprHook) return exprHook(prop, t, baseVal(prop, t));
+  return baseVal(prop, t);
+}
+/** The keyframed value only (no expression). @param {AnimProp} prop @param {number} t @returns {number} */
+export function baseVal(prop, t) {
   if (prop == null) return 0;
   if (typeof prop !== 'object') return prop;
   const k = prop.k;

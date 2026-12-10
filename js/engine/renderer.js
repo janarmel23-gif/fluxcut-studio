@@ -18,6 +18,7 @@ import { peekFrame, frameDuration } from './frames.js';
 import { interpolate } from './interp.js';
 import { applyMasks, hasMasks } from './masks.js';
 import { hasGrade, applyGradeCanvas } from './grade.js';
+import { exprScope } from './exprEnv.js';
 
 export const evalParams = (fx, local) => { const o = {}; for (const [k, p] of Object.entries(fx.params)) o[k] = val(p, local); return o; };
 
@@ -400,6 +401,7 @@ export function prepareClip(clip, t, env) {
 }
 
 export function drawClip(ctx, clip, t, env, isolated = false) {
+  exprScope(env.project, clip);
   if (clip.type === 'adjustment') { drawAdjustment(ctx, clip, t - clip.start, env); return; }
   if (!env.noMatte && clip.effects.length && (env.matteDepth || 0) < 2) {
     const tm = clip.effects.find((f) => f.enabled && f.type === 'trackMatte' && f.data?.track);
