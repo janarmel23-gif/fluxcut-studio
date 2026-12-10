@@ -17,11 +17,20 @@ import { bindPreviewScale, reportFrame, markPreviewManual } from './deviceCheck.
 let stage, out, ovl, octx, tcEl, durEl, playBtn, shuttleEl, emptyEl, zoomSel;
 let pan = { x: 0, y: 0 }, disp = { s: 1, ox: 0, oy: 0 }, gizmoDrag = null;
 
+const START_FORMATS = [
+  ['YouTube', '16:9 video', '16:9', '▶', 'import'], ['Shorts · Reels · TikTok', '9:16 vertical', '9:16', '📱', 'import'],
+  ['Square post', '1:1', '1:1', '◼', 'import'], ['Slideshow', 'photos + music', '16:9', '🖼', 'photos'], ['Screen recording', 'tutorial / demo', '16:9', '🖥', 'record'],
+];
 export function initViewer(el) {
   out = h('canvas.out'); ovl = h('canvas.ovl'); octx = ovl.getContext('2d');
   emptyEl = h('div.viewer-empty',
     h('div', { style: { fontSize: '40px' } }, '🎬'), h('h2', 'Start your edit'),
-    h('div.muted', 'Drop videos, photos or music anywhere — or let AI build a first cut.'),
+    h('div.muted', 'What are you making? Pick a format — or just drop videos, photos or music anywhere.'),
+    h('div.start-formats', START_FORMATS.map(([name, sub, aspect, ic, next]) => h('button.start-fmt', { title: `${name}: ${sub}`, onclick: () => {
+      if (store.project.settings.aspect !== aspect) { const [w, hh] = ASPECTS[aspect]; store.commit(`Format: ${name}`, (p) => { p.settings.aspect = aspect; p.settings.width = w; p.settings.height = hh; }); }
+      document.dispatchEvent(next === 'record' ? new CustomEvent('fc:record', { detail: { kind: 'screen' } }) : new CustomEvent('fc:import'));
+      toast(next === 'photos' ? `${name}: choose your photos — each one shows for 5 s (change it in the Inspector)` : `${name} · ${aspect}`);
+    } }, h('div.ic', { style: { aspectRatio: aspect.replace(':', '/') } }, ic), h('b', name), h('span', sub)))),
     h('div.row', { style: { marginTop: '6px' } },
       h('button.btn.primary', { onclick: () => document.dispatchEvent(new CustomEvent('fc:import')) }, '⬆ Import media'),
       h('button.btn', { onclick: () => document.dispatchEvent(new CustomEvent('fc:add-text')) }, '𝐓 Add text'),

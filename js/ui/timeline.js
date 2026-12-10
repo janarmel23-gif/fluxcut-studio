@@ -40,26 +40,30 @@ function trackLayout() {
 export function initTimeline(el) {
   root = el;
   const bar = h('div.tl-bar',
-    h('div.grp', TOOLS.map(([id, ic, tip]) => (toolBtns[id] = h('button.ibtn', { title: tip, onclick: () => store.setUI({ tool: id }) }, ic)))),
+    h('div.grp', TOOLS.map(([id, ic, tip]) => (toolBtns[id] = h('button.ibtn' + (['roll', 'slip', 'slide', 'hand'].includes(id) ? '.pro-only' : ''), { title: tip, onclick: () => store.setUI({ tool: id }) }, ic)))),
+    h('div.grp.simple-only',
+      h('button.btn.small.big-act', { title: 'Make royalty-free music that fits your video', onclick: () => document.dispatchEvent(new CustomEvent('fc:command', { detail: 'add upbeat music ' })) }, '🎵 Music'),
+      h('button.btn.small.big-act', { title: 'Automatic captions from the speech', onclick: () => document.dispatchEvent(new CustomEvent('fc:command', { detail: 'add captions' })) }, '💬 Captions'),
+      h('button.btn.small.big-act', { title: 'Effects, transitions, filters and looks: drag one onto a clip', onclick: () => { document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'library' })); setTimeout(() => [...document.querySelectorAll('.tab-body:not(.hidden) .sect > .hd')].find((e) => /^▼?\s*Effects \(/.test(e.textContent))?.scrollIntoView({ block: 'start' }), 80); } }, '✨ Effects')),
     h('div.grp',
       h('button.ibtn', { title: 'Split at playhead (Ctrl+K)', onclick: () => ops.splitAt() }, '⫼'),
       h('button.ibtn', { title: 'Ripple delete (Shift+Del)', onclick: () => ops.deleteSelected(true) }, '⌫'),
       h('button.ibtn', { title: 'Detach audio (Ctrl+Shift+D)', onclick: () => { const n = ops.detachAudio(); toast(n ? `Detached audio from ${n} clip(s)` : 'Select a video clip with audio'); } }, '🔊↧'),
-      h('button.ibtn', { title: 'Link / unlink (Ctrl+L)', onclick: () => ops.toggleLink() }, '🔗'),
-      h('button.ibtn', { title: 'Group (Ctrl+G)', onclick: () => ops.group() }, '▣'),
+      h('button.ibtn.pro-only', { title: 'Link / unlink (Ctrl+L)', onclick: () => ops.toggleLink() }, '🔗'),
+      h('button.ibtn.pro-only', { title: 'Group (Ctrl+G)', onclick: () => ops.group() }, '▣'),
       h('button.ibtn', { title: 'Add marker (M)', onclick: () => ops.addMarker() }, '◆')),
     h('div.grp',
       (toggles.snapping = h('button.ibtn', { title: 'Snapping (S)', onclick: () => store.setUI({ snapping: !store.ui.snapping }) }, '🧲')),
-      (toggles.magnetic = h('button.ibtn', { title: 'Magnetic timeline: close gaps automatically', onclick: () => store.setUI({ magnetic: !store.ui.magnetic }) }, '⇶')),
-      (toggles.linkedSelection = h('button.ibtn', { title: 'Linked selection', onclick: () => store.setUI({ linkedSelection: !store.ui.linkedSelection }) }, '⛓')),
-      (toggles.showEnvelopes = h('button.ibtn', { title: 'Show volume envelopes / keyframes', onclick: () => store.setUI({ showEnvelopes: !store.ui.showEnvelopes }) }, '〰'))),
+      (toggles.magnetic = h('button.ibtn.pro-only', { title: 'Magnetic timeline: close gaps automatically', onclick: () => store.setUI({ magnetic: !store.ui.magnetic }) }, '⇶')),
+      (toggles.linkedSelection = h('button.ibtn.pro-only', { title: 'Linked selection', onclick: () => store.setUI({ linkedSelection: !store.ui.linkedSelection }) }, '⛓')),
+      (toggles.showEnvelopes = h('button.ibtn.pro-only', { title: 'Show volume envelopes / keyframes', onclick: () => store.setUI({ showEnvelopes: !store.ui.showEnvelopes }) }, '〰'))),
     h('div.grp',
       h('button.btn.small.primary.add-text-btn', { title: 'Add text: see every style before you insert it (T)', onclick: openTextPicker }, '𝐓 Add text'),
       h('button.btn.small.add-sticker-btn', { title: 'Stickers: hundreds of moving emoji stickers in groups (Christmas, love, celebrate, reactions…)', onclick: openStickerPicker }, '😊 Stickers'),
       h('button.btn.small.add-theme-btn', { title: 'Themes & backgrounds: Christmas, birthday, wedding and more, as a background, overlay or title card', onclick: openThemePicker }, '🎨 Themes'),
       h('button.ibtn', { title: 'Add video track', onclick: () => ops.addTrack('video') }, '+V'),
       h('button.ibtn', { title: 'Add an empty text track (a new row). To add words, use 𝐓 Add text', onclick: () => ops.addTrack('text') }, '+T'),
-      h('button.ibtn', { title: 'Add adjustment track', onclick: () => ops.addTrack('adjustment') }, '+FX'),
+      h('button.ibtn.pro-only', { title: 'Add adjustment track', onclick: () => ops.addTrack('adjustment') }, '+FX'),
       h('button.ibtn', { title: 'Add audio track', onclick: () => ops.addTrack('audio') }, '+A')),
     h('div', { style: { flex: 1 } }),
     h('div.grp.row', h('span.faint.small', 'Zoom'),
@@ -262,6 +266,12 @@ function drawNow() {
   }
   if (dropHint && dropHint.row) { ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.strokeRect(tx(dropHint.t), dropHint.row.y + 2, 80, dropHint.row.h - 5); ctx.setLineDash([]); }
   ctx.restore();
+  if (!Object.keys(p.clips).length) { // empty state: say what to do
+    ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(200,200,220,0.38)'; ctx.font = '600 15px Inter';
+    const cy = RULER + Math.min(hgt - RULER, 260) / 2;
+    ctx.fillText('Drag videos, photos or music here', w / 2, cy - 10); ctx.font = '12px Inter'; ctx.fillStyle = 'rgba(200,200,220,0.3)';
+    ctx.fillText('or drop files anywhere in the window · ✨ Ctrl+J to ask for anything', w / 2, cy + 12); ctx.restore();
+  }
   drawRuler(w);
   if (marquee) { ctx.fillStyle = 'rgba(139,124,246,0.12)'; ctx.strokeStyle = '#8b7cf6'; ctx.lineWidth = 1; const r = norm(marquee); ctx.fillRect(r.x, r.y, r.w, r.h); ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h); }
   if (snapLine != null) { ctx.fillStyle = '#facc15'; ctx.fillRect(tx(snapLine) - 0.5, RULER, 1, hgt); }

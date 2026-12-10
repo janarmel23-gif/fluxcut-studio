@@ -3,6 +3,7 @@ import { h } from '../core/util.js';
 import { toast, confirmDlg } from './common.js';
 import { runCommand, suggest, parseCommand } from '../ai/command.js';
 import { offlineOnly } from '../ai/offline.js';
+import { searchAll } from './searchAll.js';
 
 const HIST = 'fluxcut.cmdHistory';
 const history = () => { try { return JSON.parse(localStorage.getItem(HIST) || '[]'); } catch { return []; } };
@@ -13,7 +14,7 @@ let open = null, busy = false;
 export function openCommandBar(initial = '') {
   if (open) { open.input.focus(); if (initial) { open.input.value = initial; open.refresh(); } return; }
   let idx = -1, items = [];
-  const input = h('input.cb-input', { type: 'text', placeholder: `Tell the AI what to do… e.g. “${EXAMPLES[Math.floor(Math.random() * EXAMPLES.length)]}”`, autocomplete: 'off', spellcheck: false, enterkeyhint: 'go' });
+  const input = h('input.cb-input', { type: 'text', placeholder: `Search any command or effect, or tell the AI what to do… e.g. “${EXAMPLES[Math.floor(Math.random() * EXAMPLES.length)]}”`, autocomplete: 'off', spellcheck: false, enterkeyhint: 'go' });
   const list = h('div.cb-list'), logEl = h('div.cb-log.hidden'), bar = h('i'), prog = h('div.progress.cb-prog.hidden', bar);
   const runBtn = h('button.btn.ai', { onclick: () => go() }, 'Run');
   const foot = h('div.cb-foot', h('span', `🔒 Runs on this device · no account or subscription${offlineOnly() ? ' · offline-only mode on' : ''}`), h('span.grow'), h('span.only-desktop', 'Enter run · ↑↓ pick · Esc close'));
@@ -27,9 +28,18 @@ export function openCommandBar(initial = '') {
     const plan = steps.length ? h('div.cb-plan', steps.map((s) => h('span.cb-step' + (s.cmd ? '' : '.bad'), s.cmd ? s.cmd.title : `? ${s.raw}`))) : null;
     if (plan) list.appendChild(plan);
     const hist = t ? [] : history().slice(0, 5).map((x) => ({ example: x, title: 'Recent' }));
-    items = [...hist, ...suggest(t, t ? 6 : 10)];
-    items.forEach((it, i) => list.appendChild(h('div.cb-item', { onmousedown: (e) => { e.preventDefault(); input.value = it.example; refresh(); input.focus(); }, onmouseenter: () => mark(i) }, h('b', it.example), h('span', it.title))));
+    // "search everything": commands, effects, transitions, filters and looks you can run straight away
+    const found = searchAll(t, steps.some((s) => s.cmd) ? 4 : 7).map((x) => ({ ...x, direct: true }));
+    items = [...found, ...hist, ...suggest(t, t ? 5 : 10)];
+    let k = 0;
+    if (found.length) list.appendChild(h('div.cb-sec', 'Run now'));
+    items.forEach((it, i) => {
+      if (it.direct) { list.appendChild(h('div.cb-item.direct', { onmousedown: (e) => { e.preventDefault(); runDirect(it); }, onmouseenter: () => mark(i) }, h('b', it.label), h('span', it.where), h('span.cb-kind', it.kind))); k++; return; }
+      if (i === k && found.length) list.appendChild(h('div.cb-sec', t ? 'Ask the AI' : 'Try'));
+      list.appendChild(h('div.cb-item', { onmousedown: (e) => { e.preventDefault(); input.value = it.example; refresh(); input.focus(); }, onmouseenter: () => mark(i) }, h('b', it.example), h('span', it.title)));
+    });
   }
+  const runDirect = (it) => { close(); try { it.run(); } catch (e) { toast(e.message, 'err'); } };
   const mark = (i) => { idx = i; [...list.querySelectorAll('.cb-item')].forEach((el, k) => el.classList.toggle('on', k === i)); };
   async function go() {
     const t = input.value.trim(); if (!t || busy) return;
@@ -49,8 +59,8 @@ export function openCommandBar(initial = '') {
     const n = list.querySelectorAll('.cb-item').length;
     if (e.key === 'ArrowDown' && n) { e.preventDefault(); mark((idx + 1) % n); }
     else if (e.key === 'ArrowUp' && n) { e.preventDefault(); mark((idx - 1 + n) % n); }
-    else if (e.key === 'Tab' && n) { e.preventDefault(); input.value = items[Math.max(0, idx)].example; refresh(); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (idx >= 0 && items[idx] && items[idx].example !== input.value) { input.value = items[idx].example; refresh(); } else go(); }
+    else if (e.key === 'Tab' && n) { e.preventDefault(); const it = items[Math.max(0, idx)]; if (!it.direct) { input.value = it.example; refresh(); } }
+    else if (e.key === 'Enter') { e.preventDefault(); if (idx >= 0 && items[idx]?.direct) runDirect(items[idx]); else if (!parseCommand(input.value.trim()).some((s) => s.cmd) && items[0]?.direct && idx < 0) runDirect(items[0]); else if (idx >= 0 && items[idx] && items[idx].example !== input.value) { input.value = items[idx].example; refresh(); } else go(); }
     e.stopPropagation();
   };
   input.addEventListener('input', refresh);

@@ -12,7 +12,7 @@ export function initGraph(el) {
   easeBar = h('span.row', ['linear', 'easeIn', 'easeOut', 'easeInOut', 'backOut', 'hold'].map((e) => h('button.btn.small', { title: `Set outgoing interpolation: ${e}`, onclick: () => setEase(e) }, { linear: '╱', easeIn: '⌒in', easeOut: 'out⌒', easeInOut: 'S', backOut: '↷', hold: '⊓' }[e])));
   const collapse = h('button.ibtn', { title: 'Collapse', onclick: () => { root.classList.toggle('collapsed'); collapse.textContent = root.classList.contains('collapsed') ? '▴' : '▾'; requestAnimationFrame(resize); } }, '▾');
   cv = h('canvas'); ctx = cv.getContext('2d');
-  root = h('div#graph.collapsed', h('div.ghd', h('b', '📈'), title, easeBar, modeBtn, collapse), cv);
+  root = h('div#graph.collapsed.pro-only', h('div.ghd', h('b', '📈'), title, easeBar, modeBtn, collapse), cv);
   collapse.textContent = '▴';
   el.appendChild(root);
   new ResizeObserver(resize).observe(cv);

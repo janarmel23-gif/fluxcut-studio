@@ -44,6 +44,8 @@ import { initShortcuts, shortcutsDialog, keyOf, runAction } from './shortcuts.js
 import { makeCompound, makeMulticam, closeCompound, navPath, cutToAngle } from '../core/compound.js';
 import { setExactFrames, exactFramesOn } from '../engine/frames.js';
 import { initProjectRail, toggleRail } from './projectRail.js';
+import { initPrefs, applyPrefs, isSimple, setMode, theme, setTheme } from './prefs.js';
+import { registerCommand } from './menuRegistry.js';
 import { initProjects, openProjects, newProjectDlg, saveToPC, openFromPC, pcLink, unlinkPC, canPickFiles, renderRecents } from './projects.js';
 const pro = () => import('./proPanels.js');
 const insp = () => import('./inspectorPro.js');
@@ -57,6 +59,7 @@ let pcEl, saveEl, nameEl, leftTabs = {}, rightPanes = {}, wsBtns = {};
 
 export function initApp() {
   buildTopbar();
+  applyPrefs();
   buildLeft();
   buildRight();
   initViewer(document.getElementById('viewer'));
@@ -86,14 +89,24 @@ export function initApp() {
 
 // ── top bar ──────────────────────────────────────────────────────────
 function menu(label, items) {
-  // items: { label (text or () => text), act (shortcut action id → live key hint), key, action } or '-'
-  const rows = items.map((it) => {
+  // items: { label (text or () => text), act (shortcut action id → live key hint), key, action, pro (hidden in Simple mode) }
+  //        { label, sub: [items] } (a submenu) or '-'
+  const close = () => m.classList.remove('open');
+  const plain = (l) => String(typeof l === 'function' ? l() : l).replace(/^[☑☐]\s*/, '');
+  const rowsOf = (list, path) => list.map((it) => {
     if (it === '-') return h('div.sep');
+    if (it.sub) {
+      const subRows = rowsOf(it.sub, `${path} › ${it.label}`);
+      const row = h('div.item.has-sub' + (it.pro ? '.pro-only' : ''), h('span', it.label), h('span.sub-arrow', '▸'), h('div.drop.sub', subRows));
+      row._sync = () => subRows.forEach((r) => r._sync?.()); return row;
+    }
     const kb = h('kbd'), lab = h('span');
-    const row = h('div.item', { onclick: () => { m.classList.remove('open'); it.action(); } }, lab, kb);
+    const row = h('div.item' + (it.pro ? '.pro-only' : ''), { onclick: (e) => { e.stopPropagation(); close(); it.action(); } }, lab, kb);
     row._sync = () => { lab.textContent = typeof it.label === 'function' ? it.label() : it.label; const k = it.act ? keyOf(it.act) : it.key || ''; kb.textContent = k; kb.style.display = k ? '' : 'none'; };
+    if (!it.noSearch) registerCommand(`${path} › ${plain(it.label)}`, it.action, { pro: !!it.pro, act: it.act });
     row._sync(); return row;
   });
+  const rows = rowsOf(items, label);
   const drop = h('div.drop', rows);
   const m = h('div.menu', h('button', { onclick: (e) => { e.stopPropagation(); const was = m.classList.contains('open'); document.querySelectorAll('.menu.open').forEach((x) => x.classList.remove('open')); if (!was) { rows.forEach((r) => r._sync?.()); m.classList.add('open'); } } }, label), drop);
   return m;
@@ -111,12 +124,12 @@ function buildTopbar() {
     h('div.logo', { title: 'FluxCut Studio · Created by: Jan Armel J. Ajeno' }, h('img', { src: 'assets/icon.svg', alt: '' }), h('span.logo-txt', h('span', h('b', 'FluxCut'), ' Studio'), h('small.credit', 'Created by: Jan Armel J. Ajeno'))),
     menu('File', [
       { label: 'New project…', act: 'newProject', action: newProjectDlg },
-      { label: 'Projects (recent · rename · delete)…', act: 'open', action: openProjects },
+      { label: 'Projects…', act: 'open', action: openProjects },
       { label: 'Save', act: 'save', action: () => saveAll() },
-      '-', { label: () => (canPickFiles() ? '💾 Save to PC…' : '💾 Download project file…'), action: () => saveToPC() },
-      { label: '💾 Save to PC as…', action: () => saveToPC({ as: true }) },
-      { label: '📂 Open from PC…', action: () => openFromPC() },
-      { label: 'Stop saving this project to its PC file', action: () => unlinkPC() },
+      '-', { label: () => (canPickFiles() ? 'Save to PC…' : 'Download project file…'), action: () => saveToPC() },
+      { label: 'Save to PC as…', action: () => saveToPC({ as: true }) },
+      { label: 'Open from PC…', action: () => openFromPC() },
+      { label: 'Stop saving this project to its PC file', action: () => unlinkPC(), pro: true },
       '-', { label: 'Import media…', act: 'import', action: openImportDialog },
       { label: 'Load demo media', action: loadDemo },
       '-', { label: 'Brand kit…', action: brandKitDialog },
@@ -125,29 +138,28 @@ function buildTopbar() {
       '-', { label: 'Export video / image…', act: 'export', action: () => exportDialog() },
       { label: 'Export GIF / image sequence…', action: () => exportDialog('gif') },
       { label: 'Export audio only (WAV / M4A)…', action: () => exportDialog('audio') },
-      { label: 'Export to Premiere / Resolve / FCP (XML · OTIO · EDL)…', action: () => exportDialog('xml') },
-      { label: 'Import timeline from Premiere / Resolve / FCP (XML · OTIO · EDL)…', action: () => import('./importTimeline.js').then((m) => m.importTimelineDialog()) },
+      { label: 'Export timeline for Premiere / Resolve / FCP…', action: () => exportDialog('xml'), pro: true },
+      { label: 'Import timeline from Premiere / Resolve / FCP…', pro: true, action: () => import('./importTimeline.js').then((m) => m.importTimelineDialog()) },
       '-', { label: 'Install app on this device…', action: installApp },
     ]),
     menu('Edit', [
       { label: 'Undo', act: 'undo', action: () => store.undo() }, { label: 'Redo', act: 'redo', action: () => store.redo() },
       { label: 'History…', action: historyDialog },
       '-', { label: 'Cut', act: 'cut', action: ops.cut }, { label: 'Copy', act: 'copy', action: ops.copy }, { label: 'Paste', act: 'paste', action: () => ops.paste() },
-      { label: 'Paste attributes', act: 'pasteAttr', action: ops.pasteAttributes }, { label: 'Duplicate', act: 'duplicate', action: ops.duplicate },
+      { label: 'Paste attributes', act: 'pasteAttr', action: ops.pasteAttributes, pro: true }, { label: 'Duplicate', act: 'duplicate', action: ops.duplicate },
       '-', { label: 'Select all', act: 'selectAll', action: ops.selectAll }, { label: 'Delete', act: 'delete', action: () => ops.deleteSelected(false) }, { label: 'Ripple delete', act: 'rippleDelete', action: () => ops.deleteSelected(true) },
-      '-', { label: 'Keyboard shortcuts (Premiere / Resolve / FCP keys)…', act: 'help', action: shortcutsDialog },
     ]),
     menu('Clip', [
       { label: 'Split at playhead', act: 'split', action: () => ops.splitAt() }, { label: 'Split all tracks', act: 'splitAll', action: () => ops.splitAt(store.ui.time, true) },
       { label: 'Detach audio', act: 'detach', action: () => toast(ops.detachAudio() ? 'Audio detached' : 'Select a video clip with audio') },
-      { label: 'Link / Unlink', act: 'link', action: ops.toggleLink }, { label: 'Group', act: 'group', action: ops.group }, { label: 'Ungroup', act: 'ungroup', action: ops.ungroup },
-      '-', { label: 'Nest into compound clip', act: 'nest', action: () => tryRun(() => makeCompound()) },
-      { label: 'Create multicam clip from selection', action: () => tryRun(() => makeMulticam()) },
-      { label: 'Open in source monitor (match frame)', act: 'matchFrame', action: () => runAction('matchFrame') },
-      { label: 'Parent to… / unparent', act: 'parent', action: () => runAction('parent') },
-      { label: 'Add null object', action: () => pro().then((m) => { const id = m.createNull(); store.select([id]); toast('Null object added — parent clips to it from the Inspector', 'ok'); }) },
+      { label: 'Link / Unlink', act: 'link', action: ops.toggleLink, pro: true }, { label: 'Group', act: 'group', action: ops.group }, { label: 'Ungroup', act: 'ungroup', action: ops.ungroup },
+      '-', { label: 'Nest into compound clip', act: 'nest', action: () => tryRun(() => makeCompound()), pro: true },
+      { label: 'Create multicam clip from selection', action: () => tryRun(() => makeMulticam()), pro: true },
+      { label: 'Open in source monitor (match frame)', act: 'matchFrame', action: () => runAction('matchFrame'), pro: true },
+      { label: 'Parent to… / unparent', act: 'parent', action: () => runAction('parent'), pro: true },
+      { label: 'Add null object', pro: true, action: () => pro().then((m) => { const id = m.createNull(); store.select([id]); toast('Null object added — parent clips to it from the Inspector', 'ok'); }) },
       '-', { label: 'Draw pen mask', act: 'pen', action: () => runAction('pen') },
-      { label: 'Track matte from the track above', action: () => { const c = store.primaryClip; if (!c) return toast('Select a clip first'); ops.addEffect('trackMatte', [c.id]); store.commit('Track matte', (p) => { const cl = p.clips[c.id], f = cl.effects.at(-1), i = p.tracks.findIndex((t) => t.id === cl.trackId); f.data.track = p.tracks.slice(0, i).reverse().find((t) => t.kind !== 'audio')?.id || null; }); toast('Track matte added — set the matte track in the Inspector', 'ok'); } },
+      { label: 'Track matte from the track above', pro: true, action: () => { const c = store.primaryClip; if (!c) return toast('Select a clip first'); ops.addEffect('trackMatte', [c.id]); store.commit('Track matte', (p) => { const cl = p.clips[c.id], f = cl.effects.at(-1), i = p.tracks.findIndex((t) => t.id === cl.trackId); f.data.track = p.tracks.slice(0, i).reverse().find((t) => t.kind !== 'audio')?.id || null; }); toast('Track matte added — set the matte track in the Inspector', 'ok'); } },
       '-', { label: 'Add text…', act: 'addText', action: openTextPicker }, { label: 'Themes & backgrounds…', action: openThemePicker }, { label: 'Stickers…', action: openStickerPicker }, { label: 'Add plain title', action: () => insertText('title') }, { label: 'Add adjustment layer', action: () => ops.addGenerated('adjustment') },
       { label: 'Ken Burns on selection', action: () => ops.kenBurns() }, { label: 'Freeze frame → Image Studio', act: 'freeze', action: () => freezeFrame(captureFrame) },
       '-', { label: 'Add marker', act: 'marker', action: () => ops.addMarker() }, { label: 'Marker list…', act: 'markers', action: () => pro().then((m) => m.openMarkers()) }, { label: 'Set In', act: 'markIn', action: () => ops.setInOut('in') }, { label: 'Set Out', act: 'markOut', action: () => ops.setInOut('out') },
@@ -156,51 +168,43 @@ function buildTopbar() {
       { label: 'Zoom timeline in', act: 'zoomIn', action: () => zoom(1.4) }, { label: 'Zoom timeline out', act: 'zoomOut', action: () => zoom(1 / 1.4) }, { label: 'Zoom to fit', act: 'zoomFit', action: zoomFit },
       { label: 'Toggle safe zones', act: 'safeZones', action: () => store.setUI({ safeZones: !store.ui.safeZones }) },
       { label: () => `${store.ui.compare ? '☑' : '☐'} Before / after compare (split)`, act: 'compare', action: () => runAction('compare') },
-      '-', { label: () => `${exactFramesOn() ? '☑' : '☐'} Exact frames (frame-accurate preview)`, action: () => { setExactFrames(!exactFramesOn()); toast(exactFramesOn() ? 'Exact frames on: the preview decodes the precise frame (WebCodecs)' : 'Exact frames off: faster, approximate preview while paused', 'ok', 4000); store.emit('ui', {}); } },
-      { label: () => `${store.ui.hidePaths ? '☐' : '☑'} Motion paths in the viewer`, action: () => store.setUI({ hidePaths: !store.ui.hidePaths }) },
-      { label: () => `${store.ui.audioScrub === false ? '☐' : '☑'} Audio scrubbing`, act: 'audioScrub', action: () => runAction('audioScrub') },
-      '-', { label: 'Keyboard shortcuts…', act: 'help', action: shortcutsDialog }, { label: 'Check for updates…', action: () => checkForUpdates(true) }, { label: 'Device check…', action: deviceDialog }, { label: 'About FluxCut', action: aboutDialog },
+      '-', { label: () => `${isSimple() ? '☑' : '☐'} Simple mode (hide pro tools)`, action: () => toggleMode() },
+      { label: 'Theme', sub: [{ label: () => `${theme() === 'dark' ? '☑' : '☐'} Dark`, action: () => setTheme('dark') }, { label: () => `${theme() === 'light' ? '☑' : '☐'} Light`, action: () => setTheme('light') }] },
+      { label: 'Bigger / smaller interface…', action: () => toast(`Press ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} + to make everything bigger, ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} − smaller, ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} 0 to reset. FluxCut remembers it.`, 'ok', 7000) },
+      '-', { pro: true, label: () => `${exactFramesOn() ? '☑' : '☐'} Exact frames (frame-accurate preview)`, action: () => { setExactFrames(!exactFramesOn()); toast(exactFramesOn() ? 'Exact frames on: the preview decodes the precise frame (WebCodecs)' : 'Exact frames off: faster, approximate preview while paused', 'ok', 4000); store.emit('ui', {}); } },
+      { pro: true, label: () => `${store.ui.hidePaths ? '☐' : '☑'} Motion paths in the viewer`, action: () => store.setUI({ hidePaths: !store.ui.hidePaths }) },
+      { pro: true, label: () => `${store.ui.audioScrub === false ? '☐' : '☑'} Audio scrubbing`, act: 'audioScrub', action: () => runAction('audioScrub') },
     ]),
     menu('Window', [
-      { label: '📁 Projects sidebar: pin / auto-hide', action: () => toggleRail() },
-      { label: '💬 Review & comments', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'review' })) },
+      { label: 'Projects sidebar: pin / auto-hide', action: () => toggleRail() },
+      { label: 'Review & comments', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'review' })) },
       '-',
-      { label: 'Source monitor', act: 'sourceMonitor', action: () => runAction('sourceMonitor') },
-      { label: 'Multicam angle viewer', action: () => { const c = multicamAt(); if (c) pro().then((m) => m.openAngleViewer(c.id)); else toast('Select a multicam clip (Clip → Create multicam clip)'); } },
-      { label: 'Marker list', act: 'markers', action: () => pro().then((m) => m.openMarkers()) },
-      '-', { label: 'Audio buses (Dialogue / Music / SFX)', action: () => fxUI().then((m) => m.openBuses()) },
-      { label: 'Track effects (selected track)', action: () => { const id = store.ui.selectedTrack || store.primaryClip?.trackId; if (id) fxUI().then((m) => m.openTrackFx(id)); else toast('Click a track header first'); } },
-      { label: 'Master effects', action: () => fxUI().then((m) => m.openBusFx('master')) },
-      '-', { label: 'History', action: historyDialog },
+      { label: 'Source monitor', act: 'sourceMonitor', action: () => runAction('sourceMonitor'), pro: true },
+      { label: 'Multicam angle viewer', pro: true, action: () => { const c = multicamAt(); if (c) pro().then((m) => m.openAngleViewer(c.id)); else toast('Select a multicam clip (Clip → Create multicam clip)'); } },
+      { label: 'Marker list', act: 'markers', action: () => pro().then((m) => m.openMarkers()), noSearch: true },
+      '-', { label: 'Audio buses (Dialogue / Music / SFX)', action: () => fxUI().then((m) => m.openBuses()), pro: true },
+      { label: 'Track effects (selected track)', pro: true, action: () => { const id = store.ui.selectedTrack || store.primaryClip?.trackId; if (id) fxUI().then((m) => m.openTrackFx(id)); else toast('Click a track header first'); } },
+      { label: 'Master effects', action: () => fxUI().then((m) => m.openBusFx('master')), pro: true },
+      '-', { label: 'History', action: historyDialog, noSearch: true },
     ]),
-    menu('AI', proReady([
+    menu('AI', [
       { label: '✨ Ask AI (type what you want)…', act: 'askAI', action: () => openCommandBar() },
-      { label: '🤖 Ask AI agent settings (Claude / on-device LLM)…', action: () => aiPro().then((m) => m.agentSettings()) },
-      { label: '💻 Online & offline mode…', action: () => openOfflineCard() },
-      { label: '🧠 Built-in AI & offline models…', action: () => { document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' })); document.dispatchEvent(new CustomEvent('fc:builtin-ai')); } },
-      '-', { label: '✂ Remove background (video, no green screen)', action: () => onClip((c) => insp().then((m) => m.aiCutout(c.id))) },
-      { label: '🪄 Magic mask: click a subject', action: () => onClip((c) => insp().then((m) => m.aiMagicMask(c.id))) },
-      { label: '🌫 Portrait blur / 🌁 depth fog / 🧊 3D photo…', action: () => onClip((c) => aiPro().then((m) => m.depthMenu(c.id))) },
-      { label: '✨ Enhance quality (fix pixelated / blurry)', action: () => onClip((c) => insp().then((m) => m.enhanceClip(c.id))) },
-      { label: '✨ Enhance all pixelated clips', action: () => insp().then((m) => m.enhanceAll()) },
-      { label: '🔍 AI upscale 2×', action: () => onClip((c) => insp().then((m) => m.aiUpscale(c.id, 2))) },
-      { label: '🎞 Smooth slow motion (optical flow)', action: () => onClip((c) => { store.commit('Optical flow slow motion', (p) => { const cl = p.clips[c.id]; if (cl.type === 'video') cl.frameBlend = 'optical'; }); toast('Optical-flow frames on — slow the clip below 100% speed', 'ok', 4000); }) },
-      '-', { label: '🎙 Voice cleanup (RNNoise)…', action: () => onClip((c) => aiPro().then((m) => m.voiceCleanup(c.id))) },
-      { label: '🗣 Transcribe with speaker labels…', action: () => onClip((c) => aiPro().then((m) => m.speakerLabels(c.id))) },
-      { label: '🎚 Speech model (Whisper size)…', action: () => aiPro().then((m) => m.whisperSettings()) },
-      { label: '🎼 Split stems (vocals / music)…', action: () => aiPro().then((m) => m.stemsNote()) },
-      { label: '🌍 Auto-dub into another language…', action: () => onClip((c) => aiPro().then((m) => m.dubDialog(c.id))) },
-      '-', { label: '🔎 Find in footage (describe a shot)…', action: () => aiPro().then((m) => m.searchDialog()) },
-      { label: '🎬 B-roll suggestions from the script…', action: () => aiPro().then((m) => m.brollDialog()) },
-      '-', { label: '🎙 Record voiceover…', action: () => recordVoiceDialog() }, { label: '🖥 Record screen…', action: () => screenRecordDialog() },
-      { label: '🎯 Track an object…', action: () => trackerDialog() },
-      { label: '🧽 Remove an object from video…', action: () => removeObjectDialog() },
-      { label: '↔ Smart extend clip (fill the gap after it)', action: () => smartExtendRun(null, 'end') },
-      '-', { label: '🎬 Smart Director', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'director' })) },
-      { label: '🎮 Highlights & Shorts', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'highlights' })) },
-      { label: '🎓 Tutorial tools', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'tutorial' })) },
-    ])),
-    ws, h('button.btn.small.proj-btn', { onclick: () => openProjects(), title: 'Projects: recent, new, rename, delete' }, '📁 Projects'), nameEl, saveEl, pcEl,
+      '-',
+      { label: 'Picture', sub: proReady([{ label: 'Remove background (no green screen)', action: () => onClip((c) => insp().then((m) => m.aiCutout(c.id))) }, { label: 'Magic mask: click a subject', action: () => onClip((c) => insp().then((m) => m.aiMagicMask(c.id))) }, { label: 'Remove an object from video…', action: () => removeObjectDialog() }, { label: 'Track an object…', action: () => trackerDialog() }, '-', { label: 'Enhance quality (fix pixelated / blurry)', action: () => onClip((c) => insp().then((m) => m.enhanceClip(c.id))) }, { label: 'Enhance all pixelated clips', action: () => insp().then((m) => m.enhanceAll()) }, { label: 'AI upscale 2×', action: () => onClip((c) => insp().then((m) => m.aiUpscale(c.id, 2))) }, '-', { label: 'Portrait blur · depth fog · 3D photo…', action: () => onClip((c) => aiPro().then((m) => m.depthMenu(c.id))) }, { label: 'Smooth slow motion (optical flow)', action: () => onClip((c) => { store.commit('Optical flow slow motion', (p) => { const cl = p.clips[c.id]; if (cl.type === 'video') cl.frameBlend = 'optical'; }); toast('Optical-flow frames on — slow the clip below 100% speed', 'ok', 4000); }) }, { label: 'Smart extend clip (fill the gap after it)', action: () => smartExtendRun(null, 'end') }]) },
+      { label: 'Sound', sub: proReady([{ label: 'Voice cleanup…', action: () => onClip((c) => aiPro().then((m) => m.voiceCleanup(c.id))) }, { label: 'Split stems (vocals / music)…', action: () => aiPro().then((m) => m.stemsNote()) }, { label: 'Record voiceover…', action: () => recordVoiceDialog() }, { label: 'Make music…', action: () => openCommandBar('add upbeat music ') }]) },
+      { label: 'Words', sub: proReady([{ label: 'Auto captions', action: () => openCommandBar('add captions') }, { label: 'Transcribe with speaker labels…', action: () => onClip((c) => aiPro().then((m) => m.speakerLabels(c.id))) }, { label: 'Auto-dub into another language…', action: () => onClip((c) => aiPro().then((m) => m.dubDialog(c.id))) }, { label: 'Speech model (Whisper size)…', action: () => aiPro().then((m) => m.whisperSettings()) }]) },
+      { label: 'Find', sub: proReady([{ label: 'Find in footage (describe a shot)…', action: () => aiPro().then((m) => m.searchDialog()) }, { label: 'B-roll suggestions from the script…', action: () => aiPro().then((m) => m.brollDialog()) }]) },
+      { label: 'Auto-edit', sub: [{ label: 'AI Auto-Edit (first cut)', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' })) }, { label: 'Smart Director', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'director' })) }, { label: 'Highlights & Shorts', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'highlights' })) }, { label: 'Tutorial tools', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'tutorial' })) }, { label: 'Record screen…', action: () => screenRecordDialog() }] },
+      '-',
+      { label: 'AI settings', sub: proReady([{ label: 'Ask AI agent (Claude / on-device LLM)…', action: () => aiPro().then((m) => m.agentSettings()) }, { label: 'Online & offline mode…', action: () => openOfflineCard() }, { label: 'Built-in AI & offline models…', action: () => { document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' })); document.dispatchEvent(new CustomEvent('fc:builtin-ai')); } }]) },
+    ]),
+    menu('Help', [
+      { label: 'Take the tour', action: () => import('./tour.js').then((m) => m.startTour()) },
+      { label: 'Keyboard shortcuts (Premiere / Resolve / FCP keys)…', act: 'help', action: shortcutsDialog },
+      { label: 'Search every command…', key: 'Ctrl+J', action: () => openCommandBar(), noSearch: true },
+      '-', { label: 'Device check…', action: deviceDialog }, { label: 'Check for updates…', action: () => checkForUpdates(true) }, { label: 'About FluxCut', action: aboutDialog },
+    ]),
+    modeSwitch(), ws, h('button.btn.small.proj-btn', { onclick: () => openProjects(), title: 'Projects: recent, new, rename, delete' }, '📁 Projects'), nameEl, saveEl, pcEl,
     h('button.btn.small.ask-btn', { onclick: () => openCommandBar(), title: 'Tell the AI what to do: runs on this device (Ctrl+J)' }, '✨ Ask AI'),
     installButton(),
     h('button.btn.primary.export-btn', { onclick: () => exportDialog(), title: 'Export (Ctrl+E)' }, '⬇ Export'));
@@ -208,6 +212,12 @@ function buildTopbar() {
   document.addEventListener('fc:project-name', () => { nameEl.value = store.project.name; });
 }
 
+function modeSwitch() {
+  const b = (m, l, tip) => h('button', { title: tip, onclick: () => { if (isSimple() !== (m === 'simple')) toggleMode(); } }, l);
+  const el = h('div.ws-tabs.mode-switch', b('simple', 'Simple', 'Simple: the essentials, big buttons'), b('pro', 'Pro', 'Pro: every tool (roll / slip, multicam, buses, scopes, graph editor…)'));
+  const sync = () => { el.children[0].classList.toggle('on', isSimple()); el.children[1].classList.toggle('on', !isSimple()); };
+  document.addEventListener('fc:prefs', sync); sync(); return el;
+}
 function setWorkspace(ws) {
   store.ui.workspace = ws;
   for (const [k, b] of Object.entries(wsBtns)) b.classList.toggle('on', k === ws);
@@ -243,7 +253,7 @@ function showLeft(k) {
 }
 function buildRight() {
   const right = document.getElementById('right');
-  rightPanes.scopes = h('div.hidden', { style: { borderBottom: '1px solid var(--line)' } });
+  rightPanes.scopes = h('div.hidden.pro-only', { style: { borderBottom: '1px solid var(--line)' } });
   rightPanes.mixer = h('div.hidden', { style: { height: '46%', borderBottom: '1px solid var(--line)', flexShrink: 0 } });
   rightPanes.edit = h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 } });
   rightPanes.image = h('div.hidden', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 } });
@@ -368,11 +378,27 @@ async function initPersistence() {
   try {
     const last = await storage.getMeta('lastProject');
     const p = last && (await storage.loadProject(last));
-    if (p) { await openProject(p, true); toast(`Restored “${p.name}”`); }
+    const returning = !!p || (await storage.listProjects().catch(() => [])).length > 0;
+    initPrefs({ returning });
+    if (!returning) import('./tour.js').then((m) => { if (!m.tourDone()) setTimeout(() => m.startTour(), 1200); });
+    const crashed = uncleanExit();
+    if (p) { await openProject(p, true); toast(crashed ? `FluxCut didn’t close normally last time — “${p.name}” was restored from its last autosave (${new Date(p.updatedAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})` : `Restored “${p.name}”`, crashed ? 'ok' : undefined, crashed ? 9000 : undefined); }
     else saveEl.textContent = 'new project';
     initProjects({ openProject, newProj, save, setStatus: (t, pc) => { if (t != null) saveEl.textContent = t; if (pc != null) pcEl.textContent = pc; } });
     initProjectRail();
   } catch (e) { console.warn('Persistence unavailable', e); saveEl.textContent = 'not saved (storage blocked)'; }
+}
+// crash recovery: a heartbeat in localStorage tells whether FluxCut closed normally last time (other open tabs keep it fresh)
+function uncleanExit() {
+  const K = 'fc-alive', prev = Number(localStorage.getItem(K) || 0), crashed = !!prev && Date.now() - prev > 15000;
+  const beat = () => { try { localStorage.setItem(K, String(Date.now())); } catch {} };
+  beat(); setInterval(beat, 5000);
+  addEventListener('pagehide', () => { try { localStorage.removeItem(K); } catch {} });
+  return crashed;
+}
+function toggleMode() {
+  setMode(isSimple() ? 'pro' : 'simple');
+  toast(isSimple() ? 'Simple mode: the essentials only. Pro tools are a click away (View → Simple mode, or the Simple / Pro switch)' : 'Pro mode: every tool is shown', 'ok', 5000);
 }
 async function save(explicit) {
   try {
