@@ -1,7 +1,7 @@
 // Media runtime: import, blob URLs, decoded audio, waveform peaks, filmstrip thumbnails,
 // and a per-clip <video> element pool slaved to the timeline clock.
 import { uid, canvas, Emitter } from '../core/util.js';
-import { putMedia, getMedia, LINK_BYTES } from '../core/storage.js';
+import { putMedia, getMedia, deleteMedia, LINK_BYTES } from '../core/storage.js';
 import { LARGE_BYTES, LARGE_SECONDS, demuxerFor, restoreCached, loadProxy, forgetDemuxer } from './longmedia.js';
 
 export const mediaEvents = new Emitter();
@@ -12,7 +12,7 @@ const getDecodeCtx = () => (decodeCtx ||= new OfflineAudioContext(2, 48000, 4800
 export function kindOf(file) {
   const t = file.type || '';
   const n = (file.name || '').toLowerCase();
-  if (t.startsWith('video/') || /\.(mp4|webm|mov|m4v|mkv|ogv|3gp)$/.test(n)) return 'video';
+  if (t.startsWith('video/') || /\.(mp4|webm|mov|m4v|mkv|ogv|3gp|mxf|avi|mts|m2ts|mpg|mpeg|m2v|vob|wmv|asf|flv|dv|r3d|braw|ari|crm)$/.test(n)) return 'video';
   if (t.startsWith('image/') || /\.(png|jpe?g|jfif|pjpe?g?|webp|gif|svg|bmp|ico|avif|heic|heif|tiff?)$/.test(n)) return 'image';
   if (t.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|opus)$/.test(n)) return 'audio';
   return null;
@@ -105,12 +105,23 @@ export async function importFile(file, extra = {}) {
     catch { throw new Error(RAW.test(file.name || '') ? 'TIFF photos cannot be opened in this browser. Save it as JPG or PNG first' : 'this picture is damaged or in a format this browser cannot read. Open it and save it again as JPG'); }
     if (file !== before) extra = { ...extra, handle: null };
   }
+  if (kind === 'video' && /\.(r3d|braw|ari|arx|crm|nev|mcraw|cine)$/i.test(file.name || '')) throw new Error('camera RAW video can’t be opened in a browser. Export a ProRes or H.264 file from the camera software first');
+  if (kind === 'video' && !extra.internal && /\.(mxf|avi|mts|m2ts|mpg|mpeg|m2v|vob|wmv|asf|flv|dv)$/i.test(file.name || '')) { const e = new Error('this browser can’t play this kind of video'); e.convertible = true; throw e; }
   const id = extra.id || uid('ast');
   const asset = { id, name: file.name || `${kind}-${id.slice(-4)}`, kind, mime: file.type, size: file.size, duration: kind === 'image' ? Infinity : 0, width: 0, height: 0, hasAudio: false, internal: !!extra.internal, createdAt: Date.now(), ...extra.meta };
   const link = extra.handle && file.size > LINK_BYTES;
   if (link) asset.linked = true;
   await putMedia(id, file, { handle: link ? extra.handle : null, onProgress: extra.onProgress });
-  const r = await ensureRuntime(asset, file);
+  let r;
+  try {
+    r = await ensureRuntime(asset, file);
+    // ProRes / DNxHR in a .mov: Chrome plays the sound but has no picture (0 × 0)
+    if (kind === 'video' && !extra.internal && !(r.meta?.width > 0)) throw new Error('this browser can play the sound of this video but not its picture');
+  } catch (e) { // don't keep the bytes of a file that can't be used; ProRes / DNxHR in a .mov can be converted
+    rt.delete(id); await deleteMedia(id).catch(() => {});
+    if (kind === 'video') e.convertible = true;
+    throw e;
+  }
   Object.assign(asset, r.meta);
   return asset;
 }

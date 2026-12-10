@@ -31,7 +31,15 @@ export async function importFiles(files, { autoPlace = false, reuse = false } = 
       if (a.kind === 'video') { await (await import('../engine/colorProbe.js')).probeAssetColor(a).catch((e) => console.warn('colour probe', e)); if (a.colorFix) toast(`${a.name}: ${a.color.label || 'HDR'} video. It will be converted to normal colour on the timeline (Inspector › Source color)`, 'info', 6000); }
       store.commit(`Import ${a.name}`, (p) => (p.assets[a.id] = a));
       ids.push(a.id);
-    } catch (e) { console.error(e); toast(`${f.name}: ${e.message}`, 'err', 5000); }
+    } catch (e) {
+      console.error(e);
+      if (e.convertible && !f._converted) { // ProRes, DNxHR, MXF, AVI…: offer the on-device converter, then import the result
+        const cf = await (await import('./convertDialog.js')).offerConvert(f, e.message).catch((err) => { toast(`${f.name}: ${err.message}`, 'err', 7000); return null; });
+        if (cf) { cf._converted = true; cf._handle = null; ids.push(...(await importFiles([cf], { reuse }))); }
+        continue;
+      }
+      toast(`${f.name}: ${e.message}`, 'err', 5000);
+    }
   }
   if (skipped.length) {
     toast(skipped.length === 1 ? `"${skipped[0]}" is already in Media, so it wasn't imported again` : `${skipped.length} files are already in Media, so they weren't imported again`, 'warn', 4500);
@@ -58,7 +66,7 @@ function placeOnTimeline(ids) {
 export async function openImportDialog() {
   if (!window.showOpenFilePicker) { fileInput.click(); return; }
   try {
-    const hs = await showOpenFilePicker({ multiple: true, types: [{ description: 'Media', accept: { 'video/*': ['.mp4', '.mov', '.mkv', '.webm', '.m4v', '.3gp'], 'image/*': ['.jpg', '.jpeg', '.jfif', '.png', '.webp', '.gif', '.bmp', '.svg', '.heic', '.heif', '.avif'], 'audio/*': ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.opus'] } }] });
+    const hs = await showOpenFilePicker({ multiple: true, types: [{ description: 'Media', accept: { 'video/*': ['.mp4', '.mov', '.mkv', '.webm', '.m4v', '.3gp', '.mxf', '.avi', '.mts', '.m2ts', '.mpg', '.mpeg', '.vob', '.wmv', '.flv', '.dv'], 'image/*': ['.jpg', '.jpeg', '.jfif', '.png', '.webp', '.gif', '.bmp', '.svg', '.heic', '.heif', '.avif'], 'audio/*': ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.opus'] } }] });
     const files = await Promise.all(hs.map(async (hd) => { const f = await hd.getFile(); f._handle = hd; return f; }));
     await importFiles(files, { autoPlace: true });
   } catch (e) { if (e.name !== 'AbortError') fileInput.click(); }
@@ -70,7 +78,7 @@ function dragOut(e, a) {
   try { e.dataTransfer.setData('DownloadURL', `${a.mime || 'application/octet-stream'}:${name}:${url}`); } catch {}
 }
 export function initMediaBin(el) {
-  fileInput = h('input', { type: 'file', multiple: true, accept: 'video/*,image/*,audio/*,.svg,.heic,.heif,.jfif,.mov', style: { display: 'none' }, onchange: async (e) => { await importFiles([...e.target.files], { autoPlace: true }); e.target.value = ''; } });
+  fileInput = h('input', { type: 'file', multiple: true, accept: 'video/*,image/*,audio/*,.svg,.heic,.heif,.jfif,.mov,.mxf,.avi,.mts,.m2ts,.mpg,.mpeg,.vob,.wmv,.flv,.dv', style: { display: 'none' }, onchange: async (e) => { await importFiles([...e.target.files], { autoPlace: true }); e.target.value = ''; } });
   const drop = h('div.bin-drop', { onclick: () => openImportDialog() }, h('div', { style: { fontSize: '20px' } }, '⬆'), h('div', h('b', 'Import media'), ' — click or drop files'), h('div.small.faint', 'MP4 · MOV · WebM · JPG · PNG · HEIC (iPhone) · WebP · SVG · MP3 · WAV'));
   const filters = h('div.row', { style: { padding: '0 10px 8px', gap: '4px' } }, ['all', 'video', 'image', 'audio'].map((f) => h('button.btn.small' + (filter === f ? '.on' : ''), { onclick: (e) => { filter = f; [...e.target.parentNode.children].forEach((b) => b.classList.toggle('on', b === e.target)); render(); } }, f[0].toUpperCase() + f.slice(1))),
     h('span', { style: { flex: 1 } }), h('button.btn.small' + (proxiesOn() ? '.on' : ''), { title: 'Play back with low-res proxies when available (export always uses originals)', onclick: (e) => { setUseProxies(!proxiesOn()); e.currentTarget.classList.toggle('on', proxiesOn()); toast(proxiesOn() ? 'Proxy playback on' : 'Proxy playback off — full-res originals'); } }, 'Proxy'), h('button.btn.small', { title: 'Generate demo clips, photos and music', onclick: () => document.dispatchEvent(new CustomEvent('fc:demo')) }, '✨ Demo'));
