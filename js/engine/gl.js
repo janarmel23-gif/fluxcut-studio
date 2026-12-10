@@ -33,12 +33,13 @@ const FS = {
     c = mix(vec3(L), c, 1.0 + vibrance*0.01*(1.0-sat));
     c = mix(vec3(luma(c)), c, saturation*0.01);
     gl_FragColor = vec4(clamp(c,0.,1.), s.a); }`,
-  wheels: `uniform vec3 lift, gammaC, gain; uniform float liftL, gammaL, gainL;
+  wheels: `uniform vec3 lift, gammaC, gain, offset; uniform float liftL, gammaL, gainL, offsetL;
   void main(){ vec4 s=texture2D(src,uv); vec3 c=s.rgb; float L=luma(c);
     float ws=1.0-smoothstep(0.0,0.55,L), wh=smoothstep(0.45,1.0,L), wm=1.0-ws-wh;
     c += lift*ws*0.35 + liftL*ws*0.25;
     c += gammaC*max(wm,0.)*0.30 + gammaL*max(wm,0.)*0.25;
     c += gain*wh*0.30 + gainL*wh*0.30;
+    c += offset*0.25 + offsetL*0.25;
     gl_FragColor=vec4(clamp(c,0.,1.),s.a); }`,
   hsl: `uniform float hH[6], hS[6], hL[6];
   void main(){ vec4 s=texture2D(src,uv); vec3 hsv=rgb2hsv(s.rgb); float h=hsv.x*6.0;
@@ -232,7 +233,8 @@ function gpuPassRaw(type, c, p, data, time) {
     case 'color': for (const k of ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temperature', 'tint', 'vibrance', 'saturation', 'brightness']) f(k, p[k] ?? 0); break;
     case 'wheels':
       gl.uniform3fv(U(pr, 'lift'), hueVec(p.liftHue, p.liftAmt)); gl.uniform3fv(U(pr, 'gammaC'), hueVec(p.gammaHue, p.gammaAmt)); gl.uniform3fv(U(pr, 'gain'), hueVec(p.gainHue, p.gainAmt));
-      f('liftL', p.liftLum / 100); f('gammaL', p.gammaLum / 100); f('gainL', p.gainLum / 100); break;
+      f('liftL', p.liftLum / 100); f('gammaL', p.gammaLum / 100); f('gainL', p.gainLum / 100);
+      gl.uniform3fv(U(pr, 'offset'), hueVec(p.offsetHue ?? 0, p.offsetAmt ?? 0)); f('offsetL', (p.offsetLum ?? 0) / 100); break;
     case 'hsl': {
       const bands = ['red', 'yellow', 'green', 'cyan', 'blue', 'magenta'];
       gl.uniform1fv(U(pr, 'hH'), bands.map((b) => p[b + 'H'])); gl.uniform1fv(U(pr, 'hS'), bands.map((b) => p[b + 'S'])); gl.uniform1fv(U(pr, 'hL'), bands.map((b) => p[b + 'L'])); break;

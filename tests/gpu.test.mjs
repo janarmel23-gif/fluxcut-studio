@@ -18,7 +18,7 @@ test('every GPU effect is a real effect with a shader, and packs its params', ()
     assert.ok(Array.isArray(passes), k);
     for (const p of passes) { assert.ok(W.fxShader(p.name), `${k} → ${p.name}`); assert.ok(p.f.length <= 48 && p.f.every(Number.isFinite), `${k} params`); }
   }
-  assert.equal(packEffect('gaussianBlur', {}, {}), null, 'unported effects say so');
+  assert.equal(packEffect('pixelateFx', {}, {}), null, 'unported effects say so');
 });
 test('every GPU transition exists and has a shader case', () => {
   const ids = new Set(Array.isArray(TRANSITIONS) ? TRANSITIONS.map((t) => t.id || t) : Object.keys(TRANSITIONS));
@@ -29,7 +29,7 @@ test('every blend mode has a GPU code', () => { for (const k of Object.keys(BLEN
 test('clip routing: plain and ported effects on the GPU, the rest on Canvas', () => {
   const c = newClip('video'); assert.equal(G.clipRoute(c), 'gpu');
   c.effects.push(newEffect('color'), newEffect('vignette'), newEffect('cameraShake')); assert.equal(G.clipRoute(c), 'gpu');
-  c.effects.push(newEffect('gaussianBlur')); assert.equal(G.clipRoute(c), 'cpu');
+  c.effects.push(newEffect('pixelateFx')); assert.equal(G.clipRoute(c), 'cpu');
   c.effects.at(-1).enabled = false; assert.equal(G.clipRoute(c), 'gpu', 'disabled effects do not count');
   const m = newClip('image'); m.masks = [{ closed: true, pts: [[0, 0], [1, 0], [1, 1]] }]; assert.equal(G.clipRoute(m), 'cpu');
   const b = newClip('image'); b.motionBlur = { on: true }; assert.equal(G.clipRoute(b), 'cpu');
@@ -38,7 +38,7 @@ test('clip routing: plain and ported effects on the GPU, the rest on Canvas', ()
   assert.equal(G.clipRoute(newClip('compound')), 'cpu');
   const off = newClip('video'); off.enabled = false; assert.equal(G.clipRoute(off), 'skip');
   const adj = newClip('adjustment'); adj.effects.push(newEffect('color')); assert.equal(G.clipRoute(adj), 'gpu');
-  adj.effects.push(newEffect('gaussianBlur')); assert.equal(G.clipRoute(adj), 'cpu');
+  adj.effects.push(newEffect('pixelateFx')); assert.equal(G.clipRoute(adj), 'cpu');
 });
 test('renderer preference', () => {
   assert.equal(G.useGpu('auto', true), true); assert.equal(G.useGpu('webgpu', true), true);

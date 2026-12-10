@@ -13,6 +13,7 @@ import { trackEntries, matteTracks, prepareClip, drawClip, drawTransition, clipM
 import { lutTable, enhanceClean, enhanceStep, cornerPinInverse } from '../gl.js';
 import { curveTable } from '../curves.js';
 import { cstConfig } from '../colorspace.js';
+import { compileGrade, nodeOps, hasMatte, matteParams } from '../grade.js';
 import { EFFECT_DEFS } from '../../core/defs.js';
 import { val } from '../../core/keyframes.js';
 import { scratch, clamp, hexToRgb, deg2rad } from '../../core/util.js';
@@ -143,6 +144,7 @@ export function packEffect(type, p, data = {}, pxs = 1) {
     case 'magnifier': return one('magnifier', [p.x / 100, p.y / 100, p.radius / 100, Math.max(1, p.zoom), p.border / 720]);
     case 'chromaticFx': { const a = (p.amount ?? 6) * pxs; if (Math.abs(a) < 0.3) return []; return one('chromaticFx', [(data.mode || 'radial') === 'radial' ? 1 : 0, a]); }
     case 'lensDistortFx': { const k = ((p.amount ?? 30) / 100) * 0.6; if (Math.abs(k) < 1e-3) return []; return one('lensDistortFx', [k, k > 0 ? 1 / (1 + k * 0.5) : 1]); }
+    case 'gaussianBlur': case 'blur': { const sg = (p.radius ?? 0) * pxs; if (sg < 0.3) return []; return [{ name: 'blurH', f: [sg] }, { name: 'blurV', f: [sg] }]; }
     case 'radialBlurFx': { const amt = (p.amount ?? 30) / 100; if (amt <= 0) return []; return one('radialBlurFx', [amt, (p.x ?? 50) / 100, (p.y ?? 50) / 100]); }
   }
   return null;
@@ -163,13 +165,33 @@ function fxPass(name, input, w, h, f, time, k, aux) {
   const entries = [{ binding: 0, resource: R.samp }, { binding: 1, resource: input.createView() }, { binding: 2, resource: uni([w, h, time, k, ...f]) }];
   if (FX_AUX[name] === '3d') entries.push({ binding: 3, resource: lutTex(aux.lut).createView({ dimension: '3d' }) });
   else if (FX_AUX[name] === '2d') entries.push({ binding: 3, resource: curveTex(aux.curves).createView() });
+  else if (FX_AUX[name] === 'tex') entries.push({ binding: 3, resource: aux.tex.createView() });
   pass(pipe('fx:' + name, fxShader(name), 'fs', WORK), out, entries, 3);
   return out;
 }
-function runStack(input, uvr, w, h, passes, time, k) {
+function runStack(input, uvr, w, h, passes, time, k, grade = null, pxs = 1) {
   let cur = fxPass('ingest', input, w, h, uvr, time, k);
   for (const ps of passes) cur = fxPass(ps.name, cur, w, h, ps.f, time, k, ps.aux);
-  return cur;
+  return grade ? runGrade(cur, w, h, grade, time, k, pxs) : cur;
+}
+/** Node grade (engine/grade.js) on an unpremultiplied working texture. */
+function runGrade(input, w, h, grade, time, k, pxs) {
+  const comp = compileGrade(grade); if (!comp) return input;
+  const outs = new Map([['in', input]]);
+  for (const s of comp.steps) {
+    const n = s.node, first = outs.get(s.inputs[0]);
+    if (n.enabled === false) { outs.set(s.id, first); continue; }
+    if (s.kind === 'parallel' || s.kind === 'layer') {
+      let cur = first;
+      s.inputs.slice(1).forEach((id, i) => { const b = outs.get(id); if (b) cur = fxPass('nodeMix', cur, w, h, s.kind === 'parallel' ? [0, 1 / (i + 2)] : [blendCode(n.blend) || 100, 0], time, k, { tex: b }); });
+      outs.set(s.id, cur); continue;
+    }
+    let cur = first;
+    for (const o of nodeOps(n)) { const ps = packEffect(o.type, o.p, o.data, pxs); if (ps) for (const q of ps) cur = fxPass(q.name, cur, w, h, q.f, time, k, q.aux); }
+    if (hasMatte(n) && cur !== first) cur = fxPass('matteMix', first, w, h, matteParams(n), time, k, { tex: cur });
+    outs.set(s.id, cur);
+  }
+  return outs.get(comp.out) || input;
 }
 
 // ── compositing ───────────────────────────────────────────────────────
@@ -208,11 +230,12 @@ function gpuClip(clip, t, env, code) {
   const pxs = k * (iw / (g.w || iw)), time = clip.start + local;
   const passes = pix.length ? stackPasses(pix, local, pxs, k) : [];
   if (!passes) return false;
+  const grade = compileGrade(clip.grade) ? clip.grade : null;
   const up = upload(src.img, iw, ih), crop = [sx0 / iw, sy0 / ih, (sx0 + sw) / iw, (sy0 + sh) / ih];
   const M = ndcMatrix(clipMatrix(clip, t, env, g), env.scale, F.w, F.h, (env.W * env.scale) / 2, (env.H * env.scale) / 2);
   const rect = [-g.cw / 2 + g.cx, -g.ch / 2 + g.cy, g.cw, g.ch];
-  if (!passes.length) composite(up, { M, rect, uvr: crop, premul: true, opacity: g.opacity, code });
-  else composite(runStack(up, crop, Math.max(1, Math.round(sw * k)), Math.max(1, Math.round(sh * k)), passes, time, k), { M, rect, premul: false, opacity: g.opacity, code });
+  if (!passes.length && !grade) composite(up, { M, rect, uvr: crop, premul: true, opacity: g.opacity, code });
+  else composite(runStack(up, crop, Math.max(1, Math.round(sw * k)), Math.max(1, Math.round(sh * k)), passes, time, k, grade, pxs), { M, rect, premul: false, opacity: g.opacity, code });
   return true;
 }
 /** Adjustment layer: effects on everything below, mixed back by opacity / blend, moved by its motion effects. */

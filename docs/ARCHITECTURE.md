@@ -64,6 +64,18 @@ are unchanged. Nested renders (compound clips) and Node tests use the Canvas pat
 `gpuParity(asset)` and `gpuSpeed(asset)` in engine/gpu/index.js compare the two renderers in the browser.
 A lost GPU device is rebuilt; any GPU error switches to the Canvas renderer for the session.
 
+### Node-based color
+
+`clip.grade = { nodes, edges, out }` (engine/grade.js), edited in the Color workspace's *Color nodes* panel
+(ui/colorNodes.js). Node kinds: **corrector** (lift / gamma / gain / offset wheels, primaries, curves, sharpen,
+blur, limited by a circle / rectangle window and / or an HSL qualifier), **parallel** (inputs mixed equally),
+**layer** (last input on top, with a blend mode), **LUT**, **CST** and **grain / halation**. `compileGrade` turns
+the graph into steps in order (nodes cut off from the clip, and loops, are skipped). The grade runs after the
+clip's effect stack, with the same math on both renderers: gl.js / cpufx.js passes on Canvas, WGSL passes plus
+`nodeMix` / `matteMix` on WebGPU. Grades can be copied, pasted, saved (kept in the browser) and applied to every
+clip of the same source. View → *Scopes on the viewer* draws the waveform / parade / vectorscope / histogram
+over the program monitor (ui/scopes.js).
+
 Every edit (manual or AI) goes through `store.commit(label, fn)`. The history keeps a forward and a reverse
 patch per step, so undo and redo never copy the whole project. The renderer and audio engine only *read*
 the project; they never change it.

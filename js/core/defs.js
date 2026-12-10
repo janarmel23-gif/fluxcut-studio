@@ -110,7 +110,7 @@ export const EFFECT_DEFS = {
     data: { source: 'hlg', tonemap: 'filmic', auto: '' },
   },
   wheels: {
-    name: 'Color Wheels (Lift/Gamma/Gain)', cat: 'Color', gpu: true,
+    name: 'Color Wheels (Lift/Gamma/Gain/Offset)', cat: 'Color', gpu: true,
     params: {
       liftHue: { label: 'Shadows hue', min: 0, max: 360, step: 1, def: 200 },
       liftAmt: { label: 'Shadows amount', min: 0, max: 100, step: 1, def: 0 },
@@ -121,8 +121,11 @@ export const EFFECT_DEFS = {
       gainHue: { label: 'Highlights hue', min: 0, max: 360, step: 1, def: 40 },
       gainAmt: { label: 'Highlights amount', min: 0, max: 100, step: 1, def: 0 },
       gainLum: { label: 'Highlights luma', min: -100, max: 100, step: 1, def: 0 },
+      offsetHue: { label: 'Offset hue', min: 0, max: 360, step: 1, def: 200 },
+      offsetAmt: { label: 'Offset amount', min: 0, max: 100, step: 1, def: 0 },
+      offsetLum: { label: 'Offset luma', min: -100, max: 100, step: 1, def: 0 },
     },
-    wheels: [['lift', 'Shadows'], ['gamma', 'Midtones'], ['gain', 'Highlights']],
+    wheels: [['lift', 'Shadows'], ['gamma', 'Midtones'], ['gain', 'Highlights'], ['offset', 'Offset']],
   },
   hsl: {
     name: 'HSL Secondary', cat: 'Color', gpu: true,

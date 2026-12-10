@@ -17,6 +17,7 @@ import { PACK_FX, applyPack, drawGenerator, GENERATOR_KINDS } from './fxPack.js'
 import { peekFrame, frameDuration } from './frames.js';
 import { interpolate } from './interp.js';
 import { applyMasks, hasMasks } from './masks.js';
+import { hasGrade, applyGradeCanvas } from './grade.js';
 
 export const evalParams = (fx, local) => { const o = {}; for (const [k, p] of Object.entries(fx.params)) o[k] = val(p, local); return o; };
 
@@ -407,12 +408,14 @@ export function drawClip(ctx, clip, t, env, isolated = false) {
   const pr = prepareClip(clip, t, env); if (!pr) return;
   const { local, src, g, iw, ih, sx0, sy0, sw, sh, pix, k, masked } = pr;
   let img = src.img, ix = sx0, iy = sy0, iW = sw, iH = sh;
-  if (pix.length || g.px || masked) {
+  const graded = hasGrade(clip);
+  if (pix.length || g.px || masked || graded) {
     const pc = scratch('proc', sw * k, sh * k); pc._up = k;
     if (k > 1) { pc._ctx.imageSmoothingEnabled = true; pc._ctx.imageSmoothingQuality = 'high'; }
     pc._ctx.drawImage(img, sx0, sy0, sw, sh, 0, 0, pc.width, pc.height);
     const pxs = k * (iw / (g.w || iw));
     if (pix.length) applyEffects(pc, pix, local, env, pxs, clip);
+    if (graded) applyGradeCanvas(pc, clip.grade, clip.start + local, pxs);
     if (masked) applyMasks(pc, clip, local, (x, y) => [(x * iw - sx0) * (pc.width / sw), (y * ih - sy0) * (pc.height / sh)], pxs);
     if (g.px) applyAnimPx(pc, g.px, clip.start + local);
     img = pc; ix = 0; iy = 0; iW = pc.width; iH = pc.height;

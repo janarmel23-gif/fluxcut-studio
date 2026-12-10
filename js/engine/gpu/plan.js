@@ -2,10 +2,11 @@
 // Pure decisions for the WebGPU renderer (no GPU calls, tested in Node):
 // which clips / effects / transitions run on the GPU, blend-mode codes, and the matrix that places a clip.
 import { EFFECT_DEFS } from '../../core/defs.js';
+import { gradeOnGpu } from '../grade.js';
 
 /** Effects with a WGSL version (engine/gpu/wgsl.js). Any other effect sends its clip down the Canvas path. */
 export const GPU_FX = new Set(['color', 'cst', 'wheels', 'hsl', 'lut', 'chromaKey', 'curves', 'qualifier', 'cornerPin', 'sharpen', 'enhance',
-  'vignette', 'grain', 'glitch', 'spotlight', 'magnifier', 'chromaticFx', 'lensDistortFx', 'radialBlurFx']);
+  'vignette', 'grain', 'glitch', 'spotlight', 'magnifier', 'chromaticFx', 'lensDistortFx', 'radialBlurFx', 'gaussianBlur']);
 /** Transitions with a WGSL version. Others are mixed on the Canvas path and uploaded. */
 export const GPU_TRANSITIONS = new Set(['dissolve', 'dipBlack', 'dipWhite', 'flash', 'wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'circle',
   'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'pushLeft', 'pushRight', 'pushUp', 'pushDown', 'zoomIn', 'zoomOut', 'spin', 'diamond', 'clockWipe', 'lumaWipe']);
@@ -28,6 +29,7 @@ export function clipRoute(clip) {
   if (clip.type === 'adjustment') return clip.effects.every((f) => !f.enabled || EFFECT_DEFS[f.type]?.motion || GPU_FX.has(f.type)) ? 'gpu' : 'cpu';
   if (clip.type === 'compound' || clip.type === 'multicam') return 'cpu'; // nested timelines render through the Canvas path
   if (clip.motionBlur?.on || clip.masks?.length || clip.mask) return 'cpu';
+  if (clip.grade && !gradeOnGpu(clip.grade)) return 'cpu';
   for (const f of clip.effects) {
     if (!f.enabled) continue;
     if (f.type === 'trackMatte') return 'cpu';

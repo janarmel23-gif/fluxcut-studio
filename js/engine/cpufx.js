@@ -76,9 +76,10 @@ export function cpuPass(type, c, p, data, time = 0) {
     }
     case 'wheels': {
       const lift = hueVec(p.liftHue, p.liftAmt), gam = hueVec(p.gammaHue, p.gammaAmt), gain = hueVec(p.gainHue, p.gainAmt), lL = p.liftLum / 100, gL = p.gammaLum / 100, hL = p.gainLum / 100;
+      const off = hueVec(p.offsetHue ?? 0, p.offsetAmt ?? 0), oL = (p.offsetLum ?? 0) / 100;
       perPixel(S, D, w, h, (r, g, b, a, x, y, o) => {
         const L = luma(r, g, b), ws = 1 - smooth(0, 0.55, L), wh = smooth(0.45, 1, L), wm = Math.max(0, 1 - ws - wh);
-        const add = (k, v) => v + lift[k] * ws * 0.35 + lL * ws * 0.25 + gam[k] * wm * 0.3 + gL * wm * 0.25 + gain[k] * wh * 0.3 + hL * wh * 0.3;
+        const add = (k, v) => v + lift[k] * ws * 0.35 + lL * ws * 0.25 + gam[k] * wm * 0.3 + gL * wm * 0.25 + gain[k] * wh * 0.3 + hL * wh * 0.3 + off[k] * 0.25 + oL * 0.25;
         o[0] = add(0, r); o[1] = add(1, g); o[2] = add(2, b); o[3] = a;
       });
       break;

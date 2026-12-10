@@ -46,6 +46,8 @@ import { setExactFrames, exactFramesOn } from '../engine/frames.js';
 import { initProjectRail, toggleRail } from './projectRail.js';
 import { initPrefs, applyPrefs, isSimple, setMode, theme, setTheme } from './prefs.js';
 import { registerCommand } from './menuRegistry.js';
+import { drawScope, SCOPE_MODES, toggleViewerScopes, viewerScopesOn } from './scopes.js';
+import { initColorNodes } from './colorNodes.js';
 import { initGPU, RENDERERS, getRendererPref, setRendererPref, gpuStatus } from '../engine/gpu/index.js';
 import { initProjects, openProjects, newProjectDlg, saveToPC, openFromPC, pcLink, unlinkPC, canPickFiles, renderRecents } from './projects.js';
 const pro = () => import('./proPanels.js');
@@ -171,6 +173,7 @@ function buildTopbar() {
       { label: () => `${store.ui.compare ? '☑' : '☐'} Before / after compare (split)`, act: 'compare', action: () => runAction('compare') },
       '-', { label: () => `${isSimple() ? '☑' : '☐'} Simple mode (hide pro tools)`, action: () => toggleMode() },
       { label: 'Theme', sub: [{ label: () => `${theme() === 'dark' ? '☑' : '☐'} Dark`, action: () => setTheme('dark') }, { label: () => `${theme() === 'light' ? '☑' : '☐'} Light`, action: () => setTheme('light') }] },
+      { label: () => `${viewerScopesOn() ? '☑' : '☐'} Scopes on the viewer`, pro: true, action: () => { if (store.ui.workspace === 'image') setWorkspace('edit'); toggleViewerScopes(); } },
       { label: 'Renderer', pro: true, sub: Object.entries(RENDERERS).map(([k, name]) => ({ label: () => `${getRendererPref() === k ? '☑' : '☐'} ${name}`, action: () => chooseRenderer(k) })) },
       { label: 'Bigger / smaller interface…', action: () => toast(`Press ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} + to make everything bigger, ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} − smaller, ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} 0 to reset. FluxCut remembers it.`, 'ok', 7000) },
       '-', { pro: true, label: () => `${exactFramesOn() ? '☑' : '☐'} Exact frames (frame-accurate preview)`, action: () => { setExactFrames(!exactFramesOn()); toast(exactFramesOn() ? 'Exact frames on: the preview decodes the precise frame (WebCodecs)' : 'Exact frames off: faster, approximate preview while paused', 'ok', 4000); store.emit('ui', {}); } },
@@ -228,6 +231,8 @@ function setWorkspace(ws) {
   document.getElementById('imagestudio').classList.toggle('hidden', ws !== 'image');
   for (const [k, el] of Object.entries(rightPanes)) el.classList.toggle('hidden', !(k === ws || (k === 'edit' && (ws === 'edit' || ws === 'color' || ws === 'audio'))));
   rightPanes.scopes.classList.toggle('hidden', ws !== 'color');
+  rightPanes.nodes.classList.toggle('hidden', ws !== 'color');
+  if (ws === 'color') store.emit('ui', {});
   rightPanes.mixer.classList.toggle('hidden', ws !== 'audio');
   if (ws === 'image') { showImageStudio(); if (transport.playing) transport.pause(); }
   if (ws === 'color') showLeft('library');
@@ -256,46 +261,23 @@ function showLeft(k) {
 function buildRight() {
   const right = document.getElementById('right');
   rightPanes.scopes = h('div.hidden.pro-only', { style: { borderBottom: '1px solid var(--line)' } });
+  rightPanes.nodes = h('div.hidden.cn-pane');
   rightPanes.mixer = h('div.hidden', { style: { height: '46%', borderBottom: '1px solid var(--line)', flexShrink: 0 } });
   rightPanes.edit = h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 } });
   rightPanes.image = h('div.hidden', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 } });
   const insp = h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 } });
   rightPanes.edit.append(h('div.tabs', h('button.on', 'Inspector · Effect Controls')), insp);
-  right.append(rightPanes.scopes, rightPanes.mixer, rightPanes.edit, rightPanes.image);
-  initInspector(insp); initGraph(rightPanes.edit); initMixer(rightPanes.mixer); initScopes(rightPanes.scopes);
+  right.append(rightPanes.scopes, rightPanes.nodes, rightPanes.mixer, rightPanes.edit, rightPanes.image);
+  initInspector(insp); initGraph(rightPanes.edit); initMixer(rightPanes.mixer); initScopes(rightPanes.scopes); initColorNodes(rightPanes.nodes);
 }
 
-// ── scopes (Color workspace) ─────────────────────────────────────────
+// ── scopes (Color workspace; drawing in scopes.js) ──────────────────
 function initScopes(el) {
-  const mode = selectEl({ wave: 'Luma waveform', parade: 'RGB parade', vector: 'Vectorscope', hist: 'Histogram' }, 'wave', () => {});
+  const mode = selectEl(SCOPE_MODES, 'wave', () => {});
   const cv = h('canvas', { width: 640, height: 300, style: { width: '100%', height: '150px', display: 'block', background: '#07070a' } });
   el.append(h('div.row.pad', { style: { padding: '6px 10px' } }, h('b.small', 'Scopes'), h('span.grow'), mode), cv);
-  const x = cv.getContext('2d'); const src = canvas(160, 90); const sx = src.getContext('2d', { willReadFrequently: true });
-  setInterval(() => {
-    if (el.classList.contains('hidden')) return;
-    const out = document.querySelector('#viewer canvas.out'); if (!out || !out.width) return;
-    sx.drawImage(out, 0, 0, 160, 90); const d = sx.getImageData(0, 0, 160, 90).data;
-    x.fillStyle = 'rgba(7,7,10,1)'; x.fillRect(0, 0, 640, 300);
-    x.strokeStyle = '#1e1e28'; for (let i = 0; i <= 4; i++) { x.beginPath(); x.moveTo(0, i * 75); x.lineTo(640, i * 75); x.stroke(); }
-    const m = mode.value;
-    x.globalCompositeOperation = 'lighter';
-    if (m === 'wave' || m === 'parade') {
-      for (let i = 0; i < 160 * 90; i++) {
-        const px = i % 160; const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
-        if (m === 'wave') { const l = 0.2126 * r + 0.7152 * g + 0.0722 * b; x.fillStyle = 'rgba(120,255,160,0.18)'; x.fillRect(px * 4, 300 - (l / 255) * 300, 4, 2); }
-        else { const w = 640 / 3; x.fillStyle = 'rgba(255,60,60,0.2)'; x.fillRect((px / 160) * w, 300 - (r / 255) * 300, 1.4, 2); x.fillStyle = 'rgba(60,255,90,0.2)'; x.fillRect(w + (px / 160) * w, 300 - (g / 255) * 300, 1.4, 2); x.fillStyle = 'rgba(70,120,255,0.25)'; x.fillRect(2 * w + (px / 160) * w, 300 - (b / 255) * 300, 1.4, 2); }
-      }
-    } else if (m === 'vector') {
-      x.globalCompositeOperation = 'source-over'; x.strokeStyle = '#333'; x.beginPath(); x.arc(320, 150, 140, 0, 7); x.stroke(); x.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 160 * 90; i += 2) { const r = d[i * 4] / 255, g = d[i * 4 + 1] / 255, b = d[i * 4 + 2] / 255; const u = -0.169 * r - 0.331 * g + 0.5 * b, v = 0.5 * r - 0.419 * g - 0.081 * b; x.fillStyle = `rgba(${d[i * 4]},${d[i * 4 + 1]},${d[i * 4 + 2]},0.35)`; x.fillRect(320 + u * 260, 150 - v * 260, 2, 2); }
-    } else {
-      const hs = [new Uint32Array(64), new Uint32Array(64), new Uint32Array(64)];
-      for (let i = 0; i < 160 * 90; i++) for (let c = 0; c < 3; c++) hs[c][d[i * 4 + c] >> 2]++;
-      const mx = Math.max(...hs.flatMap((a) => [...a]));
-      ['rgba(255,70,70,0.6)', 'rgba(70,255,100,0.6)', 'rgba(80,130,255,0.6)'].forEach((col, c) => { x.fillStyle = col; for (let j = 0; j < 64; j++) { const hh = (hs[c][j] / mx) * 290; x.fillRect(j * 10, 300 - hh, 10, hh); } });
-    }
-    x.globalCompositeOperation = 'source-over';
-  }, 120);
+  const x = cv.getContext('2d');
+  setInterval(() => { if (!el.classList.contains('hidden')) drawScope(x, mode.value); }, 120);
 }
 
 // ── resizers ─────────────────────────────────────────────────────────

@@ -38,6 +38,13 @@ fn hash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43
 const AUX2D = `@group(0) @binding(3) var aux: texture_2d<f32>;\n`;
 const AUX3D = `@group(0) @binding(3) var aux3: texture_3d<f32>;\n`;
 
+const BLUR = /* wgsl */`fn blur1(uv: vec2f, dir: vec2f) -> vec4f {
+  let sg = max(P(0), 0.01); let n = min(i32(ceil(sg * 3.0)), 96); var acc = vec4f(0.0); var ws = 0.0;
+  for (var i = -n; i <= n; i++) { let q = uv + dir * f32(i); let w = exp(-f32(i * i) / (2.0 * sg * sg)); ws += w;
+    if (q.x >= 0.0 && q.y >= 0.0 && q.x <= 1.0 && q.y <= 1.0) { let v = S(q); acc += vec4f(v.rgb * v.a, v.a) * w; } }
+  acc /= ws; if (acc.a <= 0.0001) { return vec4f(0.0); } return vec4f(acc.rgb / acc.a, acc.a);
+}
+`;
 const fs = (body, extra = '') => `${extra}@fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n${body}\n}`;
 
 /** name → { code, aux: null | '2d' | '3d' } */
@@ -170,38 +177,35 @@ fn tmap(x0: f32) -> f32 { let x = max(x0, 0.0); if (P(1) > 1.5) { return min(1.0
     let sp = n * (1.0 + P(0) * dot(n, n)); let q = (sp * hd + u.res / 2.0) / u.res;
     let v = S(q); if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) { return vec4f(0.0); } return v;`),
   // P: amount, centre x, centre y
+  // separable gaussian (σ px = P0), transparent outside the picture like a canvas blur()
+  blurH: fs(`return blur1(uv, vec2f(1.0 / u.res.x, 0.0));`, BLUR),
+  blurV: fs(`return blur1(uv, vec2f(0.0, 1.0 / u.res.y));`, BLUR),
+  // node mixers. src = A (bottom), aux = B. P0: 0 = mix by P1, else layer B over A with blend code P0
+  nodeMix: fs(`let a = S(uv); let b = textureSampleLevel(aux, samp, uv, 0.0); let m = i32(P(0) + 0.5);
+    if (m == 0) { return mix(a, b, P(1)); }
+    var c = b.rgb; if (m == 99) { c = min(a.rgb + b.rgb, vec3f(1.0)); } else { c = sat3b(blendRGB(m, a.rgb, b.rgb)); }
+    return vec4f(mix(a.rgb, c, b.a), max(a.a, b.a));`, AUX2D),
+  // corrected (aux) only inside the window × qualifier matte computed from the input (src). P: see grade.js matteParams
+  matteMix: fs(`let a = S(uv); let b = textureSampleLevel(aux, samp, uv, 0.0); var m = 1.0;
+    if (P(0) > 0.5) { let hsv = rgb2hsv(a.rgb); let L = luma(a.rgb); let soft = P(7);
+      var dh = abs(hsv.x - P(1)); dh = min(dh, 1.0 - dh);
+      var q = (1.0 - smoothstep(P(2), P(2) + soft + 0.0001, dh)) * bandq(hsv.y, P(3), P(4), soft) * bandq(L, P(5), P(6), soft);
+      if (P(8) > 0.5) { q = 1.0 - q; } m *= q; }
+    if (P(9) > 0.5) { let d0 = (uv - vec2f(P(11), P(12))) * u.res; let c = cos(-P(15)); let s = sin(-P(15));
+      let qv = vec2f(c * d0.x - s * d0.y, s * d0.x + c * d0.y) / max(vec2f(P(13), P(14)) * u.res / 2.0, vec2f(1e-6));
+      var d = max(abs(qv.x), abs(qv.y)); if (P(10) > 0.5) { d = length(qv); }
+      var w = 1.0 - smoothstep(max(0.0, 1.0 - P(16)), 1.0001, d); if (P(17) > 0.5) { w = 1.0 - w; } m *= w; }
+    return mix(a, b, m);`, AUX2D + `fn bandq(x: f32, lo: f32, hi: f32, s: f32) -> f32 { return smoothstep(lo - s - 0.0001, lo, x) * (1.0 - smoothstep(hi, hi + s + 0.0001, x)); }
+`),
   radialBlurFx: fs(`var acc = vec4f(0.0); let c = vec2f(P(1), P(2));
     for (var i = 0; i < 10; i++) { let s = 1.0 + P(0) * 0.25 * f32(i) / 9.0; let v = S(c + (uv - c) / s); acc += vec4f(v.rgb * v.a, v.a); }
     acc /= 10.0; if (acc.a <= 0.0001) { return vec4f(0.0); } return vec4f(acc.rgb / acc.a, acc.a);`),
 };
-export const FX_AUX = { lut: '3d', curves: '2d' };
-export const fxShader = (name) => (FX[name] ? FULLSCREEN_VS + HEAD + FX[name] : null);
+export const FX_AUX = { lut: '3d', curves: '2d', nodeMix: 'tex', matteMix: 'tex' };
+export const fxShader = (name) => (FX[name] ? FULLSCREEN_VS + HEAD + (name === 'nodeMix' ? BLEND_FNS : '') + FX[name] : null);
 export const FX_NAMES = Object.keys(FX);
 
-// ── compositor: place a layer (quad in clip-local px) on the frame being built ──
-export const COMPOSITE = /* wgsl */`
-struct CU { m0: vec4f, m1: vec4f, m2: vec4f, rect: vec4f, uvr: vec4f, opacity: f32, mode: f32, premul: f32, pad: f32 }
-@group(0) @binding(0) var samp: sampler;
-@group(0) @binding(1) var layer: texture_2d<f32>;
-@group(0) @binding(2) var<uniform> cu: CU;
-@group(0) @binding(3) var dst: texture_2d<f32>;
-struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) k: vec2f }
-@vertex fn vs(@builtin(vertex_index) i: u32) -> VO {
-  var c = array<vec2f, 6>(vec2f(0.0, 0.0), vec2f(1.0, 0.0), vec2f(0.0, 1.0), vec2f(0.0, 1.0), vec2f(1.0, 0.0), vec2f(1.0, 1.0));
-  let k = c[i]; let lp = cu.rect.xy + k * cu.rect.zw;
-  let M = mat3x3f(cu.m0.xyz, cu.m1.xyz, cu.m2.xyz); let ndc = M * vec3f(lp, 1.0);
-  var o: VO; o.pos = vec4f(ndc.xy, 0.0, 1.0); o.uv = mix(cu.uvr.xy, cu.uvr.zw, k); o.k = k; return o;
-}
-fn layerColor(uv: vec2f, k: vec2f) -> vec4f {
-  // soft edge (≈ canvas anti-aliasing): fade the outermost half pixel of the quad
-  let fw = max(fwidth(k), vec2f(1e-6));
-  let d = min(min(k.x, 1.0 - k.x) / fw.x, min(k.y, 1.0 - k.y) / fw.y);
-  var v = textureSampleLevel(layer, samp, uv, 0.0);
-  if (cu.premul < 0.5) { v = vec4f(v.rgb * v.a, v.a); }
-  return v * cu.opacity * clamp(d + 0.5, 0.0, 1.0);
-}
-@fragment fn fsNormal(i: VO) -> @location(0) vec4f { return layerColor(i.uv, i.k); }
-
+export const BLEND_FNS = /* wgsl */`
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.3, 0.59, 0.11)); }
 fn clipColor(c: vec3f) -> vec3f { let l = lum(c); let n = min(c.r, min(c.g, c.b)); let x = max(c.r, max(c.g, c.b)); var o = c;
   if (n < 0.0) { o = vec3f(l) + (o - vec3f(l)) * l / max(l - n, 1e-6); }
@@ -233,6 +237,34 @@ fn blendRGB(m: i32, b: vec3f, s: vec3f) -> vec3f {
   if (m == 15) { return setLum(b, lum(s)); }
   return vec3f(ch(m, b.r, s.r), ch(m, b.g, s.g), ch(m, b.b, s.b));
 }
+fn sat3b(c: vec3f) -> vec3f { return clamp(c, vec3f(0.0), vec3f(1.0)); }
+`;
+
+// ── compositor: place a layer (quad in clip-local px) on the frame being built ──
+export const COMPOSITE = /* wgsl */`
+struct CU { m0: vec4f, m1: vec4f, m2: vec4f, rect: vec4f, uvr: vec4f, opacity: f32, mode: f32, premul: f32, pad: f32 }
+@group(0) @binding(0) var samp: sampler;
+@group(0) @binding(1) var layer: texture_2d<f32>;
+@group(0) @binding(2) var<uniform> cu: CU;
+@group(0) @binding(3) var dst: texture_2d<f32>;
+struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) k: vec2f }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> VO {
+  var c = array<vec2f, 6>(vec2f(0.0, 0.0), vec2f(1.0, 0.0), vec2f(0.0, 1.0), vec2f(0.0, 1.0), vec2f(1.0, 0.0), vec2f(1.0, 1.0));
+  let k = c[i]; let lp = cu.rect.xy + k * cu.rect.zw;
+  let M = mat3x3f(cu.m0.xyz, cu.m1.xyz, cu.m2.xyz); let ndc = M * vec3f(lp, 1.0);
+  var o: VO; o.pos = vec4f(ndc.xy, 0.0, 1.0); o.uv = mix(cu.uvr.xy, cu.uvr.zw, k); o.k = k; return o;
+}
+fn layerColor(uv: vec2f, k: vec2f) -> vec4f {
+  // soft edge (≈ canvas anti-aliasing): fade the outermost half pixel of the quad
+  let fw = max(fwidth(k), vec2f(1e-6));
+  let d = min(min(k.x, 1.0 - k.x) / fw.x, min(k.y, 1.0 - k.y) / fw.y);
+  var v = textureSampleLevel(layer, samp, uv, 0.0);
+  if (cu.premul < 0.5) { v = vec4f(v.rgb * v.a, v.a); }
+  return v * cu.opacity * clamp(d + 0.5, 0.0, 1.0);
+}
+@fragment fn fsNormal(i: VO) -> @location(0) vec4f { return layerColor(i.uv, i.k); }
+
+` + BLEND_FNS + /* wgsl */`
 @fragment fn fsBlend(i: VO) -> @location(0) vec4f {
   let v = layerColor(i.uv, i.k);
   let d = textureLoad(dst, vec2i(i.pos.xy), 0);
@@ -244,7 +276,6 @@ fn blendRGB(m: i32, b: vec3f, s: vec3f) -> vec3f {
   let co = v.rgb * (1.0 - ab) + d.rgb * (1.0 - as_) + as_ * ab * sat3b(blendRGB(m, Cb, Cs));
   return vec4f(co, as_ + ab * (1.0 - as_));
 }
-fn sat3b(c: vec3f) -> vec3f { return clamp(c, vec3f(0.0), vec3f(1.0)); }
 `;
 
 // ── transitions: A and B are premultiplied full-frame layers; output premultiplied ──
