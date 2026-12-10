@@ -56,7 +56,7 @@ export function initLibrary(el) {
     FILTER_CATS.map((cat) => [subhead(cat), h('div.txt-grid.lib-txt', Object.keys(FILTERS).filter((k) => FILTERS[k].cat === cat).map((k) => filterCard(k, () => useFilter(k))))]),
   ], { key: 'lib-filters' }));
 
-  const FX_ORDER = ['Decor', 'Sparkle', 'Celebrate', 'Animation', 'Comics', 'Split', 'Screen', 'Retro', 'Texture', 'Distort', 'Filters', 'Overlay', 'Stylize', 'Motion', 'Color', 'Blur', 'Detail', 'Keying', 'Mask', 'Privacy'];
+  const FX_ORDER = ['Decor', 'Sparkle', 'Celebrate', 'Animation', 'Comics', 'Split', 'Screen', 'Retro', 'Texture', 'Distort', 'Filters', 'Overlay', 'Stylize', 'Motion', 'Color', 'Blur', 'Detail', 'Keying', 'Mask', 'Privacy', 'Light', 'Lens & blur', 'Time', 'Layer', 'Portrait'];
   const FX_HIDE = new Set(['cutout', 'redact', 'wheels', 'hsl', 'filter', 'animIn', 'animOut', 'combo']); // need extra setup: use the Inspector / AI panel
   const cats = {};
   for (const [k, d] of Object.entries(EFFECT_DEFS)) if (!FX_HIDE.has(k)) (cats[d.cat] ||= []).push(k);
@@ -90,8 +90,16 @@ export function initLibrary(el) {
     item('Adjustment Layer', { ic: '◐', bg: '#5a4520' }, () => ops.addGenerated('adjustment', { name: 'Adjustment' }), ['fc/gen', JSON.stringify({ type: 'adjustment', opts: { name: 'Adjustment' } })]),
     item('Color Solid', { ic: '■', bg: '#1e1e2e' }, () => ops.addGenerated('solid', { name: 'Solid', color: '#1e1e2e' }), ['fc/gen', JSON.stringify({ type: 'solid', opts: { name: 'Solid' } })]),
     item('Captions track', { ic: '💬', bg: '#4a2040' }, () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' }))),
-    item('Lower third', { ic: '▁', bg: '#6c5ce7' }, () => ops.addTextClip('lowerThird'), ['fc/text', 'lowerThird'])), { key: 'lib-gen' }));
+    item('Lower third', { ic: '▁', bg: '#6c5ce7' }, () => ops.addTextClip('lowerThird'), ['fc/text', 'lowerThird']),
+    ...GEN_ITEMS.map(([name, ic, bg, opts]) => item(name, { ic, bg }, () => ops.addGenerated('shape', structuredClone(opts)), ['fc/gen', JSON.stringify({ type: 'shape', opts })]))), { key: 'lib-gen' }));
 }
+const GEN_ITEMS = [
+  ['Audio visualizer', '📊', '#0b7285', { name: 'Audio visualizer', duration: 10, pos: [0, 330], shape: { kind: 'visualizer', style: 'bars', bars: 48, w: 1400, h: 260, fill: '#8b7cf6', stroke: '#ffffff', strokeWidth: 0 } }],
+  ['Circle visualizer', '🔵', '#5f3dc4', { name: 'Circle visualizer', duration: 10, shape: { kind: 'visualizer', style: 'circle', bars: 72, w: 700, h: 700, fill: '#f783ac', stroke: '#ffffff', strokeWidth: 0 } }],
+  ['Countdown', '⏱', '#c92a2a', { name: 'Countdown', duration: 10, shape: { kind: 'countdown', style: 'seconds', from: 10, ring: true, w: 520, h: 360, fill: '#ffffff', stroke: '#000000', strokeWidth: 6 } }],
+  ['Timer (counts up)', '⏲', '#2b8a3e', { name: 'Timer', duration: 30, pos: [700, -420], shape: { kind: 'countdown', style: 'mmss', up: true, from: 3600, w: 360, h: 120, fill: '#ffffff', stroke: '#000000', strokeWidth: 4 } }],
+  ['Progress bar', '▬', '#e67700', { name: 'Progress bar', duration: 30, pos: [0, 520], shape: { kind: 'progress', style: 'bar', w: 1920, h: 16, fill: '#ff6b6b', stroke: '#ffffff', strokeWidth: 0, radius: 0 } }],
+];
 function lutSwatch(k) {
   const m = { tealOrange: 'linear-gradient(135deg,#0f766e,#f97316)', filmWarm: 'linear-gradient(135deg,#7c4a1e,#f5c78a)', coolNight: 'linear-gradient(135deg,#0b1d4a,#5b8bd6)', bleach: 'linear-gradient(135deg,#444,#c9c2b0)', vintage: 'linear-gradient(135deg,#6b5a3e,#d8c8a0)', mono: 'linear-gradient(135deg,#111,#eee)', crossProcess: 'linear-gradient(135deg,#1f6f4a,#f0e060)', moody: 'linear-gradient(135deg,#1a2e22,#6f8a70)', golden: 'linear-gradient(135deg,#a85a12,#ffd27a)', cyber: 'linear-gradient(135deg,#3b0a6b,#22d3ee)' };
   return m[k];

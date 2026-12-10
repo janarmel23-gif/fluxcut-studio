@@ -10,6 +10,7 @@ import { initViewerTools, drawTools, toolDown, toolCursor, activeTool } from './
 import { onVideoFrame, mediaEvents } from '../engine/media.js';
 import { transport } from '../engine/playback.js';
 import { ASPECTS } from '../core/defs.js';
+import { withoutEffects } from '../core/clipExtras.js';
 import { selectEl, toast } from './common.js';
 import { bindPreviewScale, reportFrame, markPreviewManual } from './deviceCheck.js';
 
@@ -76,7 +77,7 @@ export function initViewer(el) {
   // a web font finished loading (e.g. Fredoka the first time): redraw titles with it
   document.fonts?.addEventListener?.('loadingdone', () => { clearTextCache(); renderNow(); });
   store.on('selection', () => drawOverlay());
-  store.on('ui', (patch) => { if (patch && 'playing' in patch) { playBtn.textContent = store.ui.playing ? '❚❚' : '▶'; shuttleEl.textContent = store.ui.playing && transport.rate !== 1 ? `${transport.rate}×` : ''; } drawOverlay(); });
+  store.on('ui', (patch) => { if (patch && 'compare' in patch) requestRender(); if (patch && 'playing' in patch) { playBtn.textContent = store.ui.playing ? '❚❚' : '▶'; shuttleEl.textContent = store.ui.playing && transport.rate !== 1 ? `${transport.rate}×` : ''; } drawOverlay(); });
   document.fonts?.ready.then(() => requestRender());
   layout();
 }
@@ -108,8 +109,36 @@ function renderNow() {
   if (!out || store.ui.exporting || document.body.classList.contains('ws-image')) return;
   const t0 = store.ui.playing ? performance.now() : 0;
   renderFrame(out, store.project, store.ui.time, { playing: store.ui.playing });
+  if (store.ui.compare) drawBefore();
   if (t0) reportFrame(performance.now() - t0);
   drawOverlay();
+}
+// ── before / after split: left of the line is the frame without clip effects ──
+let beforeCv = null, beforeOf = null, beforeProj = null;
+function drawBefore() {
+  if (beforeOf !== store.project) { beforeOf = store.project; beforeProj = withoutEffects(store.project); }
+  if (!beforeCv) beforeCv = document.createElement('canvas');
+  if (beforeCv.width !== out.width || beforeCv.height !== out.height) { beforeCv.width = out.width; beforeCv.height = out.height; }
+  renderFrame(beforeCv, beforeProj, store.ui.time, { playing: store.ui.playing });
+  const x = out.getContext('2d'), sx = Math.round(out.width * (store.ui.compareX ?? 0.5));
+  x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.drawImage(beforeCv, 0, 0, sx, out.height, 0, 0, sx, out.height); x.restore();
+}
+function drawCompareLine() {
+  if (!store.ui.compare || !octx) return;
+  const p = store.project.settings, [x0, y0] = toScreen(-p.width / 2 + p.width * (store.ui.compareX ?? 0.5), -p.height / 2), y1 = y0 + p.height * disp.s;
+  octx.save(); octx.strokeStyle = '#fff'; octx.lineWidth = 2; octx.shadowColor = 'rgba(0,0,0,0.6)'; octx.shadowBlur = 4; octx.beginPath(); octx.moveTo(x0, y0); octx.lineTo(x0, y1); octx.stroke();
+  octx.fillStyle = '#fff'; octx.beginPath(); octx.arc(x0, (y0 + y1) / 2, 9, 0, 7); octx.fill(); octx.fillStyle = '#222'; octx.font = 'bold 11px Inter'; octx.textAlign = 'center'; octx.textBaseline = 'middle'; octx.fillText('⇔', x0, (y0 + y1) / 2);
+  octx.shadowBlur = 0; octx.font = '11px Inter'; octx.fillStyle = 'rgba(0,0,0,0.55)'; octx.fillRect(x0 - 62, y0 + 6, 56, 18); octx.fillRect(x0 + 6, y0 + 6, 48, 18); octx.fillStyle = '#fff'; octx.fillText('Before', x0 - 34, y0 + 15); octx.fillText('After', x0 + 30, y0 + 15);
+  octx.restore();
+}
+function compareDown(e, sx) {
+  if (!store.ui.compare) return false;
+  const p = store.project.settings, [lx] = toScreen(-p.width / 2 + p.width * (store.ui.compareX ?? 0.5), 0);
+  if (Math.abs(sx - lx) > 12) return false;
+  const r = stage.getBoundingClientRect();
+  const mv = (ev) => { const [X] = toProj(ev.clientX - r.left, 0); store.ui.compareX = clamp((X + p.width / 2) / p.width, 0, 1); renderNow(); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); return true;
 }
 function updateTC() {
   const p = store.project;
@@ -155,6 +184,7 @@ function drawOverlay() {
   }
   const tool = activeTool();
   const c = tool === 'pen' || tool === 'pick' ? null : gizmoClip();
+  drawCompareLine();
   if (!c) { drawTools(octx); return; }
   const { pts, rotH, center } = corners(c);
   const S = pts.map(([x, y]) => toScreen(x, y));
@@ -238,6 +268,7 @@ function onDown(e) {
     const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
     addEventListener('pointermove', mv); addEventListener('pointerup', up); return;
   }
+  if (e.button === 0 && compareDown(e, sx)) return;
   if (e.button === 0 && toolDown(e, sx, sy, r)) return;
   let hit = hitGizmo(sx, sy);
   if (!hit) { const c = pickClipAt(sx, sy); if (c) { store.select([c.id]); hit = hitGizmo(sx, sy); } else { store.clearSelection(); return; } }

@@ -348,6 +348,23 @@ export const EFFECT_DEFS = {
   fisheyeFx: { name: 'Fisheye', cat: 'Distort', params: { amount: { label: 'Bulge %', min: -60, max: 100, step: 1, def: 50 } } },
   reflectionFx: { name: 'Water Reflection', cat: 'Distort', params: { split: { label: 'Water line %', min: 40, max: 85, step: 1, def: 65 } } },
   neonEdgeFx: { name: 'Neon Edges', cat: 'Stylize', params: { amount: { label: 'Glow %', min: 0, max: 100, step: 1, def: 70 } } },
+  // effects pack (fxPack.js)
+  lensFlareFx: { name: 'Lens Flare', cat: 'Light', params: { x: { label: 'Position X %', min: -20, max: 120, step: 0.5, def: 25 }, y: { label: 'Position Y %', min: -20, max: 120, step: 0.5, def: 25 }, intensity: { label: 'Intensity %', min: 0, max: 200, step: 1, def: 80 } }, data: { color: '#ffd9a0' }, colors: { color: 'Flare colour' } },
+  glowFx: { name: 'Glow / Bloom', cat: 'Light', params: { threshold: { label: 'Threshold %', min: 0, max: 100, step: 1, def: 65 }, radius: { label: 'Radius', min: 1, max: 120, step: 1, def: 30 }, intensity: { label: 'Intensity %', min: 0, max: 200, step: 1, def: 70 } }, data: { color: '' }, colors: { color: 'Tint (empty = natural)' } },
+  halationFx: { name: 'Film Halation', cat: 'Light', params: { threshold: { label: 'Threshold %', min: 0, max: 100, step: 1, def: 75 }, radius: { label: 'Spread', min: 1, max: 80, step: 1, def: 18 }, intensity: { label: 'Intensity %', min: 0, max: 200, step: 1, def: 60 } } },
+  chromaticFx: { name: 'Chromatic Aberration', cat: 'Light', params: { amount: { label: 'Amount', min: -30, max: 30, step: 0.5, def: 6 } }, data: { mode: 'radial' }, choices: { mode: { label: 'Style', options: { radial: 'Lens (edges)', shift: 'Shift (whole frame)' } } } },
+  lensDistortFx: { name: 'Lens Distortion', cat: 'Lens & blur', params: { amount: { label: 'Barrel + / pincushion −', min: -100, max: 100, step: 1, def: 30 } } },
+  radialBlurFx: { name: 'Radial Zoom Blur', cat: 'Lens & blur', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 30 }, x: { label: 'Centre X %', min: 0, max: 100, step: 0.5, def: 50 }, y: { label: 'Centre Y %', min: 0, max: 100, step: 0.5, def: 50 } } },
+  tiltShiftFx: { name: 'Tilt-Shift (miniature)', cat: 'Lens & blur', params: { focus: { label: 'Focus line %', min: 0, max: 100, step: 0.5, def: 55 }, width: { label: 'Sharp band %', min: 0, max: 100, step: 0.5, def: 22 }, soft: { label: 'Softness %', min: 1, max: 60, step: 0.5, def: 18 }, blur: { label: 'Blur', min: 0, max: 40, step: 0.5, def: 12 }, saturation: { label: 'Extra colour %', min: 0, max: 100, step: 1, def: 25 } } },
+  heatHazeFx: { name: 'Heat Haze / Turbulence', cat: 'Lens & blur', params: { amount: { label: 'Strength', min: 0, max: 40, step: 0.5, def: 6 }, scale: { label: 'Size %', min: 5, max: 100, step: 1, def: 40 }, speed: { label: 'Speed', min: 0, max: 5, step: 0.05, def: 1 } } },
+  echoFx: { name: 'Echo / Time Trails', cat: 'Time', params: { echoes: { label: 'Echoes', min: 1, max: 12, step: 1, def: 4 }, delay: { label: 'Frames apart', min: 1, max: 15, step: 1, def: 3 }, decay: { label: 'Fade %', min: 5, max: 98, step: 1, def: 60 } }, data: { mode: 'blend' }, choices: { mode: { label: 'Mix', options: { blend: 'Blend', add: 'Add (glowing trails)' } } } },
+  posterizeTimeFx: { name: 'Posterize Time (choppy)', cat: 'Time', params: { fps: { label: 'Frames per second', min: 1, max: 30, step: 1, def: 8 } } },
+  denoiseFx: { name: 'Video Denoise', cat: 'Time', params: { amount: { label: 'Strength %', min: 0, max: 100, step: 1, def: 50 } } },
+  deflickerFx: { name: 'Flicker Removal', cat: 'Time', params: { strength: { label: 'Strength %', min: 0, max: 100, step: 1, def: 100 }, smooth: { label: 'Smoothing %', min: 0, max: 98, step: 1, def: 70 } } },
+  dropShadowFx: { name: 'Drop Shadow', cat: 'Layer', params: { distance: { label: 'Distance', min: 0, max: 200, step: 1, def: 12 }, angle: { label: 'Angle °', min: 0, max: 360, step: 1, def: 135 }, blur: { label: 'Softness', min: 0, max: 100, step: 1, def: 14 }, opacity: { label: 'Opacity %', min: 0, max: 100, step: 1, def: 60 } }, data: { color: '#000000' }, colors: { color: 'Shadow colour' } },
+  strokeFx: { name: 'Stroke / Outline', cat: 'Layer', params: { width: { label: 'Width', min: 0, max: 60, step: 0.5, def: 6 } }, data: { color: '#ffffff', mode: 'outside' }, colors: { color: 'Outline colour' }, choices: { mode: { label: 'Where', options: { outside: 'Outside (behind)', over: 'Over the edge' } } } },
+  motionTileFx: { name: 'Motion Tile', cat: 'Layer', params: { tiles: { label: 'Tiles across', min: 1, max: 8, step: 1, def: 3 } }, data: { mode: 'mirror' }, choices: { mode: { label: 'Edges', options: { mirror: 'Mirror (seamless)', repeat: 'Repeat' } } } },
+  skinSmoothFx: { name: 'Skin Smoothing', cat: 'Portrait', params: { amount: { label: 'Amount %', min: 0, max: 100, step: 1, def: 50 } } },
 };
 
 export const TRANSITIONS = {
@@ -359,6 +376,7 @@ export const TRANSITIONS = {
   split: 'Doors Open', blinds: 'Blinds', diamond: 'Diamond', heart: 'Heart', clockWipe: 'Clock Wipe',
   pixelate: 'Pixelate', rgbSplit: 'RGB Split', shake: 'Shake', zoomBlur: 'Zoom Blur', squeeze: 'Squeeze',
   bounceDrop: 'Drop & Bounce', tiles: 'Mosaic Tiles', filmBurn: 'Film Burn', lightLeak: 'Light Leak',
+  morphCut: 'Morph Cut (hide jump cuts)', lumaWipe: 'Luma Wipe', cubeSpin: 'Cube Spin 3D', flip3d: 'Flip 3D', pageCurl: 'Page Curl', swirl: 'Swirl', inkReveal: 'Ink / Brush Reveal', smoothZoom: 'Smooth Zoom',
 };
 /** Library groups for transitions (names above). */
 export const TRANSITION_GROUPS = [
@@ -367,6 +385,7 @@ export const TRANSITION_GROUPS = [
   ['Camera moves', ['whipPan', 'whipUp', 'zoomIn', 'zoomOut', 'zoomBlur', 'spin', 'shake', 'bounceDrop', 'squeeze']],
   ['Shapes & wipes', ['wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'circle', 'heart', 'diamond', 'clockWipe', 'split', 'blinds', 'tiles']],
   ['Glitch & light', ['glitch', 'rgbSplit', 'pixelate', 'filmBurn', 'lightLeak']],
+  ['3D & organic', ['morphCut', 'lumaWipe', 'cubeSpin', 'flip3d', 'pageCurl', 'swirl', 'inkReveal', 'smoothZoom']],
 ];
 
 export const BLEND_MODES = {

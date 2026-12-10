@@ -4,7 +4,7 @@
 //         make chill music 60s; add sound effects; export
 import { store } from '../core/store.js';
 import { clipHasAudio, trackClips } from '../core/model.js';
-import { LUT_PRESETS, TRANSITIONS } from '../core/defs.js';
+import { LUT_PRESETS, TRANSITIONS, EFFECT_DEFS } from '../core/defs.js';
 import * as ops from '../core/ops.js';
 import { LANGS, whisperLang } from './translate.js';
 
@@ -107,7 +107,7 @@ def('reel', 'Highlight reel from a long video', 'make a highlight reel', /highli
 def('highlights', 'Find highlights', 'find the highlights', /highlights?|best (moments|parts|clips|plays)|clutch moments/, async (x) => { const a = bigVideo(); if (!a) throw new Error('Import a gameplay or stream video first'); const hl = await (await HL()).detectHighlights(a.id, { preset: gameIn(x.t), log: x.log, onProgress: x.progress }); ev('fc:tab', 'highlights'); return `${hl.length} highlight(s) — review them in 🎮 Highlights`; });
 def('autoedit', 'AI auto-edit (rough cut)', 'make a 30s tiktok from my clips', /auto ?edit|rough cut|edit (this|it|everything|my (video|clips)) for me|\b(make|create|gumawa)\b.*\b(tik ?tok|reel|short|vlog|montage|promo)\b|\b(make|create|gumawa)\b.*\bvideo\b.*\b(from|of|with|using)\b.*\b(clips?|footage|photos?|pictures?|videos?)\b/, async (x) => { await (await AI()).autoEdit({ prompt: x.raw, log: x.log, progress: x.progress }); return 'Rough cut ready'; }, { destructive: 'The AI rough cut replaces the current timeline (undo with Ctrl+Z).' });
 def('autozoom', 'Auto-zoom on clicks & typing', 'auto zoom on clicks', /auto ?zoom|zoom (in )?(on|to|into) (the )?(clicks?|cursor|mouse|action|typing)|follow (the )?(cursor|mouse)/, async (x) => { const r = await (await TU()).autoZoom(pick(isVideo), { clickSound: /sound/.test(x.t), log: x.log, onProgress: x.progress }); return `${r.zooms} zoom(s)`; });
-def('magnify', 'Magnifier on clicks', 'magnify the clicks', /magnif|\blens\b|loupe/, async (x) => `${await (await CR()).spotlightClicks(pick(isVideo), { kind: 'magnifier', log: x.log, onProgress: x.progress })} moment(s)`);
+def('magnify', 'Magnifier on clicks', 'magnify the clicks', /magnif|\blens\b(?![ -]?(flare|distort))|loupe/, async (x) => `${await (await CR()).spotlightClicks(pick(isVideo), { kind: 'magnifier', log: x.log, onProgress: x.progress })} moment(s)`);
 def('spotlight', 'Spotlight on clicks', 'spotlight the clicks', /spotlight|highlight (the )?(clicks?|cursor|mouse)/, async (x) => `${await (await CR()).spotlightClicks(pick(isVideo), { kind: 'spotlight', log: x.log, onProgress: x.progress })} moment(s)`);
 def('redact', 'Blur passwords, emails & keys', 'blur passwords and emails', /\b(blur|hide|redact|pixelate|censor|takpan)\b.*\b(password|e-?mails?|keys?|tokens?|sensitive|private|personal|credit|phone|address|secret)/, async (x) => { const r = await (await TU()).redactSensitive(pick(isVideo), { mode: /blur/.test(x.t) ? 'blur' : 'pixelate', log: x.log, onProgress: x.progress }); return `${Array.isArray(r) ? r.reduce((n, q) => n + (q.regions || q.count || 0), 0) : r} region(s) hidden`; });
 def('track', 'Track an object (follow / blur / follow-cam)', 'blur the face', /\b(track|follow|sundan)\b.*\b(object|face|player|person|car|ball|it|this|him|her|logo)\b|motion track|\bblur\b.*\b(face|plate|license|logo|person|kid)\b|keep (it|him|her|the \w+) (in frame|centered|centred)/, async (x) => { ev('fc:track', { mode: /blur/.test(x.t) ? 'blur' : /pixel/.test(x.t) ? 'pixelate' : /spotlight/.test(x.t) ? 'spotlight' : /camera|\bcam\b|zoom|frame|center|centre/.test(x.t) ? 'camera' : 'follow' }); return 'Draw a box around the object'; });
@@ -121,7 +121,7 @@ def('scenes', 'Split at scene changes', 'split scenes', /scenes?|split\b.*\bshot
 def('slowmo', 'Smart slow motion', 'slow motion here', /slow ?(-|\s)?(mo|motion)|bagalan|super slow/, async (x) => { const f = pctIn(x.t) ? pctIn(x.t) / 100 : xIn(x.t) && xIn(x.t) < 1 ? xIn(x.t) : 0.35; return `${await (await VI()).smartSlowMo(pick(isVideo), { factor: f, atPlayhead: /here|playhead|now|this|dito/.test(x.t), log: x.log, onProgress: x.progress })} moment(s)`; });
 def('meme', 'Meme mode (zoom + shake + text)', 'meme it', /meme|funny edit|\bbruh\b|make it funny/, async (x) => `${await (await CR()).memeMode(pick(isVideo), { log: x.log, onProgress: x.progress })} meme moment(s)`);
 def('speed', 'Change clip speed', 'speed 2x', /\bspeed\b|\b\d+(\.\d+)?\s*x\b|bilisan/, async (x) => { const v = xIn(x.t) || (/bilisan|faster/.test(x.t) ? 1.5 : null); if (!v) throw new Error('Say a speed, e.g. "speed 2x"'); const cs = store.selectedClips.filter(visual); if (!cs.length) throw new Error('Select the clips to speed up'); for (const c of cs) ops.setClipSpeed(c, v); return `${cs.length} clip(s) at ${v}×`; });
-def('transitions', 'Add transitions', 'add dissolve transitions', /transitions?/, async (x) => { const t = Object.keys(TRANSITIONS).find((k) => x.t.includes(TRANSITIONS[k].toLowerCase()) || x.t.includes(k.toLowerCase())) || (/whip|fast|energetic/.test(x.t) ? 'whipPan' : /glitch/.test(x.t) ? 'glitch' : /zoom/.test(x.t) ? 'zoomIn' : 'dissolve'); const tr = mainVideoTrack(); const ids = trackClips(S(), tr?.id).slice(1).map((c) => c.id); if (!ids.length) throw new Error('Put 2+ clips on the main video track first'); ops.setTransition(t, secondsIn(x.t) || 0.5, ids); return `${TRANSITIONS[t]} on ${ids.length} cut(s)`; });
+def('transitions', 'Add transitions', 'add dissolve transitions', /transitions?/, async (x) => { const t = transIn(x.t) || (/whip|fast|energetic/.test(x.t) ? 'whipPan' : /glitch/.test(x.t) ? 'glitch' : /zoom/.test(x.t) ? 'zoomIn' : 'dissolve'); const tr = mainVideoTrack(); const ids = trackClips(S(), tr?.id).slice(1).map((c) => c.id); if (!ids.length) throw new Error('Put 2+ clips on the main video track first'); ops.setTransition(t, secondsIn(x.t) || 0.5, ids); return `${TRANSITIONS[t]} on ${ids.length} cut(s)`; });
 def('thumbnail', 'Make a thumbnail', 'make a thumbnail "I BEAT THE GAME"', /thumbnail/, async (x) => { (await import('../ui/thumbnail.js')).openThumbnailMaker(x.q ? { title: x.q } : {}); return 'Thumbnail maker opened'; });
 def('title', 'Add a title', 'add title "Day 1 in Tokyo"', /\b(add|put|insert|create|lagyan)\b.*\b(title|text|heading|lower ?third)\b|^title\b/, async (x) => { ops.addTextClip(/lower ?third/.test(x.t) ? 'lowerThird' : /hook/.test(x.t) ? 'hook' : 'title'); const c = store.selectedClips[0]; if (c && x.q) store.commit('Edit title', (p) => { p.clips[c.id].text.content = x.q; p.clips[c.id].name = x.q.slice(0, 30); }); return 'Title added'; });
 def('brand', 'Apply brand kit (logo, colors)', 'apply my brand kit', /brand ?kit|add (my )?logo|watermark/, async () => { const B = await import('../ui/brandKit.js'); await B.applyBrandKit(await B.loadBrandKit()); return 'Brand kit applied'; });
@@ -133,6 +133,23 @@ def('freeze', 'Freeze frame', 'freeze frame', /freeze/, async () => { ev('fc:fre
 def('reframe', 'Reframe to another aspect ratio', 'make it vertical', /reframe|vertical|portrait|square|9\s*:\s*16|1\s*:\s*1|4\s*:\s*5|16\s*:\s*9|landscape|aspect/, async (x) => { const a = aspectIn(x.t); if (!a) throw new Error('Which shape? vertical 9:16, square 1:1, 4:5 or 16:9'); await (await AI()).autoReframe(a, { log: x.log }); return `Reframed to ${a}`; });
 def('export', 'Export the video', 'export', /\b(export|render|i-export)\b|download (the )?video|save (as )?(an? )?(mp4|video)/, async () => { ev('fc:export'); return 'Export opened'; });
 def('offline', 'Built-in AI & offline models', 'download offline models', /offline|subscription|\bmodels?\b|download (the )?ai|built-?in ai|no internet/, async () => { ev('fc:tab', 'ai'); ev('fc:builtin-ai'); return 'Opened ✨ AI › Built-in AI'; });
+// any effect by its name ("add lens flare", "apply tilt-shift", "put a drop shadow on the title") — last, so specific commands win
+const plainName = (n) => n.toLowerCase().replace(/\s*\(.*?\)\s*/g, ' ').replace(/[^a-z0-9/ -]+/g, ' ').trim();
+const FX_NAMES = Object.entries(EFFECT_DEFS).filter(([k, d]) => d.name && !['filter', 'combo', 'animIn', 'animOut', 'wheels', 'cutout', 'redact', 'trackMatte', 'mask'].includes(k)).flatMap(([k, d]) => plainName(d.name).split(/\s*\/\s*/).filter((n) => n.length > 2).map((n) => [n, k])).sort((a, b) => b[0].length - a[0].length);
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[ -]/g, '[ -]?');
+export function effectIn(t) { for (const [n, k] of FX_NAMES) if (new RegExp(`\\b${escRe(n)}\\b`).test(t)) return k; return null; }
+export function transIn(t) {
+  const names = Object.entries(TRANSITIONS).flatMap(([k, n]) => [[plainName(n), k], [k.replace(/([A-Z0-9])/g, ' $1').toLowerCase().trim(), k]]).sort((a, b) => b[0].length - a[0].length);
+  for (const [n, k] of names) if (n.length > 2 && new RegExp(`\\b${escRe(n)}\\b`).test(t)) return k;
+  return null;
+}
+def('effect', 'Add an effect by name', 'add lens flare', new RegExp(`\\b(add|apply|put|use|give( it)?|lagyan)\\b.*\\b(${FX_NAMES.map(([n]) => escRe(n)).join('|')})\\b`), async (x) => {
+  const k = effectIn(x.t); const def = EFFECT_DEFS[k];
+  const layer = ['dropShadowFx', 'strokeFx'].includes(k);
+  const ids = pick(layer ? (c) => c.type === 'text' || c.type === 'shape' || visual(c) : (c) => visual(c) || c.type === 'adjustment');
+  if (!ids.length) throw new Error('Add a clip first');
+  ops.addEffect(k, ids); return `${def.name} added to ${ids.length} clip${ids.length === 1 ? '' : 's'}`;
+});
 
 function bigVideo() { const s = store.selectedClips.find(isVideo); if (s) return S().assets[s.assetId]; return Object.values(S().assets).filter((a) => a.kind === 'video' && !a.internal).sort((a, b) => (b.duration || 0) - (a.duration || 0))[0] || null; }
 const gameIn = (t) => (/moba|league|dota|mobile legends|\bml\b/.test(t) ? 'moba' : /racing|sports?|football|basketball|fifa|nba/.test(t) ? 'racing' : 'fps');

@@ -12,6 +12,7 @@ import { mixTransition, splitRGB } from './transitions.js';
 import { mosaicCanvas } from './mosaic.js';
 import { drawTheme } from './themes.js';
 import { EXTRA_FX, applyExtra } from './fxExtra.js';
+import { PACK_FX, applyPack, drawGenerator, GENERATOR_KINDS } from './fxPack.js';
 import { peekFrame, frameDuration } from './frames.js';
 import { interpolate } from './interp.js';
 import { applyMasks, hasMasks } from './masks.js';
@@ -541,6 +542,7 @@ export function applyEffects(c, effects, local, env, pxScale = 1, clip) {
     if (def.upscale) p.__up = c._up || 1;
     if (def.gpu) { gpuPass(fx.type, c, p, fx.data, time); continue; }
     if (EXTRA_FX.has(fx.type)) { applyExtra(c, fx, p, time, pxScale); continue; }
+    if (PACK_FX.has(fx.type)) { applyPack(c, fx, p, time, pxScale); continue; }
     const ctx = c._ctx || c.getContext('2d');
     if (fx.type === 'gaussianBlur') {
       if (p.radius <= 0) continue;
@@ -865,6 +867,30 @@ const shapeCache = new Map();
 /** Playback quality, tuned per device by the device check (ui/deviceCheck.js). Exports always use full quality. */
 export const renderQuality = { themeScale: 0.45, themeSteps: 15 };
 export function setRenderQuality(q) { Object.assign(renderQuality, q); shapeCache.clear(); }
+/** Audio visualizer source: 1024 samples of the chosen (or the main) sound under the playhead. */
+function genAudio(clip, env, local) {
+  return () => {
+    const p = env.project; if (!p) return null; const t = clip.start + local, S = clip.shape;
+    const playable = (c) => c.id !== clip.id && c.enabled !== false && c.start <= t && t < c.start + c.duration && (c.type === 'audio' || (c.type === 'video' && p.assets[c.assetId]?.hasAudio)) && !p.assets[c.assetId]?.sfx;
+    const all = Object.values(p.clips).filter(playable);
+    const src = (S.audioClip && p.clips[S.audioClip] && playable(p.clips[S.audioClip]) && p.clips[S.audioClip]) || all.find((c) => p.assets[c.assetId]?.music) || all.find((c) => c.type === 'audio') || all[0];
+    const a = src && p.assets[src.assetId]; if (!a) return null;
+    const r = runtime(a.id), buf = r?.audio; if (!buf) { if (!r) ensureRuntime(a); return null; }
+    const i0 = Math.round(srcTime(src, t - src.start) * buf.sampleRate) - 512, d0 = buf.getChannelData(0), d1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : d0, out = new Float32Array(1024);
+    const g = loudGain(buf, d0);
+    for (let k = 0; k < 1024; k++) { const i = i0 + k; out[k] = i >= 0 && i < d0.length ? ((d0[i] + d1[i]) / 2) * g : 0; }
+    return out;
+  };
+}
+// the visualizer scales each song to its own loudness: its loudest stretch reaches the top, quiet songs still move
+const loudCache = new WeakMap();
+function loudGain(buf, d) {
+  let g = loudCache.get(buf); if (g) return g;
+  const blk = Math.round(buf.sampleRate * 0.1), rms = [];
+  for (let a = 0; a + blk <= d.length; a += blk) { let s = 0; for (let i = a; i < a + blk; i += 4) s += d[i] * d[i]; rms.push(Math.sqrt((s * 4) / blk)); }
+  rms.sort((x, y) => x - y); const loud = rms[Math.floor(rms.length * 0.95)] || 0;
+  g = loud > 1e-5 ? Math.min(40, 0.35 / loud) : 1; loudCache.set(buf, g); return g;
+}
 function renderShape(clip, env, local = 0) {
   const S = clip.shape, theme = S.kind === 'theme', live = env.playing && !env.exact;
   // theme layers are soft, animated backgrounds: while playing (not exporting) draw them at a lower resolution
@@ -872,7 +898,7 @@ function renderShape(clip, env, local = 0) {
   const s = theme && live ? Math.min(renderQuality.themeScale, env.scale * 1.25) : Math.min(2, env.scale * 1.25);
   // moving mosaic tiles: 'shuffle' re-deals the tiles, 'scroll' slides them sideways
   const mv = S.kind === 'mosaic' && S.motion && S.motion !== 'none' ? S.motion : '';
-  const tstep = theme ? (live ? (Math.round(local * renderQuality.themeSteps) * 30) / renderQuality.themeSteps : Math.round(local * 30)) : mv === 'shuffle' ? Math.floor(local * 2 * (S.speed || 1)) : mv === 'scroll' ? Math.round(local * 30) : 0;
+  const tstep = theme ? (live ? (Math.round(local * renderQuality.themeSteps) * 30) / renderQuality.themeSteps : Math.round(local * 30)) : mv === 'shuffle' ? Math.floor(local * 2 * (S.speed || 1)) : mv === 'scroll' || GENERATOR_KINDS[S.kind] ? Math.round(local * 30) : 0;
   const key = JSON.stringify([S, s, tstep]);
   let ent = shapeCache.get(clip.id); if (ent && ent.key === key) return ent.src;
   const c = ent?.c || canvas(4, 4); const pad = (S.strokeWidth || 0) * s + 2;
@@ -882,7 +908,8 @@ function renderShape(clip, env, local = 0) {
   const w = S.w * s, h = S.h * s;
   x.translate(pad, pad); x.fillStyle = S.fill; x.strokeStyle = S.stroke; x.lineWidth = (S.strokeWidth || 0) * s; x.lineJoin = 'round';
   x.beginPath();
-  if (S.kind === 'ellipse') x.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+  if (GENERATOR_KINDS[S.kind]) drawGenerator(x, S, w, h, s, tstep / 30, clip.duration, genAudio(clip, env, tstep / 30));
+  else if (S.kind === 'ellipse') x.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
   else if (S.kind === 'triangle') { x.moveTo(w / 2, 0); x.lineTo(w, h); x.lineTo(0, h); x.closePath(); }
   else if (S.kind === 'arrow') { const t = h * 0.32; x.moveTo(0, h / 2 - t / 2); x.lineTo(w * 0.62, h / 2 - t / 2); x.lineTo(w * 0.62, 0); x.lineTo(w, h / 2); x.lineTo(w * 0.62, h); x.lineTo(w * 0.62, h / 2 + t / 2); x.lineTo(0, h / 2 + t / 2); x.closePath(); }
   else if (S.kind === 'star') { for (let i = 0; i < 10; i++) { const r = i % 2 ? 0.4 : 1, a = -Math.PI / 2 + (i * Math.PI) / 5; x.lineTo(w / 2 + Math.cos(a) * r * w / 2, h / 2 + Math.sin(a) * r * h / 2); } x.closePath(); }
@@ -894,7 +921,7 @@ function renderShape(clip, env, local = 0) {
   else if (S.kind === 'theme') { x.save(); x.beginPath(); x.rect(0, 0, w, h); x.clip(); drawTheme(x, S.theme, S.part, w, h, tstep / 30); x.restore(); }
   else if (S.kind === 'sticker') { x.font = `${Math.min(w, h) * 0.9}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(S.emoji || '⭐', w / 2, h / 2 + h * 0.04); }
   else x.roundRect ? x.roundRect(0, 0, w, h, (S.radius || 0) * s) : x.rect(0, 0, w, h);
-  if (S.kind !== 'sticker' && S.kind !== 'ring' && S.kind !== 'mosaic' && S.kind !== 'theme') { x.fill(); if (S.strokeWidth > 0) x.stroke(); }
+  if (S.kind !== 'sticker' && S.kind !== 'ring' && S.kind !== 'mosaic' && S.kind !== 'theme' && !GENERATOR_KINDS[S.kind]) { x.fill(); if (S.strokeWidth > 0) x.stroke(); }
   const src = { img: c, w: c.width / s, h: c.height / s };
   shapeCache.set(clip.id, { key, c, src }); return src;
 }

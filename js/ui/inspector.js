@@ -10,6 +10,7 @@ import { section, propRow, field, selectEl, numInput, textInput, colorInput, che
 import { parseCube } from '../engine/gl.js';
 import { clearTextCache, clipGeometry } from '../engine/renderer.js';
 import { MOSAIC_PALETTE_NAMES } from '../engine/mosaic.js';
+import { GENERATOR_KINDS } from '../engine/fxPack.js';
 import { THEMES } from '../engine/themes.js';
 import { animCard } from './fxPreview.js';
 import { srcTime } from '../core/model.js';
@@ -273,6 +274,7 @@ function fxBody(c, fx, ref, upFx) {
   if (fx.type === 'trackMatte') out.push(trackMatteExtras(c, fx, upFx));
   if (def.depth) out.push(depthExtras(c, fx, upFx));
   if (fx.type === 'redact') out.push(redactRegions(c, fx, upFx));
+  for (const [k, lab] of Object.entries(def.colors || {})) out.push(field(lab, colorInput(fx.data[k] || '#ffffff', (v) => upFx(lab, (f) => (f.data[k] = v)))));
   for (const [k, ch] of Object.entries(def.choices || {})) out.push(field(ch.label, selectEl(ch.options, fx.data[k] ?? Object.keys(ch.options)[0], (v) => upFx(ch.label, (f) => (f.data[k] = v)))));
   if (fx.type === 'zoomPunch') out.push(checkbox('Punch on beat markers', fx.data.onBeats, (v) => upFx('Punch on beats', (f) => (f.data.onBeats = v))));
   for (const [k, p] of Object.entries(def.params)) {
@@ -493,6 +495,20 @@ function shapePanel(c) {
     field('Theme', selectEl(Object.fromEntries(Object.entries(THEMES).map(([k, t]) => [k, `${t.emoji} ${t.name}`])), S.theme, (v) => us('Theme', (s) => (s.theme = v)))),
     field('Layer', selectEl({ bg: '🖼 Background (behind)', overlay: '✨ Overlay (decorations on top)' }, S.part, (v) => us('Theme layer', (s) => (s.part = v)))),
     h('div.small.muted', 'Tip: set its length in ⏱ Duration, or drag its edges on the timeline. Overlays are see-through, so your photos show underneath.'),
+  ], { key: 'shape' });
+  if (GENERATOR_KINDS[S.kind]) return section(`📊 ${GENERATOR_KINDS[S.kind]}`, [
+    S.kind === 'visualizer' ? field('Style', selectEl({ bars: 'Bars', mirror: 'Mirrored bars', circle: 'Circle', wave: 'Waveform' }, S.style || 'bars', (v) => us('Visualizer style', (s) => (s.style = v)))) : null,
+    S.kind === 'visualizer' ? field('Bars', numInput(S.bars || 48, (v) => us('Bars', (s) => (s.bars = clamp(Math.round(v), 4, 160))), { step: 1 })) : null,
+    S.kind === 'visualizer' ? field('Sound', selectEl({ '': 'Auto (music under it)', ...Object.fromEntries(Object.values(store.project.clips).filter((x) => x.type === 'audio' || (x.type === 'video' && store.project.assets[x.assetId]?.hasAudio)).map((x) => [x.id, x.name || 'clip'])) }, S.audioClip || '', (v) => us('Visualizer sound', (s) => (s.audioClip = v || null)))) : null,
+    S.kind === 'countdown' ? field('Counts', selectEl({ down: 'Down to zero', up: 'Up (timer)' }, S.up ? 'up' : 'down', (v) => us('Count direction', (s) => (s.up = v === 'up')))) : null,
+    S.kind === 'countdown' ? field(S.up ? 'Stops at (s)' : 'From (s)', numInput(S.from ?? Math.round(c.duration), (v) => us('Countdown from', (s) => (s.from = clamp(v, 0, 359999))), { step: 1, min: 0 })) : null,
+    S.kind === 'countdown' ? field('Format', selectEl({ seconds: '10', mmss: '0:10', hhmmss: '00:00:10', tenths: '9.5' }, S.style || 'mmss', (v) => us('Countdown format', (s) => (s.style = v)))) : null,
+    S.kind === 'countdown' ? checkbox('Ring around it', !!S.ring, (v) => us('Countdown ring', (s) => (s.ring = v))) : null,
+    S.kind === 'progress' ? field('Style', selectEl({ bar: 'Bar', pill: 'Rounded', circle: 'Circle' }, S.style || 'bar', (v) => us('Progress style', (s) => (s.style = v)))) : null,
+    field('Size', h('div.row', numInput(S.w, (v) => us('Width', (s) => (s.w = clamp(v, 4, 4000))), { step: 1 }), '×', numInput(S.h, (v) => us('Height', (s) => (s.h = clamp(v, 4, 4000))), { step: 1 }))),
+    field('Colour', colorInput(S.fill, (v) => us('Colour', (s) => (s.fill = v)))),
+    S.kind === 'countdown' ? field('Outline', h('div.row', colorInput(S.stroke, (v) => us('Outline', (s) => (s.stroke = v))), numInput(S.strokeWidth || 0, (v) => us('Outline width', (s) => (s.strokeWidth = clamp(v, 0, 40))), { step: 1 }))) : null,
+    h('div.small.muted', S.kind === 'progress' ? 'Fills from start to end of the clip: stretch the clip to the video length.' : S.kind === 'countdown' ? 'Counts in real seconds from the start of the clip.' : 'Moves with the music under it (or the sound you pick).'),
   ], { key: 'shape' });
   return section('Shape / Sticker', [
     field('Kind', selectEl({ rect: 'Rectangle', ellipse: 'Ellipse', triangle: 'Triangle', star: 'Star', arrow: 'Arrow', mosaic: '🧩 Mosaic tiles', sticker: 'Sticker (emoji)' }, S.kind, (v) => us('Shape kind', (s) => (s.kind = v)))),

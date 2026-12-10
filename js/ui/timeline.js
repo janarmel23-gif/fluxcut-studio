@@ -17,6 +17,7 @@ import { openCompound, closeCompound, makeCompound, breakApart, makeMulticam, fl
 import { targets, setTarget } from './proPanels.js';
 import { BUS_DEFS } from '../engine/audiofx.js';
 import { filesFromDrop } from './dropFiles.js';
+import { LABEL_COLORS, LABEL_NAMES, setLabel, makeAudition, nextTake, finishAudition } from '../core/clipExtras.js';
 const fxUI = () => import('./audioFxUI.js');
 
 const RULER = 28;
@@ -313,7 +314,7 @@ function clipAudioArea(c, y, hh, track) {
 
 function drawClipBox(c, x0, x1, y, hh, track) {
   const p = store.project, sel = store.ui.selection.has(c.id);
-  const col = COLORS[c.type] || '#555';
+  const col = (c.label && LABEL_COLORS[c.label]) || COLORS[c.type] || '#555';
   const w = Math.max(2, x1 - x0);
   ctx.save();
   ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x0, y, w, hh, 5) : ctx.rect(x0, y, w, hh); ctx.clip();
@@ -398,6 +399,7 @@ function drawClipBox(c, x0, x1, y, hh, track) {
   const sp = c.props.speed; if (sp.k?.length) badges += ' ⏩ramp'; else if (Math.abs(sp.v - 1) > 0.001) badges += ` ${+sp.v.toFixed(2)}x`;
   if (c.reverse) badges += ' ⟲'; if (c.audio.stem && c.audio.stem !== 'full') badges += ` [${c.audio.stem}]`;
   if (c.type === 'video' && c.audio.detached) badges += ' 🔇';
+  if (c.takes?.length) badges += ` 🎭${(c.take || 0) + 1}/${c.takes.length}`;
   const label = (c.type === 'text' ? '𝐓 ' + (c.text.content || '').split('\n')[0] : c.type === 'caption' ? '💬 Captions' : c.type === 'adjustment' ? '◐ Adjustment' : c.type === 'compound' ? '▣ ' + c.name : c.type === 'multicam' ? '🎥 ' + c.name : c.type === 'null' ? '⊕ ' + c.name : c.name) + (c.parentId ? ' ⛓' : '') + badges;
   ctx.fillText(label, Math.max(x0, 0) + 5, y + 7.5, Math.max(10, w - 10));
   // keyframe diamonds for selected clip
@@ -857,8 +859,19 @@ function onContext(e) {
       { label: '↔ Smart extend end (fill the gap after)', action: () => import('./aiDialogs.js').then((m) => m.smartExtendRun(c.id, 'end')) },
       { label: '↔ Smart extend start (fill the gap before)', action: () => import('./aiDialogs.js').then((m) => m.smartExtendRun(c.id, 'start')) }] : []),
     { label: 'Rename…', action: async () => { const n = await promptDlg('Clip name', c.name); if (n) store.commit('Rename clip', (p) => (p.clips[c.id].name = n)); } },
+    { label: 'Label colour…', action: () => labelDialog() },
+    ...(store.selectedClips.length >= 2 ? [{ label: '🎭 Make an audition (takes in one slot)', action: () => { try { let m; store.commit('Make audition', (p) => (m = makeAudition(p, store.selectedClips.map((x) => x.id)))); store.select([m.id]); toast(`Audition with ${m.takes.length} takes — Shift+Y plays the next one`, 'ok', 5000); } catch (e) { toast(e.message, 'err'); } } }] : []),
+    ...(c.takes?.length ? [{ label: '🎭 Next take', key: 'Shift+Y', action: () => store.commit('Next take', (p) => nextTake(p, c.id, 1)) }, { label: '🎭 Previous take', action: () => store.commit('Previous take', (p) => nextTake(p, c.id, -1)) }, { label: '🎭 Keep this take (end audition)', action: () => store.commit('Keep take', (p) => finishAudition(p, c.id)) }] : []),
     '-', ...proItems(c),
   ]);
+}
+/** Pick a label colour for the selected clips. */
+function labelDialog() {
+  const ids = store.selectedClips.map((c) => c.id); if (!ids.length) return;
+  const items = [{ label: 'No label', action: () => store.commit('Clear label', (p) => setLabel(p, ids, null)) }, ...Object.entries(LABEL_NAMES).map(([k, n]) => ({ label: `● ${n}`, action: () => store.commit(`Label ${n}`, (p) => setLabel(p, ids, k)) }))];
+  const r = document.getElementById('timeline')?.getBoundingClientRect() || { left: 200, top: 200 };
+  contextMenu(r.left + 120, r.top + 20, items);
+  setTimeout(() => { const m = document.querySelector('.ctx-menu'); if (!m) return; [...m.querySelectorAll('.item')].forEach((el, i) => { const k = Object.keys(LABEL_NAMES)[i - 1]; if (k) el.style.color = LABEL_COLORS[k]; }); }, 0);
 }
 /** Compound / multicam / pro items for the clip context menu. */
 function proItems(c) {

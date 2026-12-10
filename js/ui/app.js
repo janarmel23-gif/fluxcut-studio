@@ -155,6 +155,7 @@ function buildTopbar() {
     menu('View', [
       { label: 'Zoom timeline in', act: 'zoomIn', action: () => zoom(1.4) }, { label: 'Zoom timeline out', act: 'zoomOut', action: () => zoom(1 / 1.4) }, { label: 'Zoom to fit', act: 'zoomFit', action: zoomFit },
       { label: 'Toggle safe zones', act: 'safeZones', action: () => store.setUI({ safeZones: !store.ui.safeZones }) },
+      { label: () => `${store.ui.compare ? '☑' : '☐'} Before / after compare (split)`, act: 'compare', action: () => runAction('compare') },
       '-', { label: () => `${exactFramesOn() ? '☑' : '☐'} Exact frames (frame-accurate preview)`, action: () => { setExactFrames(!exactFramesOn()); toast(exactFramesOn() ? 'Exact frames on: the preview decodes the precise frame (WebCodecs)' : 'Exact frames off: faster, approximate preview while paused', 'ok', 4000); store.emit('ui', {}); } },
       { label: () => `${store.ui.hidePaths ? '☐' : '☑'} Motion paths in the viewer`, action: () => store.setUI({ hidePaths: !store.ui.hidePaths }) },
       { label: () => `${store.ui.audioScrub === false ? '☐' : '☑'} Audio scrubbing`, act: 'audioScrub', action: () => runAction('audioScrub') },
@@ -349,6 +350,8 @@ function initKeys() {
     marker: () => ops.addMarker(), markIn: () => ops.setInOut('in'), markOut: () => ops.setInOut('out'), markers: () => pro().then((m) => m.openMarkers()),
     cam1: cam(1), cam2: cam(2), cam3: cam(3), cam4: cam(4), cam5: cam(5), cam6: cam(6), cam7: cam(7), cam8: cam(8), cam9: cam(9),
     zoomIn: () => zoom(1.4), zoomOut: () => zoom(1 / 1.4), zoomFit, safeZones: () => store.setUI({ safeZones: !store.ui.safeZones }), help: shortcutsDialog,
+    compare: () => { store.setUI({ compare: !store.ui.compare }); toast(store.ui.compare ? 'Before / after: left of the line is without effects — drag the line' : 'Compare off'); },
+    nextTake: () => { const c = store.selectedClips.find((x) => x.takes?.length); if (!c) { toast('Select an audition clip (right-click clips → Make an audition)'); return; } import('../core/clipExtras.js').then((m) => store.commit('Next take', (p) => m.nextTake(p, c.id, 1))); },
     save: () => saveAll(), open: openProjects, export: () => exportDialog(), import: openImportDialog, newProject: newProjectDlg,
     askAI: () => openCommandBar(),
   };

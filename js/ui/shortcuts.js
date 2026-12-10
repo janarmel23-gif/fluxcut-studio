@@ -22,7 +22,7 @@ const A = [
   ['marker', 'Add marker', 'Markers', ['M']], ['markIn', 'Mark In', 'Markers', ['I']], ['markOut', 'Mark Out', 'Markers', ['O']], ['markers', 'Marker list', 'Markers', ['Shift+M']],
   ['cam1', 'Multicam: camera 1', 'Multicam', ['1']], ['cam2', 'Multicam: camera 2', 'Multicam', ['2']], ['cam3', 'Multicam: camera 3', 'Multicam', ['3']], ['cam4', 'Multicam: camera 4', 'Multicam', ['4']],
   ['cam5', 'Multicam: camera 5', 'Multicam', ['5']], ['cam6', 'Multicam: camera 6', 'Multicam', ['6']], ['cam7', 'Multicam: camera 7', 'Multicam', ['7']], ['cam8', 'Multicam: camera 8', 'Multicam', ['8']], ['cam9', 'Multicam: camera 9', 'Multicam', ['9']],
-  ['zoomIn', 'Zoom timeline in', 'View', ['=', '+']], ['zoomOut', 'Zoom timeline out', 'View', ['-']], ['zoomFit', 'Zoom to fit', 'View', ['\\']], ['safeZones', 'Safe zones', 'View', ["'"]], ['help', 'Keyboard shortcuts', 'View', ['?']],
+  ['zoomIn', 'Zoom timeline in', 'View', ['=', '+']], ['zoomOut', 'Zoom timeline out', 'View', ['-']], ['zoomFit', 'Zoom to fit', 'View', ['\\']], ['safeZones', 'Safe zones', 'View', ["'"]], ['compare', 'Before / after compare', 'View', ['Shift+C']], ['nextTake', 'Audition: next take', 'Edit', ['Shift+Y']], ['help', 'Keyboard shortcuts', 'View', ['?']],
   ['save', 'Save', 'File', ['Ctrl+S']], ['open', 'Open project', 'File', ['Ctrl+O']], ['export', 'Export', 'File', ['Ctrl+E']], ['import', 'Import media', 'File', ['Ctrl+I']], ['newProject', 'New project', 'File', ['Ctrl+Alt+N']],
   ['askAI', 'Ask AI', 'AI', ['Ctrl+J', '/']],
 ];

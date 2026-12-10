@@ -110,6 +110,7 @@ export async function removeObject(clipId, region, refSt, { log = () => {}, onPr
   if (!c || c.type !== 'video' || !a) throw new Error('Select a video clip');
   if (c.props.speed.k?.length || c.reverse) throw new Error('Remove the speed ramp / reverse first (or split the clip)');
   if (!canBake()) throw new Error('Object removal needs WebCodecs video encoding (Chrome or Edge)');
+  if (![region?.x, region?.y, region?.w, region?.h].every(Number.isFinite) || region.w <= 0 || region.h <= 0) throw new Error('Draw a box around the object first');
   const s0 = Math.max(0, c.in), s1 = Math.min(a.duration || s0 + srcSpan(c), c.in + srcSpan(c));
   if (s1 - s0 > 20) throw new Error('Remove objects from up to 20 s at a time — split the clip first');
   const fps = Math.min(30, Math.round(a.fps || 30)), total = Math.max(1, Math.round((s1 - s0) * fps));
