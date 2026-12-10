@@ -39,6 +39,20 @@ export function floatPanel(id, title, body, { width = '420px', onClose, x, y } =
   return api;
 }
 export const panelOpen = (id) => panels.has(id);
+export const closePanel = (id) => panels.get(id)?.close();
+/** Like floatPanel, but docked beside the program monitor (#srcdock, dual monitor). */
+export function dockPanel(id, title, body, { onClose } = {}) {
+  panels.get(id)?.close();
+  const host = document.getElementById('srcdock');
+  const head = h('div.fp-head', h('b', title), h('span', { style: { flex: 1 } }), h('button.ibtn', { title: 'Close (turns the dual monitor off)', onclick: () => close() }, '✕'));
+  const el = h('div.dock-panel', { tabindex: -1 }, head, h('div.fp-body', body));
+  host.replaceChildren(el);
+  const offs = [];
+  const close = () => { if (!panels.has(id)) return; panels.delete(id); el.remove(); offs.forEach((f) => f()); onClose?.(); document.dispatchEvent(new CustomEvent('fc:srcdock-closed')); };
+  const api = { el, close, on: (f) => offs.push(f) };
+  panels.set(id, api);
+  return api;
+}
 
 // ── track targeting ──────────────────────────────────────────────────
 export function targets(p = store.project) {
@@ -119,7 +133,7 @@ export function openSourceMonitor(assetId, { t = null, inP = null, outP = null }
       btn('⇄ Replace', 'Replace the selected timeline clip with this source (source In lines up with the clip start)', () => sourceEdit('replace')),
       btn('⇥ Append', 'Add to the end of the target track', () => sourceEdit('append')),
       btn('✂ Subclip', 'Save In → Out as a subclip in the media bin', makeSubclip)));
-  const pnl = floatPanel('source', 'Source monitor', body, { width: '460px', onClose: () => { srcVid?.pause?.(); srcVid = null; srcRefresh = null; } });
+  const pnl = (document.body.classList.contains('dual') && document.getElementById('srcdock') ? dockPanel : floatPanel)('source', 'Source monitor', body, { width: '460px', onClose: () => { srcVid?.pause?.(); srcVid = null; srcRefresh = null; } });
   pnl.el.addEventListener('keydown', (e) => {
     if (e.target.closest('input[type=text], textarea')) return;
     const k = e.key; let done = true;

@@ -116,6 +116,15 @@ cut into 7.8 s chunks with 25% overlap and blended back with linear cross-fades;
 on its own track, grouped, in one undo step. The DSP vocals / music split stays as the quick option.
 Volume keys snap to frames when snapping is on; hold Alt while dragging for millisecond steps (readout shown).
 
+### Panels and layouts
+
+core/layout.js holds which dock each side panel is in (left, right beside the Inspector, or floating), the dock
+sizes, each dock's open tab and the dual-monitor switch; ui/docking.js moves the existing panel elements
+(their state is kept) and saves the layout in localStorage. Drag a tab to the other side or right-click it.
+Window → Layout has presets (Editing, Assembly with dual monitor, Color, Audio, Effects, Review) and Reset.
+Dual monitor docks the source monitor beside the program monitor (#srcdock). Simple mode and narrow / phone
+screens always use the default layout, without changing the saved one.
+
 Every edit (manual or AI) goes through `store.commit(label, fn)`. The history keeps a forward and a reverse
 patch per step, so undo and redo never copy the whole project. The renderer and audio engine only *read*
 the project; they never change it.

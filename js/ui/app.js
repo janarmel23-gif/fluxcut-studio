@@ -7,6 +7,7 @@ import * as ops from '../core/ops.js';
 import * as storage from '../core/storage.js';
 import { ensureRuntime, offlineAssets } from '../engine/media.js';
 import { setEnvReady } from '../engine/exprEnv.js';
+import { initDocking, showPanel, layoutItems, rememberSizes, dualOn, setDual } from './docking.js';
 import { LOUDNESS_TARGETS, normalizeLoudness } from '../engine/loudness.js';
 import { transport } from '../engine/playback.js';
 import { audio } from '../engine/audio.js';
@@ -59,7 +60,12 @@ export const AI_PRO_READY = true;
 const proReady = (items) => (AI_PRO_READY ? items : items.filter((it) => it === '-' || !String(it.action).includes('aiPro('))).filter((it, i, a) => it !== '-' || (i > 0 && a[i - 1] !== '-' && i < a.length - 1));
 const fxUI = () => import('./audioFxUI.js');
 
-let pcEl, saveEl, nameEl, leftTabs = {}, rightPanes = {}, wsBtns = {};
+let pcEl, saveEl, nameEl, leftTabs = {}, rightPanes = {}, wsBtns = {}, dockingReady = false;
+function toggleDual(on = !dualOn()) {
+  if (!setDual(on)) return;
+  pro().then((m) => { m.closePanel('source'); if (on) m.openSourceMonitor(store.primaryClip?.assetId || null); });
+}
+document.addEventListener('fc:srcdock-closed', () => { if (dualOn()) setDual(false); });
 
 export function initApp() {
   buildTopbar();
@@ -187,6 +193,8 @@ function buildTopbar() {
       { label: 'Review & comments', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'review' })) },
       '-',
       { label: 'Source monitor', act: 'sourceMonitor', action: () => runAction('sourceMonitor'), pro: true },
+      { label: () => `${dualOn() ? '☑' : '☐'} Dual monitor (source beside program)`, pro: true, action: () => toggleDual() },
+      { label: 'Layout', pro: true, sub: layoutItems() },
       { label: 'Multicam angle viewer', pro: true, action: () => { const c = multicamAt(); if (c) pro().then((m) => m.openAngleViewer(c.id)); else toast('Select a multicam clip (Clip → Create multicam clip)'); } },
       { label: 'Marker list', act: 'markers', action: () => pro().then((m) => m.openMarkers()), noSearch: true },
       '-', { label: 'Audio buses (Dialogue / Music / SFX)', action: () => fxUI().then((m) => m.openBuses()), pro: true },
@@ -258,6 +266,7 @@ function buildLeft() {
   showLeft('media');
 }
 function showLeft(k) {
+  if (dockingReady) { showPanel(k); return; }
   for (const [key, b] of Object.entries(leftTabs)) if (key !== '_bodies') b.classList.toggle('on', key === k);
   for (const [key, b] of Object.entries(leftTabs._bodies)) b.classList.toggle('hidden', key !== k);
 }
@@ -271,7 +280,10 @@ function buildRight() {
   const insp = h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 } });
   rightPanes.edit.append(h('div.tabs', h('button.on', 'Inspector · Effect Controls')), insp);
   right.append(rightPanes.scopes, rightPanes.nodes, rightPanes.mixer, rightPanes.edit, rightPanes.image);
-  initInspector(insp); initGraph(rightPanes.edit); initMixer(rightPanes.mixer); initScopes(rightPanes.scopes); initColorNodes(rightPanes.nodes);
+  initInspector(insp); initGraph(rightPanes.edit);
+  const left = document.getElementById('left');
+  initDocking({ leftTabs: left.querySelector('.left-tabs'), left, buttons: Object.fromEntries(Object.entries(leftTabs).filter(([k]) => k !== '_bodies')), bodies: leftTabs._bodies, rightPane: rightPanes.edit, onWorkspace: setWorkspace });
+  dockingReady = true; initMixer(rightPanes.mixer); initScopes(rightPanes.scopes); initColorNodes(rightPanes.nodes);
 }
 
 // ── scopes (Color workspace; drawing in scopes.js) ──────────────────
@@ -296,7 +308,7 @@ function initResizers() {
         else if (which === 'right') root.style.setProperty('--right-w', clamp(v0 - (ev.clientX - x0), 260, 620) + 'px');
         else root.style.setProperty('--tl-h', clamp(v0 - (ev.clientY - y0), 160, innerHeight - 220) + 'px');
       };
-      const up = () => { r.classList.remove('drag'); r.removeEventListener('pointermove', mv); r.removeEventListener('pointerup', up); };
+      const up = () => { r.classList.remove('drag'); r.removeEventListener('pointermove', mv); r.removeEventListener('pointerup', up); rememberSizes(); };
       r.addEventListener('pointermove', mv); r.addEventListener('pointerup', up);
     });
   }

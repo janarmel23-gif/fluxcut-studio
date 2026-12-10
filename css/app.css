@@ -871,3 +871,18 @@ body.compact .mode-switch { margin-left: 4px; }
 .tt-item { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 5px; background: var(--bg2); cursor: pointer; font-size: 12px; }
 .tt-item:hover { background: var(--panel2); }
 .tt-fields { display: flex; flex-direction: column; gap: 3px; }
+
+/* Movable panels and dual monitor */
+.tabs.drop-on { box-shadow: inset 0 0 0 2px var(--accent); }
+.dock-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 12px; border: 2px dashed var(--line2); margin: 10px; border-radius: 8px; }
+#right .rdock-panel > :not(.tabs):not(.docked-on) { display: none !important; }
+#right .docked-on { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
+#srcdock { display: none; }
+body.dual:not(.ws-image) #center { flex-direction: row; }
+body.dual:not(.ws-image) #srcdock { display: flex; flex-direction: column; flex: 1; min-width: 0; border-right: 2px solid var(--line2); background: var(--panel); }
+body.dual:not(.ws-image) #viewer { min-width: 0; }
+#srcdock .dock-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; outline: none; }
+#srcdock .fp-head { display: flex; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+#srcdock .fp-body { flex: 1; }
+#srcdock .src-view { aspect-ratio: auto; flex: 1; min-height: 100px; }
+#srcdock .dock-hint { margin: auto; color: var(--faint); font-size: 12px; text-align: center; padding: 20px; }
