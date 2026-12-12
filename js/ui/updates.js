@@ -17,7 +17,7 @@ async function fetchVersion() {
   return v;
 }
 export const currentVersion = () => running;
-export const fmtVersion = (v) => (v ? `${new Date(v.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} (${v.version})` : 'development copy');
+export const fmtVersion = (v) => (v ? `${v.release ? 'v' + v.release + ' · ' : ''}${new Date(v.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} (${v.version})` : 'development copy');
 
 export function initUpdates() {
   // the version this window runs: the service worker answers from the network when online,

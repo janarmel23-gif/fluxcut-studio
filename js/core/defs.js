@@ -12,6 +12,7 @@ export const ANIM_LABELS = {
   glowIn: 'Glow', strobeIn: 'Strobe', rgbIn: 'RGB split',
   barnDoor: 'Barn door ↔', splitV: 'Split ↕', clockWipe: 'Clock wipe', blinds: 'Blinds', stripesIn: 'Stripes', heartOpen: 'Heart', starOpen: 'Star', cornerWipe: 'Corner wipe',
   swingDoor: 'Swing door', tumble: 'Tumble', cubeTurn: 'Cube turn', foldIn: 'Fold',
+  spin3d: '3D spin', zoom3d: 'Fly in (3D)', tilt3d: 'Tilt up (3D)', carousel3d: 'Carousel',
   earthquake: 'Earthquake', wobbleIn: 'Wobble',
 };
 export const ANIM_GROUPS = [
@@ -19,19 +20,20 @@ export const ANIM_GROUPS = [
   ['Dynamic', ['rollLeft', 'rollRight', 'zoomSpin', 'elastic', 'squash', 'stretchIn', 'skate', 'whip', 'zoomBlur', 'slideBounce', 'tilt', 'fallIn', 'grow']],
   ['Light', ['flash', 'dazzle', 'glowIn', 'strobeIn']], ['Glitch', ['glitch', 'rgbIn']],
   ['Mask', ['wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'circleOpen', 'diamondOpen', 'barnDoor', 'splitV', 'clockWipe', 'blinds', 'stripesIn', 'heartOpen', 'starOpen', 'cornerWipe']],
-  ['3D', ['flipX', 'flipY', 'turn3d', 'swingDoor', 'tumble', 'cubeTurn', 'foldIn']], ['Vibration', ['shakeIn', 'jelly', 'earthquake', 'wobbleIn']],
+  ['3D', ['flipX', 'flipY', 'turn3d', 'spin3d', 'zoom3d', 'tilt3d', 'carousel3d', 'swingDoor', 'tumble', 'cubeTurn', 'foldIn']], ['Vibration', ['shakeIn', 'jelly', 'earthquake', 'wobbleIn']],
 ];
 export const COMBO_LABELS = {
   pendulum: 'Pendulum', swingDrop: 'Pendulum 2', bounce: 'Bounce', zoomBeat: 'Zoom beat', heartbeat: 'Heartbeat', rock: 'Rock', floatSpin: 'Float', smaller: 'Smaller', pushIn: 'Push in',
   flipLoop: 'Flip loop', jellyLoop: 'Jelly', stretch: 'Stretch', spinFall: 'Spin fall', fallRight: 'Fall right', camPan: 'Camera pan', camOrbit: 'Camera orbit', shakeLoop: 'Handheld shake',
   spinLoop: 'Spin forever', breathe: 'Breathe', hover: 'Hover', wave: 'Wave side to side', wobble: 'Wobble', tiltLoop: 'Tilt back & forth', popLoop: 'Pop beat', zigzag: 'Zigzag', figure8: 'Figure 8', swingWide: 'Big swing', dutch: 'Dutch angle',
   kenBurnsIn: 'Ken Burns in', kenBurnsOut: 'Ken Burns out', panLeft: 'Pan left', panRight: 'Pan right', panUp: 'Pan up', zoomInSlow: 'Slow push in', zoomOutSlow: 'Slow pull out',
+  swing3d: '3D swing', float3d: '3D float', orbit3d: '3D orbit', spinY3d: '3D turntable', rock3d: '3D rock',
   earthquakeLoop: 'Earthquake', glitchLoop: 'Glitch jumps', strobeLoop: 'Strobe flash', dropBounce: 'Drop & bounce', riseAway: 'Rise away', shrinkAway: 'Shrink away',
 };
 export const COMBO_GROUPS = [
   ['Basic', ['pendulum', 'swingDrop', 'bounce', 'zoomBeat', 'heartbeat', 'rock', 'floatSpin', 'smaller', 'pushIn']],
   ['Loop', ['spinLoop', 'breathe', 'hover', 'wave', 'wobble', 'tiltLoop', 'popLoop', 'zigzag', 'figure8', 'swingWide', 'dutch']],
-  ['3D', ['flipLoop', 'jellyLoop', 'stretch']], ['Fall', ['spinFall', 'fallRight', 'dropBounce', 'riseAway', 'shrinkAway']],
+  ['3D', ['flipLoop', 'swing3d', 'float3d', 'orbit3d', 'spinY3d', 'rock3d', 'jellyLoop', 'stretch']], ['Fall', ['spinFall', 'fallRight', 'dropBounce', 'riseAway', 'shrinkAway']],
   ['Ken Burns', ['kenBurnsIn', 'kenBurnsOut', 'panLeft', 'panRight', 'panUp', 'zoomInSlow', 'zoomOutSlow']],
   ['Cam Motion', ['camPan', 'camOrbit', 'shakeLoop', 'earthquakeLoop']], ['Flash', ['glitchLoop', 'strobeLoop']],
 ];
@@ -362,7 +364,7 @@ export const EFFECT_DEFS = {
   heatHazeFx: { name: 'Heat Haze / Turbulence', cat: 'Lens & blur', params: { amount: { label: 'Strength', min: 0, max: 40, step: 0.5, def: 6 }, scale: { label: 'Size %', min: 5, max: 100, step: 1, def: 40 }, speed: { label: 'Speed', min: 0, max: 5, step: 0.05, def: 1 } } },
   echoFx: { name: 'Echo / Time Trails', cat: 'Time', params: { echoes: { label: 'Echoes', min: 1, max: 12, step: 1, def: 4 }, delay: { label: 'Frames apart', min: 1, max: 15, step: 1, def: 3 }, decay: { label: 'Fade %', min: 5, max: 98, step: 1, def: 60 } }, data: { mode: 'blend' }, choices: { mode: { label: 'Mix', options: { blend: 'Blend', add: 'Add (glowing trails)' } } } },
   posterizeTimeFx: { name: 'Posterize Time (choppy)', cat: 'Time', params: { fps: { label: 'Frames per second', min: 1, max: 30, step: 1, def: 8 } } },
-  denoiseFx: { name: 'Video Denoise', cat: 'Time', params: { amount: { label: 'Strength %', min: 0, max: 100, step: 1, def: 50 } } },
+  denoiseFx: { name: 'Denoise', cat: 'Time', params: { amount: { label: 'Frame-to-frame %', min: 0, max: 100, step: 1, def: 50 }, spatial: { label: 'In each frame %', min: 0, max: 100, step: 1, def: 0 } } },
   deflickerFx: { name: 'Flicker Removal', cat: 'Time', params: { strength: { label: 'Strength %', min: 0, max: 100, step: 1, def: 100 }, smooth: { label: 'Smoothing %', min: 0, max: 98, step: 1, def: 70 } } },
   dropShadowFx: { name: 'Drop Shadow', cat: 'Layer', params: { distance: { label: 'Distance', min: 0, max: 200, step: 1, def: 12 }, angle: { label: 'Angle °', min: 0, max: 360, step: 1, def: 135 }, blur: { label: 'Softness', min: 0, max: 100, step: 1, def: 14 }, opacity: { label: 'Opacity %', min: 0, max: 100, step: 1, def: 60 } }, data: { color: '#000000' }, colors: { color: 'Shadow colour' } },
   strokeFx: { name: 'Stroke / Outline', cat: 'Layer', params: { width: { label: 'Width', min: 0, max: 60, step: 0.5, def: 6 } }, data: { color: '#ffffff', mode: 'outside' }, colors: { color: 'Outline colour' }, choices: { mode: { label: 'Where', options: { outside: 'Outside (behind)', over: 'Over the edge' } } } },

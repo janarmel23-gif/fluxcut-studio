@@ -83,6 +83,8 @@ export interface ClipProps {
   /** dB */
   volume: AnimProp;
   pan: AnimProp;
+  /** 3D (core/space3d.js), made on first use: tilt around X (+ = top edge away), turn around Y (+ = right edge away), depth (+ = further) */
+  rotX?: AnimProp; rotY?: AnimProp; z?: AnimProp;
   [k: string]: AnimProp;
 }
 export interface ClipAudio {
@@ -129,6 +131,12 @@ export interface Clip {
   color: Hex | null;
   /** clip colour label (core/clipExtras.js) */
   label?: string;
+  /** punch-in zoom (ops.punchIn): the scale before it, to punch back out */
+  punch?: { from: number; fromY?: number };
+  /** Canva-style frame (core/frames.js): the picture covers this shape; iz zoom ≥ 1, ix / iy slide −1…1; placeholder = empty */
+  frame?: { shape: string; w: number; h: number; r?: number; iz?: number; ix?: number; iy?: number; placeholder?: boolean };
+  /** Magic Enhance plan and strength (core/magicPlan.js) */
+  magic?: { plan: any; strength: number; report: string[]; at: number };
   /** auditions: alternative takes sharing this slot */
   takes?: Take[];
   take?: number;

@@ -71,6 +71,8 @@ export function propOf(p, ref) {
   const c = ownerOf(p, ref); if (!c) return null;
   if (ref.afxId) return (timelineRef(ref) ? c.fx : c.audio?.fx)?.find((f) => f.id === ref.afxId)?.params[ref.key] || null;
   if (ref.fxId) return c.effects.find((f) => f.id === ref.fxId)?.params[ref.key] || null;
+  // 3D props (rotX / rotY / z) are made the first time they are used, so older clips stay as they were
+  if (!c.props[ref.key] && (ref.key === 'rotX' || ref.key === 'rotY' || ref.key === 'z') && c.props.x) c.props[ref.key] = { v: 0, k: [] };
   return c.props[ref.key] || null;
 }
 export function localTime(p, ref) {

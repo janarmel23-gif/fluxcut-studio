@@ -2,7 +2,7 @@
 // Editing operations. Every op is an undoable store.commit that only rewrites instructions.
 import { store } from './store.js';
 import { uid, clamp } from './util.js';
-import { newClip, newTrack, newEffect, trackClips, clipEnd, nextFreeTrack, getTrack, maxDuration, isVisual, srcTime, projectDuration } from './model.js';
+import { newClip, newTrack, newEffect, trackClips, clipEnd, nextFreeTrack, getTrack, maxDuration, isVisual, srcTime, projectDuration, prevAdjacent } from './model.js';
 import { shiftKeys, P, addKey, val } from './keyframes.js';
 import { TEXT_PRESETS } from './defs.js';
 import { mainTrack, onMain } from './connect.js';
@@ -418,4 +418,116 @@ export function lineUpPhotos(sec = null) {
     for (const o of trackClips(p, main.id)) if (!ids.has(o.id) && o.start < t && clipEnd(o) > Math.min(...photos.map((c) => p.clips[c.id].start))) { o.start = snapT(t); t = clipEnd(o); }
   });
   return photos.length;
+}
+
+// ── v2: quick edits from the pro workflow (DaVinci / Premiere style) ──────────────
+/** Clips under time t: the selected ones there, else every clip there on an unlocked track. */
+function clipsUnder(p, t) {
+  const all = Object.values(p.clips).filter((c) => c.start < t - 1e-3 && clipEnd(c) > t + 1e-3 && !getTrack(p, c.trackId)?.locked);
+  const sel = all.filter((c) => store.ui.selection.has(c.id));
+  return sel.length ? sel : all;
+}
+/**
+ * Ripple trim to the playhead: cut the start (which = 'start') or the end ('end') of the clip(s) under the
+ * playhead back to it and close the gap, so the next clip moves up. Removes dead space in one key.
+ * @param {'start'|'end'} which @returns {number} how many clips were trimmed
+ */
+export function trimToPlayhead(which, t = store.ui.time) {
+  const p = S(); t = snapT(t);
+  const targets = clipsUnder(p, t); if (!targets.length) return 0;
+  const ids = new Set(targets.map((c) => c.id));
+  let cutAt = t;
+  store.commit(which === 'start' ? 'Ripple trim start to playhead' : 'Ripple trim end to playhead', (pp) => {
+    /** @type {Record<string, {at:number, d:number}[]>} */ const shifts = {};
+    for (const c0 of targets) {
+      const c = pp.clips[c0.id]; if (!c) continue;
+      if (which === 'start') {
+        const d = t - c.start, keep = c.start, end = clipEnd(c);
+        trimHeadOn(pp, c, d); c.start = keep; c.audio.fadeIn = Math.min(c.audio.fadeIn, c.duration);
+        cutAt = Math.min(cutAt, keep);
+        (shifts[c.trackId] ||= []).push({ at: end, d });
+      } else {
+        const end = clipEnd(c), d = end - t;
+        c.duration -= d; c.audio.fadeOut = Math.min(c.audio.fadeOut, c.duration);
+        (shifts[c.trackId] ||= []).push({ at: end, d });
+      }
+    }
+    for (const [tid, list] of Object.entries(shifts)) {
+      list.sort((a, b) => b.at - a.at);
+      for (const { at, d } of list) for (const c of trackClips(pp, tid)) if (!ids.has(c.id) && c.start >= at - 1e-6) c.start = Math.max(0, c.start - d);
+    }
+    const main = mainTrack(pp); if (store.ui.magnetic && main) compact(pp, main.id);
+  });
+  if (which === 'start') store.setTime(cutAt);
+  return targets.length;
+}
+
+/** Select every clip after the playhead (dir 1) or before it (dir -1), on unlocked tracks. */
+export function selectFromPlayhead(dir = 1, t = store.ui.time) {
+  const p = S();
+  const ids = Object.values(p.clips).filter((c) => !getTrack(p, c.trackId)?.locked && (dir > 0 ? c.start >= t - 1e-3 : clipEnd(c) <= t + 1e-3)).map((c) => c.id);
+  store.select(ids);
+  return ids.length;
+}
+
+/** Punch in: zoom a picture clip in by `amount` (1.15 = 115 %), or back out if it is punched in already. */
+export function punchIn(ids = [...store.ui.selection], amount = 1.15) {
+  const clips = ids.map((i) => S().clips[i]).filter((c) => c && (c.type === 'video' || c.type === 'image' || c.type === 'multicam'));
+  if (!clips.length) return 0;
+  store.commit('Punch in', (p) => {
+    for (const c0 of clips) {
+      const c = p.clips[c0.id];
+      if (c.punch) { c.props.scaleX = P(c.punch.from); c.props.scaleY = P(c.punch.fromY ?? c.punch.from); delete c.punch; continue; }
+      if (c.props.scaleX.k.length) continue; // animated scale: leave it alone
+      c.punch = { from: c.props.scaleX.v, fromY: c.props.scaleY.v };
+      c.props.scaleX = P(Math.round(c.props.scaleX.v * amount * 10) / 10); c.props.scaleY = P(Math.round(c.props.scaleY.v * amount * 10) / 10);
+    }
+  });
+  return clips.length;
+}
+/** Jump-cut zoom: punch in on every second clip of the main video track (the classic YouTube talking-head edit). */
+export function punchAlternate(amount = 1.15) {
+  const p = S(), main = mainTrack(p); if (!main) return 0;
+  const ids = trackClips(p, main.id).filter((c, i) => i % 2 === 1 && !c.punch && (c.type === 'video' || c.type === 'image')).map((c) => c.id);
+  return ids.length ? punchIn(ids, amount) : 0;
+}
+
+/** Copy the selected clip's transition onto every cut (or onto the other selected clips). */
+export function transitionToAll() {
+  const p = S(), src = store.primaryClip;
+  const tr = src?.transitionIn; if (!tr) return -1;
+  const sel = store.selectedClips.filter((c) => c.id !== src.id && isVisual(c));
+  const targets = (sel.length ? sel : Object.values(p.clips).filter((c) => c.id !== src.id && isVisual(c) && !getTrack(p, c.trackId)?.locked && prevAdjacent(p, c)));
+  if (!targets.length) return 0;
+  store.commit('Transition on every cut', (pp) => { for (const c of targets) { const cl = pp.clips[c.id]; cl.transitionIn = { ...structuredClone(tr), duration: Math.min(tr.duration, cl.duration) }; } });
+  return targets.length;
+}
+
+/** Clips with sound among ids (audio clips, videos with their own sound, nested / multicam). */
+export function soundClips(ids = [...store.ui.selection]) {
+  const p = S();
+  return ids.map((i) => p.clips[i]).filter((c) => c && (c.type === 'audio' || ((c.type === 'video') && !c.audio?.detached && p.assets[c.assetId]?.hasAudio !== false) || c.type === 'compound' || c.type === 'multicam'));
+}
+/** Set the volume (dB) of the clips at the playhead; keyframed volume gets a key there instead. */
+export function setVolume(db, ids = [...store.ui.selection], label = 'Volume') {
+  const clips = soundClips(ids); if (!clips.length) return 0;
+  store.commit(label, (p) => {
+    for (const c0 of clips) {
+      const c = p.clips[c0.id], pr = c.props.volume;
+      if (pr.k.length) { const lt = clamp(store.ui.time - c.start, 0, c.duration); const k = pr.k.find((x) => Math.abs(x.t - lt) < 1 / 120); if (k) k.v = db; else addKey(pr, lt, db); }
+      else pr.v = db;
+    }
+  });
+  return clips.length;
+}
+export function setMuted(muted, ids = [...store.ui.selection]) {
+  const clips = soundClips(ids); if (!clips.length) return 0;
+  store.commit(muted ? 'Mute clip' : 'Unmute clip', (p) => { for (const c of clips) p.clips[c.id].audio.muted = muted; });
+  return clips.length;
+}
+/** Fade in / out length in seconds (0 = none). */
+export function setFade(which, sec, ids = [...store.ui.selection]) {
+  const clips = soundClips(ids); if (!clips.length) return 0;
+  store.commit(which === 'in' ? 'Fade in' : 'Fade out', (p) => { for (const c0 of clips) { const c = p.clips[c0.id]; c.audio[which === 'in' ? 'fadeIn' : 'fadeOut'] = Math.max(0, Math.min(sec, c.duration / 2)); } });
+  return clips.length;
 }

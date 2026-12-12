@@ -70,6 +70,13 @@ const FS = {
     for(int j=-2;j<=2;j++) for(int i=-2;i<=2;i++){ vec2 o=vec2(float(i),float(j)); vec4 s=texture2D(src,uv+o*px); vec3 d=s.rgb-c0.rgb;
       float w=exp(-dot(o,o)*0.22-dot(d,d)*is2)*(s.a+0.002); acc+=s.rgb*w; ws+=w; }
     gl_FragColor=vec4(mix(c0.rgb,acc/max(ws,1e-5),clamp(strength*1.25,0.,1.)),c0.a); }`,
+  // Denoise in each frame (v2.4, was a CPU pixel loop): blur a 5×5 neighbourhood, then keep the blur only where it differs
+  // little from the pixel (grain) and the original where it differs a lot (edges): an edge-aware surface blur.
+  surfaceDenoise: `uniform float amount, radius, thr;
+  void main(){ vec4 c0=texture2D(src,uv); vec2 px=vec2(radius*0.5)/res; vec3 acc=vec3(0.); float ws=0.;
+    for(int j=-2;j<=2;j++) for(int i=-2;i<=2;i++){ vec2 o=vec2(float(i),float(j)); float g=exp(-dot(o,o)*0.35); acc+=texture2D(src,uv+o*px).rgb*g; ws+=g; }
+    vec3 b=acc/ws; float d=abs(dot(c0.rgb-b,vec3(0.299,0.587,0.114))); float q=clamp(1.0-d/thr,0.,1.);
+    gl_FragColor=vec4(mix(c0.rgb,b,amount*q*q),c0.a); }`,
   // Enhance, pass 2: contrast-adaptive sharpening (after AMD FidelityFX CAS): strong on soft detail, gentle on edges, no halos
   enhanceSharp: `uniform float amount, stp;
   void main(){ vec2 px=stp/res; vec4 e4=texture2D(src,uv); vec3 e=e4.rgb;
@@ -230,6 +237,7 @@ function gpuPassRaw(type, c, p, data, time) {
   gl.uniform1i(U(pr, 'src'), 0); gl.uniform2f(U(pr, 'res'), w, h); gl.uniform1f(U(pr, 'time'), time);
   const f = (n, v) => gl.uniform1f(U(pr, n), v);
   switch (type) {
+    case 'surfaceDenoise': f('amount', p.amount); f('radius', p.radius); f('thr', p.thr); break;
     case 'color': for (const k of ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temperature', 'tint', 'vibrance', 'saturation', 'brightness']) f(k, p[k] ?? 0); break;
     case 'wheels':
       gl.uniform3fv(U(pr, 'lift'), hueVec(p.liftHue, p.liftAmt)); gl.uniform3fv(U(pr, 'gammaC'), hueVec(p.gammaHue, p.gammaAmt)); gl.uniform3fv(U(pr, 'gain'), hueVec(p.gainHue, p.gainAmt));

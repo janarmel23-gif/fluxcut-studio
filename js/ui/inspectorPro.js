@@ -313,7 +313,13 @@ export function enhancePanel(c) {
   const a = store.project.assets[c.assetId]; if (!a || (a.kind !== 'video' && a.kind !== 'image')) return null;
   const fx = c.effects.find((e) => e.type === 'enhance' && e.enabled);
   const b = (label, title, fn, primary) => h('button.btn.small' + (primary ? '.primary' : ''), { title, onclick: fn }, label);
+  const mg = c.magic;
   return section('🔆 Enhance & upscale', [
+    h('div.row.wrap', { style: { gap: '4px', marginBottom: '6px' } },
+      b(mg ? '↻ Magic Enhance again' : '✨ Magic Enhance', 'One click: fixes light (incl. low light), white balance, noise and blur. Adds ordinary effects you can change.', () => import('./clipToolbar.js').then((m) => m.runMagic(c.id, mg?.strength ?? 100)), !mg),
+      mg ? b('Remove', 'Take Magic Enhance off this clip', () => import('../core/magicPlan.js').then((m) => m.removeMagic(c.id))) : null),
+    mg ? h('div', { style: { marginBottom: '6px' } }, h('ul.ctb-report', (mg.report || []).map((r) => h('li', r))),
+      field('Strength', h('div.row', rangeInput(mg.strength ?? 100, 0, 150, 5, (v) => import('../core/magicPlan.js').then((m) => m.setMagicStrength(c.id, v)), 'Magic Enhance strength'), h('span.small.muted', `${mg.strength ?? 100} %`)))) : null,
     h('div.small.muted', { style: { marginBottom: '4px' } }, fx ? (fx.data.auto ? 'Enhanced — ' + fx.data.auto : 'Enhance is on (adjust it under Effects)') : 'Pixelated, blurry or low-resolution? Make it clearer for the preview and the export.'),
     h('div.row.wrap', { style: { gap: '4px' } },
       b(fx ? '↻ Re-check & enhance' : '✨ Enhance quality', 'Detects the real resolution and compression blocks, then cleans, upscales and sharpens. Instant; works on any length.', () => enhanceClip(c.id), !fx),

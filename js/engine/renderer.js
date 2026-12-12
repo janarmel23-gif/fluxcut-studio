@@ -19,6 +19,9 @@ import { interpolate } from './interp.js';
 import { applyMasks, hasMasks } from './masks.js';
 import { hasGrade, applyGradeCanvas } from './grade.js';
 import { exprScope } from './exprEnv.js';
+import { has3D, mapper3D, drawMesh } from '../core/space3d.js';
+import { framePath, coverRect, drawDevice, deviceScreenR } from '../core/frames.js';
+import { drawStrokes, revealAt } from './drawing.js';
 
 export const evalParams = (fx, local) => { const o = {}; for (const [k, p] of Object.entries(fx.params)) o[k] = val(p, local); return o; };
 
@@ -99,7 +102,7 @@ function getSource(clip, local, env) {
   switch (clip.type) {
     case 'video': {
       if (!a) return null;
-      return videoSource(clip, clip.id, a, srcTime(clip, local), Math.abs(val(clip.props.speed, local)), env, { reverse: clip.reverse, slow: clip.frameBlend && Math.abs(val(clip.props.speed, local)) < 0.99 });
+      return videoSource(clip, clip.id, a, srcTime(clip, local), Math.abs(val(clip.props.speed, local)), env, { reverse: clip.reverse, slow: (clip.frameBlend === 'smooth' && (env.exact || !env.playing)) || (clip.frameBlend && Math.abs(val(clip.props.speed, local)) < 0.99) });
     }
     case 'multicam': {
       const ms = multicamSource(env.project, clip, local);
@@ -115,7 +118,7 @@ function getSource(clip, local, env) {
       return { img: r.img, w: r.img.naturalWidth || a.width, h: r.img.naturalHeight || a.height };
     }
     case 'text': case 'caption': return renderText(clip, local, env);
-    case 'shape': return renderShape(clip, env, local);
+    case 'shape': return clip.shape.kind === 'drawing' ? renderDrawing(clip, env, local) : renderShape(clip, env, local);
     case 'solid': { const c = scratch('solid:' + clip.id, 8, 8); c._ctx.fillStyle = clip.solid.color; c._ctx.fillRect(0, 0, 8, 8); return { img: c, w: env.W, h: env.H, solid: true }; }
   }
   return null;
@@ -171,12 +174,14 @@ function blendFrames(clip, a, st, fr, env) {
   const f = st / fd, frac = f - Math.floor(f); if (frac < 0.02 || frac > 0.98) return null;
   const fr2 = peekFrame(a, (Math.floor(f) + 1) * fd + 1e-4); if (!fr2) return null;
   const w = fr.width, h = fr.height;
-  if (clip.frameBlend === 'optical') { const o = interpolate(fr, fr2, frac, a.id + ':' + Math.floor(f)); if (o) return { img: o, w, h }; }
+  // 'smooth' = optical flow at any speed: footage shot at 24 / 30 fps gets real in-between frames when the timeline or export runs faster
+  if (clip.frameBlend === 'optical' || clip.frameBlend === 'smooth') { const o = interpolate(fr, fr2, frac, a.id + ':' + Math.floor(f)); if (o) return { img: o, w, h }; }
   const c = scratch('fb', w, h);
   c._ctx.drawImage(fr, 0, 0, w, h); c._ctx.globalAlpha = frac; c._ctx.drawImage(fr2, 0, 0, w, h); c._ctx.globalAlpha = 1;
   return { img: c, w, h };
 }
 
+const NO_CROP = { l: 0, t: 0, r: 0, b: 0 };
 /** Source size + transform for gizmos/hit tests (project px, origin at frame centre). */
 export function clipGeometry(clip, local, env) {
   let w = 0, h = 0, fit = [1, 1];
@@ -188,7 +193,8 @@ export function clipGeometry(clip, local, env) {
   else if (clip.type === 'solid') { w = env.W; h = env.H; }
   else if (clip.type === 'shape') { w = clip.shape.w; h = clip.shape.h; }
   else { const s = textCache.get(clip.id); w = s?.w || 400; h = s?.h || 100; }
-  const cr = clip.crop; const cw = w * (1 - (cr.l + cr.r) / 100), ch = h * (1 - (cr.t + cr.b) / 100);
+  if (clip.frame) { w = clip.frame.w; h = clip.frame.h; fit = [1, 1]; } // a frame's box is the clip (the picture covers it)
+  const cr = clip.frame ? NO_CROP : clip.crop; const cw = w * (1 - (cr.l + cr.r) / 100), ch = h * (1 - (cr.t + cr.b) / 100);
   const P = clip.props;
   const su = val(P.scaleX, local) / 100, sv = (clip.uniform ? val(P.scaleX, local) : val(P.scaleY, local)) / 100;
   const m = motionMods(clip, local, env);
@@ -197,11 +203,12 @@ export function clipGeometry(clip, local, env) {
     x: val(P.x, local) + m.dx, y: val(P.y, local) + m.dy, rot: val(P.rotation, local) + m.drot,
     sx: fit[0] * su * m.s * m.kx, sy: fit[1] * sv * m.s * m.ky, px: m.px, ax: val(P.anchorX, local), ay: val(P.anchorY, local),
     opacity: clamp(val(P.opacity, local) / 100, 0, 1) * m.alpha, blur: m.blur,
+    rx: (P.rotX ? val(P.rotX, local) : 0) + m.drx, ry: (P.rotY ? val(P.rotY, local) : 0) + m.dry, z: (P.z ? val(P.z, local) : 0) + m.dz,
   };
 }
 
 export function motionMods(clip, local, env) {
-  const m = { dx: 0, dy: 0, drot: 0, s: 1, alpha: 1, blur: 0, kx: 1, ky: 1, px: null };
+  const m = { dx: 0, dy: 0, drot: 0, s: 1, alpha: 1, blur: 0, kx: 1, ky: 1, px: null, drx: 0, dry: 0, dz: 0 };
   for (const fx of clip.effects) {
     if (!fx.enabled || !EFFECT_DEFS[fx.type]?.motion) continue;
     const p = evalParams(fx, local);
@@ -255,7 +262,12 @@ function comboAnim(m, style, t, dur, sp, a, env) {
     case 'rock': m.drot += 6 * a * Math.sin(TAU * 1.5 * sp * t); m.dx += 20 * a * k * Math.sin(TAU * 0.75 * sp * t); break;
     case 'jellyLoop': { const w = 0.08 * a * Math.sin(TAU * 2 * sp * t); m.kx *= 1 + w; m.ky *= 1 - w; break; }
     case 'stretch': m.ky *= 1 + 0.12 * a * (0.5 - 0.5 * Math.cos(TAU * sp * t)); break;
-    case 'flipLoop': { const c = Math.cos(TAU * 0.5 * sp * t); m.kx *= Math.abs(c) < 0.01 ? (c < 0 ? -0.01 : 0.01) : c; break; }
+    case 'flipLoop': m.dry += 180 * sp * t; break;
+    case 'swing3d': m.dry += 30 * a * Math.sin(TAU * 0.4 * sp * t); break;
+    case 'float3d': m.drx += 12 * a * Math.sin(TAU * 0.3 * sp * t); m.dry += 16 * a * Math.sin(TAU * 0.22 * sp * t + 1); m.dy += 14 * a * k * Math.sin(TAU * 0.3 * sp * t); break;
+    case 'orbit3d': m.dry += 35 * a * Math.sin(TAU * 0.25 * sp * t); m.drx += 10 * a * Math.cos(TAU * 0.25 * sp * t); m.dz += 150 * a * k * (1 - Math.cos(TAU * 0.25 * sp * t)); break;
+    case 'spinY3d': m.dry += 120 * sp * t * a; break;
+    case 'rock3d': m.drx += 18 * a * Math.sin(TAU * 0.5 * sp * t); break;
     case 'heartbeat': m.s *= 1 + 0.1 * a * Math.pow(Math.max(0, Math.sin(TAU * 1.3 * sp * t)), 8); break;
     case 'camPan': m.s *= 1 + 0.12 * a; m.dx += (0.5 - u) * 160 * a * k; break;
     case 'camOrbit': m.s *= 1 + 0.1 * a; m.dx += 60 * a * k * Math.cos(TAU * 0.3 * sp * t); m.dy += 40 * a * k * Math.sin(TAU * 0.3 * sp * t); break;
@@ -362,18 +374,23 @@ function clipAnim(m, style, lin, env) {
     case 'glowIn': px(m).flash = Math.max(px(m).flash, r * 0.6); m.blur += 18 * r; m.alpha *= q; break;
     case 'strobeIn': px(m).flash = Math.max(px(m).flash, Math.floor(lin * 10) % 2 ? r : 0); m.alpha *= Math.floor(lin * 10) % 2 || lin > 0.95 ? 1 : 0.2; break;
     case 'rgbIn': px(m).glitch = Math.max(px(m).glitch, r * 0.8); m.s *= 1 + 0.1 * r; m.alpha *= Math.min(1, lin * 5); break;
-    case 'swingDoor': m.kx *= Math.max(0.01, q); m.dx -= env.W * 0.25 * r; m.alpha *= fadeIn; break;
-    case 'tumble': m.ky *= Math.max(0.01, Math.abs(Math.cos(r * Math.PI))); m.drot += 90 * r; m.alpha *= fadeIn; break;
-    case 'cubeTurn': m.kx *= Math.max(0.01, q); m.dx += env.W * 0.35 * r; m.s *= 0.85 + 0.15 * q; m.alpha *= fadeIn; break;
-    case 'foldIn': m.ky *= Math.max(0.01, q); m.kx *= 0.6 + 0.4 * q; m.alpha *= fadeIn; break;
+    case 'swingDoor': { const a3 = 85 * r; m.dry += a3; m.dx -= env.W * 0.18 * (1 - Math.cos(deg2rad(a3))); m.alpha *= fadeIn; break; }
+    case 'tumble': m.drx += 180 * r; m.drot += 90 * r; m.dz += env.W * 0.4 * r; m.alpha *= fadeIn; break;
+    case 'cubeTurn': { const a3 = 90 * r; m.dry += a3; m.dx += env.W * 0.5 * Math.sin(deg2rad(a3)); m.dz += env.W * 0.5 * (1 - Math.cos(deg2rad(a3))); m.alpha *= fadeIn; break; }
+    case 'foldIn': { const a3 = 90 * r; m.drx += a3; m.dy -= env.H * 0.25 * Math.sin(deg2rad(a3)); m.alpha *= fadeIn; break; }
     case 'earthquake': m.dx += Math.sin(lin * 80) * env.H * 0.06 * r; m.dy += Math.cos(lin * 67) * env.H * 0.05 * r; m.drot += Math.sin(lin * 53) * 4 * r; m.alpha *= fadeIn; break;
     case 'wobbleIn': m.drot += Math.sin(lin * 18) * 14 * r; m.s *= 0.8 + 0.2 * q; m.alpha *= fadeIn; break;
     case 'barnDoor': case 'splitV': case 'clockWipe': case 'blinds': case 'stripesIn': case 'heartOpen': case 'starOpen': case 'cornerWipe':
     case 'wipeLeft': case 'wipeRight': case 'wipeUp': case 'wipeDown': case 'circleOpen': case 'diamondOpen': {
       const P = px(m); if (!P.wipe || q < P.wipe.u) P.wipe = { u: q, dir: style }; break; }
-    case 'flipX': m.kx *= Math.max(0.01, Math.sin(q * Math.PI / 2)); m.alpha *= fadeIn; break;
-    case 'flipY': m.ky *= Math.max(0.01, Math.sin(q * Math.PI / 2)); m.alpha *= fadeIn; break;
-    case 'turn3d': m.kx *= Math.max(0.01, Math.sin(q * Math.PI / 2)); m.drot += 25 * r; m.s *= 0.7 + 0.3 * q; m.alpha *= fadeIn; break;
+    // 3D group: real rotation in depth, seen through the perspective camera (core/space3d.js)
+    case 'flipX': m.dry += 90 * r; m.alpha *= fadeIn; break;
+    case 'flipY': m.drx += 90 * r; m.alpha *= fadeIn; break;
+    case 'turn3d': m.dry += 75 * r; m.drx -= 20 * r; m.drot += 15 * r; m.dz += env.W * 0.6 * r; m.alpha *= fadeIn; break;
+    case 'spin3d': m.dry += 360 * r; m.dz += env.W * 0.5 * r; m.alpha *= fadeIn; break;
+    case 'zoom3d': m.dz += env.W * 4 * r; m.drx += 25 * r; m.alpha *= q; break;
+    case 'tilt3d': m.drx += 70 * r; m.dy += env.H * 0.15 * r; m.alpha *= fadeIn; break;
+    case 'carousel3d': m.dry += 100 * r; m.dx += env.W * 0.45 * r; m.dz += env.W * 0.5 * r; m.alpha *= fadeIn; break;
     default: m.alpha *= q;
   }
 }
@@ -384,7 +401,7 @@ export function prepareClip(clip, t, env) {
   const local = t - clip.start;
   const src = getSource(clip, local, env); if (!src) return null;
   const g = clipGeometry(clip, local, env);
-  if (src.solid) { g.w = env.W; g.h = env.H; }
+  if (src.solid && !clip.frame) { g.w = env.W; g.h = env.H; }
   if (clip.type === 'text' || clip.type === 'caption' || clip.type === 'shape') { g.w = src.w; g.h = src.h; g.cw = src.w * (1 - (clip.crop.l + clip.crop.r) / 100); g.ch = src.h * (1 - (clip.crop.t + clip.crop.b) / 100); }
   if (g.opacity <= 0.001) return null;
   const iw = src.img.videoWidth || src.img.naturalWidth || src.img.displayWidth || src.img.width, ih = src.img.videoHeight || src.img.naturalHeight || src.img.displayHeight || src.img.height;
@@ -400,6 +417,16 @@ export function prepareClip(clip, t, env) {
   return { local, src, g, iw, ih, sx0, sy0, sw, sh, pix, k, masked: hasMasks(clip) };
 }
 
+// ── still-image cache (v2.4): photos with time-independent effects are processed once ──
+const STATIC_FX = new Set(['color', 'wheels', 'hsl', 'lut', 'curves', 'qualifier', 'cst', 'enhance', 'sharpen', 'vignette', 'gaussianBlur', 'filter', 'chromaKey', 'cornerPin', 'denoiseFx']);
+const stillCache = new Map(), STILL_MAX = 16; // LRU, about 16 processed pictures
+/** Cache key for a photo's processed picture, or null when something in it changes over time. */
+export function stillKey(clip, pix, k, sw, sh, graded) {
+  if (clip.type !== 'image') return null;
+  for (const f of pix) { if (!STATIC_FX.has(f.type)) return null; for (const p of Object.values(f.params || {})) if (p?.k?.length || p?.expr) return null; }
+  return JSON.stringify([clip.assetId, Math.round(sw), Math.round(sh), Math.round(k * 1000), clip.crop, pix.map((f) => [f.type, f.data, Object.entries(f.params || {}).map(([n, p]) => [n, p?.v])]), graded ? clip.grade : 0]);
+}
+export const stillCacheSize = () => stillCache.size;
 export function drawClip(ctx, clip, t, env, isolated = false) {
   exprScope(env.project, clip);
   if (clip.type === 'adjustment') { drawAdjustment(ctx, clip, t - clip.start, env); return; }
@@ -411,7 +438,12 @@ export function drawClip(ctx, clip, t, env, isolated = false) {
   const { local, src, g, iw, ih, sx0, sy0, sw, sh, pix, k, masked } = pr;
   let img = src.img, ix = sx0, iy = sy0, iW = sw, iH = sh;
   const graded = hasGrade(clip);
-  if (pix.length || g.px || masked || graded) {
+  const sKey = (pix.length || graded) && !g.px && !masked ? stillKey(clip, pix, k, sw, sh, graded) : null;
+  const hit = sKey && stillCache.get(clip.id);
+  if (hit && hit.key === sKey) { // a photo whose effects don't change over time: processed once, reused every frame (v2.4)
+    img = hit.c; ix = 0; iy = 0; iW = hit.c.width; iH = hit.c.height;
+    stillCache.delete(clip.id); stillCache.set(clip.id, hit); // most recently used last
+  } else if (pix.length || g.px || masked || graded) {
     const pc = scratch('proc', sw * k, sh * k); pc._up = k;
     if (k > 1) { pc._ctx.imageSmoothingEnabled = true; pc._ctx.imageSmoothingQuality = 'high'; }
     pc._ctx.drawImage(img, sx0, sy0, sw, sh, 0, 0, pc.width, pc.height);
@@ -421,8 +453,11 @@ export function drawClip(ctx, clip, t, env, isolated = false) {
     if (masked) applyMasks(pc, clip, local, (x, y) => [(x * iw - sx0) * (pc.width / sw), (y * ih - sy0) * (pc.height / sh)], pxs);
     if (g.px) applyAnimPx(pc, g.px, clip.start + local);
     img = pc; ix = 0; iy = 0; iW = pc.width; iH = pc.height;
+    if (sKey) { const keep = canvas(pc.width, pc.height); keep.getContext('2d').drawImage(pc, 0, 0); keep._up = pc._up; stillCache.set(clip.id, { key: sKey, c: keep }); while (stillCache.size > STILL_MAX) stillCache.delete(stillCache.keys().next().value); }
   }
   const parents = clip.parentId ? parentChain(clip, t, env) : null;
+  if (clip.frame) { drawFramed(ctx, clip, env, isolated, g, parents, img, ix, iy, iW, iH, sw / Math.max(1e-6, sh)); return; }
+  if (g.rx || g.ry || g.z) { draw3D(ctx, clip, env, isolated, g, parents, img, ix, iy, iW, iH); return; }
   if (clip.motionBlur?.on && motionBlurDraw(ctx, clip, t, env, isolated, g, parents, img, ix, iy, iW, iH)) return;
 
   ctx.save();
@@ -434,6 +469,52 @@ export function drawClip(ctx, clip, t, env, isolated = false) {
   ctx.drawImage(img, ix, iy, iW, iH, -g.cw / 2 + g.cx, -g.ch / 2 + g.cy, g.cw, g.ch);
   ctx.restore();
 }
+
+/** Framed clip: the shape is the clip's box (moved by its transform); the picture covers it, zoomed / slid inside. */
+function drawFramed(ctx, clip, env, isolated, g, parents, img, ix, iy, iW, iH, aspect) {
+  const F = clip.frame;
+  ctx.save();
+  placeClip(ctx, env, parents, { ...g, ax: 0, ay: 0 });
+  ctx.globalAlpha = g.opacity;
+  ctx.globalCompositeOperation = isolated ? 'source-over' : BLEND_MODES[clip.blend] || 'source-over';
+  if (g.blur > 0.3) ctx.filter = `blur(${g.blur * env.scale}px)`;
+  if (F.device) drawDevice(ctx, F, 'back'); // mockup: the device body sits behind the screen
+  ctx.save();
+  framePath(ctx, F.device ? 'rounded' : F.shape, F.w, F.h, F.device ? Math.max(0.5, deviceScreenR(F)) : F.r); ctx.clip();
+  const r = coverRect(aspect, F.w, F.h, F.iz, F.ix, F.iy);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, ix, iy, iW, iH, r.x - r.w / 2, r.y - r.h / 2, r.w, r.h);
+  ctx.restore();
+  if (F.device) drawDevice(ctx, F, 'front');
+  ctx.restore();
+}
+/** 3D clip: the picture is drawn as a perspective mesh into a frame-sized layer, then composited with the
+ *  clip's opacity, blend mode and blur (so overlapping mesh seams never show). */
+function draw3D(ctx, clip, env, isolated, g, parents, img, ix, iy, iW, iH) {
+  const tw = ctx.canvas.width, th = ctx.canvas.height;
+  const L = scratch('mesh3d', tw, th), lx = L._ctx;
+  lx.save(); lx.setTransform(1, 0, 0, 1, 0, 0); lx.globalAlpha = 1; lx.globalCompositeOperation = 'source-over'; lx.filter = 'none'; lx.clearRect(0, 0, tw, th);
+  lx.setTransform(env.scale, 0, 0, env.scale, (env.W * env.scale) / 2, (env.H * env.scale) / 2);
+  if (parents) for (const q of parents) { lx.translate(q.x, q.y); lx.rotate(deg2rad(q.rot)); lx.scale(q.s, q.s); lx.translate(-q.x0, -q.y0); }
+  lx.imageSmoothingQuality = 'high';
+  const map = mapper3D(g, env.W, env.H, env.project?.settings?.perspective);
+  drawMesh(lx, img, ix, iy, iW, iH, -g.cw / 2 + g.cx, -g.ch / 2 + g.cy, g.cw, g.ch, map, env.playing ? 8 : 14);
+  lx.restore();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = g.opacity;
+  ctx.globalCompositeOperation = isolated ? 'source-over' : BLEND_MODES[clip.blend] || 'source-over';
+  if (g.blur > 0.3) ctx.filter = `blur(${g.blur * env.scale}px)`;
+  ctx.drawImage(L, 0, 0); ctx.restore();
+}
+/** 3D-aware point mapper for gizmos and hit tests: clip-local px → project px (origin at frame centre), parents included. */
+export function clipPointMapper(clip, t, env, g = clipGeometry(clip, t - clip.start, env)) {
+  if (!(g.rx || g.ry || g.z)) { const M = clipMatrix(clip, t, env, g); return (u, v) => applyM(M, u, v); }
+  const map = mapper3D(g, env.W, env.H, env.project?.settings?.perspective);
+  let P = [1, 0, 0, 1, 0, 0];
+  for (const q of clip.parentId ? parentChain(clip, t, env) : []) P = mulM(mulM(mulM(mulM(P, trM(q.x, q.y)), roM(q.rot)), scM(q.s, q.s)), trM(-q.x0, -q.y0));
+  return (u, v) => { const [x, y] = map(u, v); return applyM(P, x, y); };
+}
+export { has3D };
 
 /** Position a clip: frame centre → parents (null objects / parent clips) → the clip's own transform. */
 function placeClip(ctx, env, parents, g) {
@@ -943,6 +1024,19 @@ function renderShape(clip, env, local = 0) {
   shapeCache.set(clip.id, { key, c, src }); return src;
 }
 
+/** Drawing layer (v2.3): smooth strokes, optionally revealed over time (engine/drawing.js). */
+const drawCache = new Map();
+function renderDrawing(clip, env, local) {
+  const S = clip.shape, s = Math.min(2, env.scale * 1.25), q = Math.round(revealAt(S, local) * 240);
+  const key = `${S.v || 0}|${S.strokes?.length || 0}|${s}|${q}|${S.w}x${S.h}`;
+  const ent = drawCache.get(clip.id); if (ent && ent.key === key) return ent.src;
+  const c = ent?.c || canvas(4, 4), cw = Math.max(1, Math.ceil(S.w * s)), ch = Math.max(1, Math.ceil(S.h * s));
+  if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+  const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cw, ch);
+  drawStrokes(x, S.strokes || [], s, q / 240);
+  const src = { img: c, w: S.w, h: S.h }; drawCache.set(clip.id, { key, c, src }); return src;
+}
+
 /** Render a list of layers (Image Studio documents) at t=0. */
 export function renderLayers(target, layers, assets, W, H, opts = {}) {
   const scale = opts.scale ?? target.width / W;
@@ -954,5 +1048,5 @@ export function renderLayers(target, layers, assets, W, H, opts = {}) {
   return env;
 }
 
-export function clearTextCache(id) { if (id) { textCache.delete(id); shapeCache.delete(id); } else { textCache.clear(); shapeCache.clear(); } }
+export function clearTextCache(id) { if (id) { textCache.delete(id); shapeCache.delete(id); drawCache.delete(id); } else { textCache.clear(); shapeCache.clear(); drawCache.clear(); } }
 export { hexToRgb };

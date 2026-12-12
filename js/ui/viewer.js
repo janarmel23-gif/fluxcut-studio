@@ -4,7 +4,7 @@ import { h, clamp, fmtTC, rafThrottle, canvas, deg2rad, downloadBlob } from '../
 import { store } from '../core/store.js';
 import { val, setVal } from '../core/keyframes.js';
 import { projectDuration, clipEnd, isVisual } from '../core/model.js';
-import { renderFrame, clipGeometry, clipMatrix, applyM, invertM, trackEntries, clearTextCache } from '../engine/renderer.js';
+import { renderFrame, clipGeometry, clipMatrix, applyM, invertM, trackEntries, clearTextCache, clipPointMapper } from '../engine/renderer.js';
 import { onFrameReady } from '../engine/frames.js';
 import { initViewerTools, drawTools, toolDown, toolCursor, activeTool } from './viewerTools.js';
 import { onVideoFrame, mediaEvents } from '../engine/media.js';
@@ -13,9 +13,14 @@ import { ASPECTS } from '../core/defs.js';
 import { withoutEffects } from '../core/clipExtras.js';
 import { selectEl, toast } from './common.js';
 import { bindPreviewScale, reportFrame, markPreviewManual } from './deviceCheck.js';
+import { initClipToolbar, toolbarSpace } from './clipToolbar.js';
+import { applyMotion, straighten } from '../core/motionPath.js';
 
 let stage, out, ovl, octx, tcEl, durEl, playBtn, shuttleEl, emptyEl, zoomSel;
 let pan = { x: 0, y: 0 }, disp = { s: 1, ox: 0, oy: 0 }, gizmoDrag = null;
+/** Smart guides shown while dragging (project px): { x } vertical, { y } horizontal. */
+let guides = [];
+const GUIDE = '#ff3ea5';
 
 const START_FORMATS = [
   ['YouTube', '16:9 video', '16:9', '▶', 'import'], ['Shorts · Reels · TikTok', '9:16 vertical', '9:16', '📱', 'import'],
@@ -35,6 +40,7 @@ export function initViewer(el) {
       h('button.btn.primary', { onclick: () => document.dispatchEvent(new CustomEvent('fc:import')) }, '⬆ Import media'),
       h('button.btn', { onclick: () => document.dispatchEvent(new CustomEvent('fc:add-text')) }, '𝐓 Add text'),
       h('button.btn', { onclick: () => document.dispatchEvent(new CustomEvent('fc:demo')) }, '✨ Load demo media'),
+      h('button.btn', { title: 'Ready-made edits with frames and titles to replace', onclick: () => import('./designPicker.js').then((m) => m.openTemplatesPicker()) }, '🧩 Start from a template'),
       h('button.btn.ai', { onclick: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' })) }, '🤖 AI Auto-Edit')),
     h('div.recent-strip'));
   stage = h('div.viewer-stage', out, ovl, emptyEl);
@@ -68,12 +74,22 @@ export function initViewer(el) {
     aspect, res, zoomSel,
     h('button.ibtn', { title: 'Fullscreen', onclick: () => stage.requestFullscreen?.() }, '⛶'));
   el.append(stage, bar);
+  initClipToolbar(stage, () => layout()); // v2: floating clip toolbar above the picture
   new ResizeObserver(() => layout()).observe(stage);
   stage.addEventListener('wheel', (e) => { e.preventDefault(); const z = store.ui.viewerZoom || disp.s / (store.ui.previewScale); store.ui.viewerZoom = clamp(z * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 0.05, 8); zoomSel.value = ''; layout(); }, { passive: false });
   stage.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && pinchDown(e)) return; onDown(e); });
   stage.addEventListener('pointermove', pinchMove);
   for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, (e) => { vTouches.delete(e.pointerId); if (vTouches.size < 2) vPinch = null; });
   stage.style.touchAction = 'none';
+  // drop media from the media bin onto the picture: into a frame under the pointer, else added at the playhead (v2.2)
+  stage.addEventListener('dragover', (e) => { if (![...e.dataTransfer.types].includes('fc/asset')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; const r = stage.getBoundingClientRect(); dropHover = pickClipAt(e.clientX - r.left, e.clientY - r.top); if (!dropHover?.frame) dropHover = null; drawOverlay(); });
+  stage.addEventListener('dragleave', () => { dropHover = null; drawOverlay(); });
+  stage.addEventListener('drop', (e) => {
+    const aid = e.dataTransfer.getData('fc/asset'); if (!aid) return; e.preventDefault();
+    const r = stage.getBoundingClientRect(), c = pickClipAt(e.clientX - r.left, e.clientY - r.top); dropHover = null;
+    import('../core/frames.js').then((F) => { if (c?.frame && F.fillFrame(c.id, aid)) { store.select([c.id]); toast('Frame filled. Use Fit in frame on the toolbar to zoom or slide the picture', 'ok', 3500); } else import('../core/ops.js').then((ops) => ops.addAssetClip(aid, null, store.ui.time)); });
+    drawOverlay();
+  });
   stage.addEventListener('pointermove', onHover);
   stage.addEventListener('dblclick', () => { store.ui.viewerZoom = 0; pan = { x: 0, y: 0 }; zoomSel.value = 'z0'; layout(); });
 
@@ -103,9 +119,10 @@ function layout() {
   const ps = store.ui.previewScale;
   const cw = Math.round(W * ps), ch = Math.round(H * ps);
   if (out.width !== cw || out.height !== ch) { out.width = cw; out.height = ch; }
-  const fit = Math.min((sw - 24) / W, (sh - 24) / H);
+  const top = toolbarSpace(); // room for the clip toolbar when a clip is selected
+  const fit = Math.min((sw - 24) / W, (sh - 24 - top) / H);
   const s = store.ui.viewerZoom ? store.ui.viewerZoom : fit;
-  disp = { s, ox: (sw - W * s) / 2 + pan.x, oy: (sh - H * s) / 2 + pan.y };
+  disp = { s, ox: (sw - W * s) / 2 + pan.x, oy: top + (sh - top - H * s) / 2 + pan.y };
   Object.assign(out.style, { width: W * s + 'px', height: H * s + 'px', left: disp.ox + 'px', top: disp.oy + 'px' });
   ovl.width = sw * devicePixelRatio; ovl.height = sh * devicePixelRatio; ovl.style.width = sw + 'px'; ovl.style.height = sh + 'px';
   emptyEl.classList.toggle('hidden', Object.keys(p.clips).length > 0 || (p.timelines?.length || 0) > 1 || !!p.nav?.length);
@@ -170,15 +187,56 @@ function corners(c) {
   const env = { project: p, assets: p.assets, W: p.settings.width, H: p.settings.height, scale: 1, beats: [] };
   const g = clipGeometry(c, local, env);
   const M = clipMatrix(c, t, env, g), Mi = invertM(M); // includes parent clips / null objects
-  const map = (lx, ly) => applyM(M, lx, ly);
+  const map = (g.rx || g.ry || g.z) ? clipPointMapper(c, t, env, g) : (lx, ly) => applyM(M, lx, ly); // 3D: outline follows the perspective
   const x0 = -g.cw / 2 + g.cx, y0 = -g.ch / 2 + g.cy, x1 = x0 + g.cw, y1 = y0 + g.ch;
   const sy = Math.max(0.05, Math.hypot(M[2], M[3]));
   return { g, pts: [map(x0, y0), map(x1, y0), map(x1, y1), map(x0, y1)], center: map(g.ax, g.ay), rotH: map((x0 + x1) / 2, y0 - 40 / sy), inv: (px, py) => applyM(Mi, px, py), box: [x0, y0, x1, y1] };
 }
 
+let dropHover = null;
+/** Empty frames: a dashed outline and a hint (on the monitor only, never exported). Smart guides while dragging. */
+function drawFrameHints() {
+  const p = store.project, t = store.ui.time;
+  for (const c of Object.values(p.clips)) {
+    if (!c.frame || (!c.frame.placeholder && c !== dropHover) || t < c.start || t >= clipEnd(c)) continue;
+    if (p.tracks.find((x) => x.id === c.trackId)?.hidden) continue;
+    const { pts } = corners(c); const S = pts.map(([x, y]) => toScreen(x, y));
+    const cx = S.reduce((a, q) => a + q[0], 0) / 4, cy = S.reduce((a, q) => a + q[1], 0) / 4;
+    octx.save(); octx.strokeStyle = c === dropHover ? GUIDE : 'rgba(255,255,255,0.55)'; octx.lineWidth = c === dropHover ? 3 : 1.5; octx.setLineDash(c === dropHover ? [] : [6, 5]);
+    octx.beginPath(); S.forEach(([x, y], i) => (i ? octx.lineTo(x, y) : octx.moveTo(x, y))); octx.closePath(); octx.stroke(); octx.setLineDash([]);
+    if (c.frame.placeholder) { octx.fillStyle = 'rgba(255,255,255,0.75)'; octx.font = '600 12px Inter'; octx.textAlign = 'center'; octx.fillText(c === dropHover ? 'Drop to fill' : '＋ Drop a photo or video', cx, cy + 4); }
+    octx.restore();
+  }
+  if (!guides.length) return;
+  const W = p.settings.width, H = p.settings.height;
+  octx.save(); octx.strokeStyle = GUIDE; octx.lineWidth = 1;
+  for (const gd of guides) {
+    const [a, b] = gd.x != null ? [toScreen(gd.x, -H / 2), toScreen(gd.x, H / 2)] : [toScreen(-W / 2, gd.y), toScreen(W / 2, gd.y)];
+    octx.beginPath(); octx.moveTo(a[0], a[1]); octx.lineTo(b[0], b[1]); octx.stroke();
+  }
+  octx.restore();
+}
+/** Edges and centres to snap to: the frame's, and every other visible clip's (project px). */
+function snapTargets(skip) {
+  const p = store.project, W = p.settings.width, H = p.settings.height, xs = [-W / 2, 0, W / 2], ys = [-H / 2, 0, H / 2];
+  for (const tr of p.tracks) {
+    if (tr.kind === 'audio' || tr.hidden) continue;
+    for (const e of trackEntries(p, tr, store.ui.time)) {
+      const o = e.kind === 'single' ? e.clip : e.b; if (o.id === skip.id || o.type === 'adjustment' || store.ui.selection.has(o.id)) continue;
+      const b = bbox(corners(o).pts); if (b.r - b.l >= W - 1 && b.b - b.t >= H - 1) continue;
+      xs.push(b.l, (b.l + b.r) / 2, b.r); ys.push(b.t, (b.t + b.b) / 2, b.b);
+    }
+  }
+  return { xs, ys };
+}
+const bbox = (pts) => ({ l: Math.min(...pts.map((q) => q[0])), r: Math.max(...pts.map((q) => q[0])), t: Math.min(...pts.map((q) => q[1])), b: Math.max(...pts.map((q) => q[1])) });
+/** Nearest snap of any of the moving lines onto a target, within thr. */
+function snapAxis(lines, targets, thr) { let best = null; for (const m of lines) for (const t of targets) { const d = t - m; if (Math.abs(d) < thr && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, t }; } return best; }
+
 function drawOverlay() {
   if (!octx) return;
   const dpr = devicePixelRatio; octx.setTransform(dpr, 0, 0, dpr, 0, 0); octx.clearRect(0, 0, ovl.width, ovl.height);
+  drawFrameHints(); drawMotionHint();
   const p = store.project.settings;
   if (store.ui.safeZones) {
     const rect = (f, col, dash) => { const [x0, y0] = toScreen(-p.width * f / 2, -p.height * f / 2); octx.strokeStyle = col; octx.setLineDash(dash); octx.strokeRect(x0, y0, p.width * f * disp.s, p.height * f * disp.s); octx.setLineDash([]); };
@@ -271,6 +329,7 @@ function pinchMove(e) {
 
 function onDown(e) {
   const r = stage.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top;
+  if (motionRec?.armed && e.button === 0) { startMotionRecord(e, r); return; }
   if (e.button === 1 || e.altKey && e.button === 0 && !hitGizmo(sx, sy)) {
     const p0 = { ...pan }, x0 = e.clientX, y0 = e.clientY;
     const mv = (ev) => { if (vPinch) return; pan = { x: p0.x + ev.clientX - x0, y: p0.y + ev.clientY - y0 }; layout(); };
@@ -290,6 +349,7 @@ function onDown(e) {
   const d0 = Math.hypot(px0 - center[0], py0 - center[1]); const a0 = Math.atan2(py0 - center[1], px0 - center[0]);
   store.beginGesture(hit.mode === 'move' ? 'Move' : hit.mode === 'rotate' ? 'Rotate' : hit.mode === 'width' ? 'Text box width' : 'Scale');
   const bc = (hit.k.box[0] + hit.k.box[2]) / 2; // box center in the clip's own units: both sides move together around it
+  const snapT = hit.mode === 'move' && !c.parentId ? snapTargets(c) : null, box0 = bbox(hit.k.pts); // smart guides (v2.2)
   gizmoDrag = true;
   const mv = (ev) => {
     if (vPinch) return;
@@ -298,7 +358,12 @@ function onDown(e) {
       const cl = p.clips[c.id]; const lt = store.ui.time - cl.start;
       if (hit.mode === 'move') {
         let nx = v0.x + px - px0, ny = v0.y + py - py0;
-        if (!ev.shiftKey && store.ui.snapping) { if (Math.abs(nx) < 12 / disp.s) nx = 0; if (Math.abs(ny) < 12 / disp.s) ny = 0; }
+        guides = [];
+        if (!ev.shiftKey && store.ui.snapping && snapT) { // edges and centres line up with the frame and the other layers
+          const dx = nx - v0.x, dy = ny - v0.y, thr = 7 / disp.s;
+          const bx = snapAxis([box0.l + dx, (box0.l + box0.r) / 2 + dx, box0.r + dx], snapT.xs, thr); if (bx) { nx += bx.d; guides.push({ x: bx.t }); }
+          const by = snapAxis([box0.t + dy, (box0.t + box0.b) / 2 + dy, box0.b + dy], snapT.ys, thr); if (by) { ny += by.d; guides.push({ y: by.t }); }
+        }
         setVal(cl.props.x, lt, Math.round(nx * 10) / 10); setVal(cl.props.y, lt, Math.round(ny * 10) / 10);
       } else if (hit.mode === 'width') {
         const [lx] = hit.k.inv(px, py); // pointer in the clip's own units (rotation and scale undone)
@@ -315,9 +380,73 @@ function onDown(e) {
       }
     });
   };
-  const up = () => { gizmoDrag = null; removeEventListener('pointermove', mv); removeEventListener('pointerup', up); store.endGesture(); };
+  const up = () => { gizmoDrag = null; guides = []; removeEventListener('pointermove', mv); removeEventListener('pointerup', up); store.endGesture(); drawOverlay(); };
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
 }
+
+// ── Create an Animation (v2.3): record a layer's path while dragging it, with the video playing ──
+let motionRec = null;
+/** Arm recording for a clip: the next drag on the picture records its path. Esc cancels. */
+export function armMotionRecord(clipId) {
+  const c = store.project.clips[clipId]; if (!c || !isVisual(c)) { toast('Select a photo, video, title or sticker first'); return false; }
+  motionRec = { clipId, armed: true, samples: [] }; stage.style.cursor = 'crosshair';
+  const t = store.ui.time; if (t < c.start || t >= clipEnd(c) - 0.1) store.setTime(c.start);
+  const esc = (e) => { if (e.key === 'Escape' && motionRec?.armed) { motionRec = null; stage.style.cursor = ''; drawOverlay(); toast('Recording cancelled'); } if (!motionRec?.armed) removeEventListener('keydown', esc, true); };
+  addEventListener('keydown', esc, true);
+  drawOverlay(); return true;
+}
+export const motionArmed = () => !!motionRec;
+function startMotionRecord(e, r) {
+  const c = store.project.clips[motionRec.clipId]; if (!c) { motionRec = null; return; }
+  const live = () => store.project.clips[c.id];
+  const local = store.ui.time - c.start, orig = { x: structuredClone(c.props.x), y: structuredClone(c.props.y) };
+  const v0 = { x: val(c.props.x, local), y: val(c.props.y, local) };
+  const [px0, py0] = toProj(e.clientX - r.left, e.clientY - r.top);
+  let cur = { x: e.clientX, y: e.clientY, shift: e.shiftKey }, raf = 0, done = false;
+  const samples = motionRec.samples = []; motionRec.armed = false; motionRec.active = true;
+  const posAt = () => { const [px, py] = toProj(cur.x - r.left, cur.y - r.top); let dx = px - px0, dy = py - py0; if (cur.shift) [dx, dy] = straighten(dx, dy); return [v0.x + dx, v0.y + dy]; };
+  // while recording the layer follows the pointer directly (not through history); the result is one undo step
+  const sample = () => {
+    const cl = live(); if (!cl) return; const [x, y] = posAt(), t = store.ui.time;
+    if (!samples.length || t > samples[samples.length - 1].t + 1e-4) samples.push({ t, x, y }); else Object.assign(samples[samples.length - 1], { x, y });
+    cl.props.x = { v: x, k: [] }; cl.props.y = { v: y, k: [] }; requestRender();
+  };
+  const mv = (ev) => { cur = { x: ev.clientX, y: ev.clientY, shift: ev.shiftKey }; };
+  const finish = () => {
+    if (done) return; done = true;
+    cancelAnimationFrame(raf); removeEventListener('pointermove', mv); removeEventListener('pointerup', finish); removeEventListener('pointercancel', finish);
+    if (store.ui.playing) transport.pause();
+    const cl = live(); motionRec = null; stage.style.cursor = '';
+    if (!cl) return;
+    cl.props.x = orig.x; cl.props.y = orig.y; // back to the state history knows, then record the path as one step
+    if (samples.length < 2 || samples[samples.length - 1].t - samples[0].t < 0.1) { requestRender(); drawOverlay(); toast('Hold the mouse button and keep dragging to record a path'); return; }
+    let n = 0; store.commit('Create an Animation', (p) => { n = applyMotion(p.clips[c.id], samples, orig); });
+    toast(`🎬 Path recorded: ${(samples[samples.length - 1].t - samples[0].t).toFixed(1)} s, ${n} keyframes. Undo with Ctrl+Z`, 'ok', 4000);
+    drawOverlay();
+  };
+  const loop = () => { if (done) return; sample(); drawOverlay(); if (store.ui.time >= clipEnd(c) - 1 / 60) { finish(); return; } raf = requestAnimationFrame(loop); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', finish); addEventListener('pointercancel', finish);
+  sample(); transport.play(1); raf = requestAnimationFrame(loop);
+}
+function drawMotionHint() {
+  if (!motionRec) return;
+  if (motionRec.armed) {
+    octx.save(); const w = stage.clientWidth; octx.fillStyle = '#ff3ea5dd'; octx.beginPath(); octx.roundRect ? octx.roundRect(w / 2 - 180, 58, 360, 30, 15) : octx.rect(w / 2 - 180, 58, 360, 30); octx.fill();
+    octx.fillStyle = '#fff'; octx.font = '600 12px Inter'; octx.textAlign = 'center'; octx.fillText('🎬 Drag the layer to record its path (Shift: straight, Esc: cancel)', w / 2, 77); octx.restore();
+  }
+  const s = motionRec.samples; if (s.length < 2) return;
+  octx.save(); octx.strokeStyle = GUIDE; octx.lineWidth = 2; octx.setLineDash([5, 4]); octx.beginPath();
+  s.forEach((q, i) => { const [x, y] = toScreen(q.x, q.y); i ? octx.lineTo(x, y) : octx.moveTo(x, y); }); octx.stroke(); octx.restore();
+}
+
+/** For tools outside the viewer (Draw): client px ↔ project px, the stage element, a redraw. */
+export const viewerAPI = {
+  stage: () => stage,
+  fromClient: (cx, cy) => { const r = stage.getBoundingClientRect(); return toProj(cx - r.left, cy - r.top); },
+  toScreen: (x, y) => toScreen(x, y),
+  scale: () => disp.s,
+  redraw: () => drawOverlay(),
+};
 
 /** Full-resolution still of the current frame. */
 export async function captureFrame(scale = 1) {

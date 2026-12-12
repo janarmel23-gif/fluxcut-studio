@@ -13,6 +13,7 @@ import { MOSAIC_PALETTE_NAMES } from '../engine/mosaic.js';
 import { GENERATOR_KINDS } from '../engine/fxPack.js';
 import { THEMES } from '../engine/themes.js';
 import { animCard } from './fxPreview.js';
+import { PRESETS_3D } from '../core/space3d.js';
 import { srcTime } from '../core/model.js';
 import { VOICE_PRESETS } from '../engine/loudness.js';
 import { VOICE_FX } from '../engine/audio.js';
@@ -88,6 +89,7 @@ export function rebuild() {
         (c.type === 'image' || c.type === 'video') ? h('button.btn.small', { onclick: () => ops.kenBurns([c.id]) }, '🎞 Ken Burns') : null,
         h('button.btn.small', { title: 'Fill frame', onclick: () => upd('Fill frame', (cl) => (cl.fit = 'fill')) }, 'Fill frame')),
     ], { key: 'motion' }));
+    body.appendChild(space3dPanel(c, ref, R));
     body.appendChild(section('Opacity & Blend', [
       propRow(ref('opacity'), { label: 'Opacity', min: 0, max: 100, step: 1, def: 100, hardMin: 0, hardMax: 100 }, R),
       field('Blend mode', selectEl(Object.fromEntries(Object.keys(BLEND_MODES).map((k) => [k, k.replace(/([A-Z])/g, ' $1').replace(/^./, (s) => s.toUpperCase())])), c.blend, (v) => upd('Blend mode', (cl) => (cl.blend = v)))),
@@ -178,7 +180,7 @@ function speedPanel(c, ref) {
       ramp ? h('button.btn.small', { onclick: () => upd('Clear speed ramp', (cl) => (cl.props.speed = { v: 1, k: [] })) }, 'Clear ramp') : null),
     h('div.row', { style: { marginTop: '6px', gap: '14px' } },
       checkbox('Reverse', c.reverse, (v) => upd('Reverse', (cl) => (cl.reverse = v))),
-      c.type === 'video' ? h('label.chk', { title: 'How slow motion fills the in-between frames' }, 'Slow-mo frames ', selectEl({ off: 'Repeat', blend: 'Blend', optical: 'Optical flow' }, c.frameBlend === 'optical' ? 'optical' : c.frameBlend ? 'blend' : 'off', (v) => upd('Slow-motion frames', (cl) => (cl.frameBlend = v === 'off' ? false : v === 'blend' ? true : 'optical')))) : null),
+      c.type === 'video' ? h('label.chk', { title: 'How in-between frames are made: for slow motion, and with Smooth motion also for a higher export frame rate (e.g. 24 → 60 fps)' }, 'In-between frames ', selectEl({ off: 'Repeat', blend: 'Blend', optical: 'Optical flow (slow-mo)', smooth: 'Smooth motion (always)' }, c.frameBlend === 'smooth' ? 'smooth' : c.frameBlend === 'optical' ? 'optical' : c.frameBlend ? 'blend' : 'off', (v) => upd('In-between frames', (cl) => (cl.frameBlend = v === 'off' ? false : v === 'blend' ? true : v)))) : null),
   ], { key: 'speed' });
 }
 function speedRamp(c, kind) {
@@ -212,6 +214,19 @@ function animationPanel(c) {
     h('div.small.faint', { style: { margin: '6px 0' } }, tab === 'animIn' ? 'How the clip appears. Hover a card to preview, click to use.' : tab === 'animOut' ? 'How the clip leaves. Hover a card to preview, click to use.' : 'A moving loop for the whole clip. Hover a card to preview, click to use.'),
     ctl, grid,
   ], { key: 'anim' });
+}
+
+// ── 3D: turn around X / Y, move in depth (perspective camera, core/space3d.js) ──
+function space3dPanel(c, ref, R) {
+  const set3 = (name, rx, ry, z) => upd(`3D: ${name}`, (cl) => { cl.props.rotX = { v: rx, k: [] }; cl.props.rotY = { v: ry, k: [] }; cl.props.z = { v: z, k: [] }; });
+  return section('🧊 3D', [
+    propRow(ref('rotX'), { label: 'Tilt (X)', min: -180, max: 180, step: 0.5, def: 0 }, R),
+    propRow(ref('rotY'), { label: 'Turn (Y)', min: -180, max: 180, step: 0.5, def: 0 }, R),
+    propRow(ref('z'), { label: 'Depth (Z)', min: -1500, max: 5000, step: 1, def: 0 }, R),
+    h('div.row.wrap', { style: { marginTop: '6px', gap: '4px' } }, PRESETS_3D.map(([n, rx, ry, z]) => h('button.btn.small', { title: `Tilt ${rx}°, turn ${ry}°, depth ${z}`, onclick: () => set3(n, rx, ry, z) }, n))),
+    field('Camera lens', selectEl({ 50: 'Wide (strong depth)', 100: 'Normal', 200: 'Long (flat)' }, String(store.project.settings.perspective || 100), (v) => store.commit('3D camera lens', (p) => { p.settings.perspective = Number(v); }))),
+    h('div.small.faint', { style: { marginTop: '4px' } }, 'Every value can be keyframed (⏱). Positive depth moves the layer away from the camera. The lens is shared by the whole project.'),
+  ], { key: 'space3d' });
 }
 
 // ── effects stack ────────────────────────────────────────────────────
@@ -405,7 +420,7 @@ function audioPanel(c, ref) {
     field('Stem', selectEl(STEMS, A.stem, (v) => ua('Stem', (a) => (a.stem = v)))),
     field('Noise reduction', h('div.row', rangeInput(A.denoise, 0, 100, 1, (v) => ua('Noise reduction', (a) => (a.denoise = v)), 'Noise reduction'), h('span.small.muted', `${A.denoise}%`))),
     c.type === 'audio' ? fitMusicRow(c) : null,
-    voiceControls(A, ua),
+    voiceControls(A, ua, c.id),
     voiceFxControls(A, ua),
     h('div.row.wrap', { style: { marginTop: '6px' } },
       checkbox('Mute clip', A.muted, (v) => ua('Mute clip', (a) => (a.muted = v))),
@@ -540,11 +555,14 @@ function voiceFxControls(A, ua) {
 }
 
 // ── voice cleanup (per clip) ─────────────────────────────────────────
-function voiceControls(A, ua) {
+function voiceControls(A, ua, clipId) {
   const V = A.voice || {}; const on = !!V.enabled;
   const preset = selectEl({ custom: 'Preset…', ...Object.fromEntries(Object.entries(VOICE_PRESETS).filter(([k]) => k !== 'off').map(([k, v]) => [k, v.label])) }, 'custom', (k) => { if (k !== 'custom') ua('Voice preset', (a) => (a.voice = structuredClone(VOICE_PRESETS[k].v))); });
   const sl = (key, label, min, max, step, def) => field(label, h('div.row', rangeInput(V[key] ?? def, min, max, step, (v) => ua(`Voice ${label}`, (a) => { a.voice = { enabled: true, ...(a.voice || {}), [key]: v }; }), `Voice ${label}`), h('span.small.muted', String(V[key] ?? def))));
   return h('div.voice-box', h('div.row', checkbox('🎙 Voice cleanup', on, (v) => ua('Voice cleanup', (a) => { a.voice = v ? { ...(VOICE_PRESETS.natural.v), ...(a.voice || {}), enabled: true } : { ...(a.voice || {}), enabled: false }; })), preset),
+    h('div.row.wrap', { style: { gap: '4px', margin: '4px 0' } },
+      h('button.btn.small.primary', { title: 'AI noise removal + voice polish + loudness level, in one click (on this device)', onclick: () => { const id = clipId || cid(); if (id) import('./clipToolbar.js').then((m) => m.runStudio(id, A.studio?.preset || 'podcast')); } }, '✨ Studio Sound'),
+      A.studio ? h('span.small.muted', `on: ${A.studio.preset}, ${A.studio.gain >= 0 ? '+' : ''}${A.studio.gain} dB`) : h('span.small.faint', 'Makes a voice sound studio-recorded')),
     on ? h('div', sl('hp', 'Low cut (Hz)', 20, 200, 5, 80), sl('deess', 'De-esser', 0, 100, 1, 50), sl('warmth', 'Warmth (dB)', -6, 6, 0.5, 1), sl('presence', 'Presence (dB)', -6, 8, 0.5, 3), sl('comp', 'Leveler', 0, 100, 1, 50)) : null);
 }
 

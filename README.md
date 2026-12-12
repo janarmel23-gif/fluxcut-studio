@@ -11,6 +11,42 @@ No build step, no server, no uploads, no subscription. Your media stays on your 
 
 ---
 
+## What's new in 2.4 "Speed" (faster rendering)
+
+- **Exports keep full speed when you switch tabs.** The export used to wait for the encoder with short timers, and browsers slow timers down in background tabs: an export ran about **12× slower** (7 fps instead of ~95 fps at 720p) whenever you looked at another tab or window. It now waits on the encoder's own events, so it runs at the same speed in the background.
+- **Decode and encode overlap.** While one frame is rendered and encoded, the video frames for the next one are already being decoded.
+- **Clear progress.** The export shows frames, speed (fps and × real time) and time left (e.g. *Frame 176/180 · 70 fps (2.3× real time) · 1 s left*).
+- **Photos are processed once.** A photo whose effects don't change over time (Magic Enhance, filters, colour, LUT, Enhance, denoise…) is processed once and reused every frame, in the preview and in the export: a Magic Enhanced photo went from 55 ms per preview frame (114 ms at full size) to under 1 ms.
+- **Denoise on the graphics card.** The in-frame part of Denoise is now a WebGL shader instead of a CPU pixel loop (the CPU version stays as the fallback): a Magic Enhanced grainy video went from about 55 ms to 15–19 ms per preview frame, so it plays smoothly.
+
+## What's new in 2.3 "Create+" (more Canva-style tools)
+
+- **🎬 Create an Animation.** Select a layer, clip toolbar › Animate › *Create an Animation*, then drag it on the picture: the video plays while you drag and the path **and speed** are recorded (Shift keeps it straight, Esc cancels). It becomes a few ordinary Position keyframes; the same popover has quick In / Out / Loop animations and *Clear the path*.
+- **✏ Draw.** Pen, marker and highlighter straight on the picture, eraser, 8 colours plus any colour, size, and **draw-on** (the strokes appear as if being drawn). Timeline bar › ✏ Draw, Clip › Draw, or Ask AI: *draw on the video*.
+- **✨ Magic Write.** Titles, hooks, social captions, calls to action and descriptions from a short prompt, in five tones, in English or Tagalog. Works offline with the built-in writer; uses the local AI or Claude when you have them set up. Clip toolbar › Write on a title, Clip › Magic Write, or Ask AI: *write a title about our trip*.
+- **🌐 Translate the whole design.** Every title, text layer and caption of the timeline, on this device, into a translated copy of the timeline (or in place). AI › Translate the whole design.
+- **Mockups.** Show a photo or video on a phone, tablet, laptop, TV or browser window (dark or light body), with the screen working like any frame (fill, zoom, slide). 📐 Frames › Mockups, the toolbar's Frame › Mockup, or Ask AI: *put it in a phone mockup*.
+
+## What's new in 2.2 "Create" (Canva-style)
+
+- **📐 Frames & grids.** Put photos and videos inside shapes (rectangle, rounded, circle, arch, heart, star, hexagon, diamond) or grid layouts (side by side, top & bottom, 3 columns, 2 × 2, big + 2, big + 3, picture in picture, three polaroids). The picture always fills its shape: select it to **zoom and slide** it inside, change the shape, or **replace** it. Drag a photo or video from the media bin **straight onto a frame** to fill it (dropped anywhere else on the picture, it is added at the playhead). Timeline bar › 📐 Frames, Clip › Frames & grids, or Ask AI: *make a photo collage*.
+- **Smart alignment guides.** Dragging a layer on the picture snaps its edges and centre to the frame's edges and centre and to the other layers, with pink guide lines (hold Shift, or turn snapping off, to move freely).
+- **🎞 Scenes (storyboard).** Your main storyline as cards above the timeline, like pages: click to jump, **drag to reorder whole scenes** (their titles and overlays go with them; music that runs across scenes stays put), duplicate, delete, or ＋ add a blank scene.
+- **🧩 Templates.** Ready-made edits to start from: Travel vlog, Photo collage, Story · 3 photos (9:16), Before & after, Product promo (1:1) and Birthday card. They set the frame size on a new project, fill their frames with your media, and use titles you retype. File › New from a template, the start screen, or the timeline bar.
+
+## What's new in 2.1 "Enhance"
+
+- **✨ Magic Enhance.** One click (clip toolbar › Enhance, Inspector › Enhance & upscale, AI › Picture, or Ask AI: *enhance the video*) looks at a video or photo and fixes what it finds: exposure, contrast and white balance; **low-light** shots get their shadows lifted; **noise and grain** are measured on the real pixels and removed (frame-to-frame for video, edge-aware in each frame); blurry or blocky low-resolution footage is cleaned, upscaled and sharpened. It explains what it did, has a **Strength** slider (0–150 %) and a **Before / after** split, and adds only ordinary effects you can change or remove. *Enhance all clips* does the whole project.
+- **✨ Studio Sound.** One click on a voice (clip toolbar › Volume, Inspector › Audio, AI › Sound, or Ask AI: *studio sound*): AI noise removal on this device, a broadcast voice chain (rumble filter, de-esser, warmth, presence, leveler) and loudness levelling to −16 LUFS. Presets: Natural, Podcast, Voice-over.
+- **Smooth motion.** Clip toolbar › Speed › Frames (or Inspector › In-between frames): *Optical flow* draws real in-between frames for smooth slow motion; *Smooth motion* does it at any speed, so 24 or 30 fps footage plays smoothly in a 50 / 60 fps export.
+
+## What's new in 2.0 "Pro"
+
+- **Real 3D layers.** Any photo, video, title or sticker can tilt (X), turn (Y) and move in depth (Z), seen through a perspective camera with a choice of lens. Everything is keyframeable. Inspector › 🧊 3D has one-click poses (Floor, Wall left/right, Far away…). The 3D animations (Flip, Cube turn, Swing door, Tumble, Fold, 3D turn) now move in real perspective, and there are new ones: 3D spin, Fly in, Tilt up and Carousel, plus 3D Combo loops (3D swing, float, orbit, turntable, rock). 3D renders the same in the preview, on WebGPU and in export.
+- **Floating clip toolbar.** Select a clip and the everyday edits appear above the picture: Split, trim to the playhead, **Volume / Mute / Fade in / Fade out**, Speed, Punch in, 3D, copy a transition to every cut, Detach audio, Duplicate and Delete. The preview makes room for it, so the picture is never covered. A slider drag is one undo step.
+- **Faster cutting, the pro way.** Ripple trim start / end to the playhead (**Q / W**, or Shift+[ / ] in the Resolve keymap) removes dead space in one key. Select every clip after / before the playhead (Alt+Shift+→ / ←). Punch in / out (Alt+Z) and *Jump-cut zoom on every second clip*. *Copy this clip's transition to every cut*. All of these are in the Clip menu too.
+- **Refreshed interface.** Floating rounded panels, calmer colours, line icons, a clear focus ring and the version badge in the top bar. The Media panel's filter row no longer runs off the side, and the projects sidebar no longer slides over the panels at start-up.
+
 ## Features
 
 ### 🧠 Built-in AI: works offline, no subscription
@@ -238,6 +274,9 @@ All processing happens **locally in your browser**, and **offline-only mode** (o
 | `↑` / `↓` | Previous / next edit point |
 | `V` `C` `B` `N` `Y` `H` | Select · Razor · Ripple · Roll · Slip · Hand |
 | `Ctrl+K` | Split at playhead (`Shift` = all tracks) |
+| `Q` / `W` | Ripple trim start / end to the playhead |
+| `Alt+Shift+→` / `←` | Select all clips after / before the playhead |
+| `Alt+Z` | Punch in / out (115 %) |
 | `Del` / `Shift+Del` | Delete / ripple delete |
 | `Ctrl+C` / `X` / `V` | Copy / cut / paste |
 | `Ctrl+Alt+V` | Paste attributes |
@@ -261,6 +300,7 @@ index.html            App shell
 manifest.webmanifest  PWA manifest (install, icons, file handlers)
 sw.js                 Service worker (whole app offline + persistent library/font cache)
 css/app.css           Styles (dark and light themes, layout)
+css/pro.css           v2 interface skin (floating panels, clip toolbar), loaded after app.css
 js/main.js            Boot
 js/core/              Data model, keyframes, undo/redo store, edit operations, IndexedDB storage
 js/engine/            Compositor (Canvas 2D + WebGL), transitions, Web Audio engine, playback, export, media decoding

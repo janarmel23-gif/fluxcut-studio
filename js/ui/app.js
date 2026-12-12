@@ -1,6 +1,7 @@
 // App shell: top bar menus, workspaces, dock tabs, resizers, keyboard shortcuts,
 // persistence (autosave / recent projects / .fluxcut files), export dialog, history, scopes.
 import { h, clamp, debounce, downloadBlob, fmtTC, canvas } from '../core/util.js';
+import { APP_VERSION, RELEASE_NAME } from '../core/version.js';
 import { store } from '../core/store.js';
 import { newProject, projectDuration, editPoints, clipEnd } from '../core/model.js';
 import * as ops from '../core/ops.js';
@@ -137,10 +138,11 @@ function buildTopbar() {
   saveEl = h('span.save-state', ''); pcEl = h('span.save-state.pc', { title: 'Autosaves to this file on your PC', onclick: () => saveToPC() }, '');
   const ws = h('div.ws-tabs', [['edit', 'Edit'], ['color', 'Color'], ['audio', 'Audio'], ['image', 'Image']].map(([k, l]) => (wsBtns[k] = h('button', { onclick: () => setWorkspace(k) }, l))));
   tb.append(
-    h('div.logo', { title: 'FluxCut Studio · Created by: Jan Armel J. Ajeno' }, h('img', { src: 'assets/icon.svg', alt: '' }), h('span.logo-txt', h('span', h('b', 'FluxCut'), ' Studio'), h('small.credit', 'Created by: Jan Armel J. Ajeno'))),
+    h('div.logo', { title: 'FluxCut Studio · Created by: Jan Armel J. Ajeno' }, h('img', { src: 'assets/icon.svg', alt: '' }), h('span.logo-txt', h('span', h('b', 'FluxCut'), ' Studio', h('span.ver', { title: `Version ${APP_VERSION} (${RELEASE_NAME})` }, `v${APP_VERSION.replace(/\.0$/, '')}`)), h('small.credit', 'Created by: Jan Armel J. Ajeno'))),
     menu('File', [
       { label: 'New project…', act: 'newProject', action: newProjectDlg },
       { label: 'Projects…', act: 'open', action: openProjects },
+      { label: 'New from a template…', action: () => import('./designPicker.js').then((m) => m.openTemplatesPicker()) },
       { label: 'New timeline…', pro: true, action: () => import('./timeline.js').then((m) => m.newTimelineDlg()) },
       { label: 'Save', act: 'save', action: () => saveAll() },
       '-', { label: () => (canPickFiles() ? 'Save to PC…' : 'Download project file…'), action: () => saveToPC() },
@@ -169,6 +171,19 @@ function buildTopbar() {
     menu('Clip', [
       { label: 'Split at playhead', act: 'split', action: () => ops.splitAt() }, { label: 'Split all tracks', act: 'splitAll', action: () => ops.splitAt(store.ui.time, true) },
       { label: 'Detach audio', act: 'detach', action: () => toast(ops.detachAudio() ? 'Audio detached' : 'Select a video clip with audio') },
+      '-', { label: 'Frames, grids & mockups…', action: () => import('./designPicker.js').then((m) => m.openFramesPicker()) },
+      { label: '✏ Draw on the picture', action: () => import('./drawTool.js').then((m) => m.openDraw()) },
+      { label: '🎬 Create an Animation (record a path)…', action: () => onClip((c) => import('./viewer.js').then((m) => m.armMotionRecord(c.id))) },
+      { label: '✨ Magic Write…', action: () => import('./canvaTools.js').then((m) => m.openMagicWrite()) },
+      { label: 'Scenes view (storyboard)', action: () => import('./storyboard.js').then((m) => m.toggleStoryboard()) },
+      '-', { label: 'Ripple trim start to playhead', act: 'trimStart', action: () => { if (!ops.trimToPlayhead('start')) toast('Put the playhead inside a clip'); } },
+      { label: 'Ripple trim end to playhead', act: 'trimEnd', action: () => { if (!ops.trimToPlayhead('end')) toast('Put the playhead inside a clip'); } },
+      { label: 'Select all clips after the playhead', act: 'selectForward', action: () => ops.selectFromPlayhead(1) },
+      { label: 'Select all clips before the playhead', act: 'selectBackward', action: () => ops.selectFromPlayhead(-1) },
+      { label: 'Punch in / out (zoom 115 %)', act: 'punchIn', action: () => { if (!ops.punchIn()) toast('Select a video or photo clip'); } },
+      { label: 'Jump-cut zoom on every second clip', action: () => { const n = ops.punchAlternate(); toast(n ? `Punched in on ${n} clips of the main track` : 'Needs two or more clips on the main video track'); } },
+      { label: "Copy this clip's transition to every cut", action: () => { const n = ops.transitionToAll(); toast(n < 0 ? 'Select a clip that has a transition first' : n ? `Transition added to ${n} cuts` : 'No other cuts found'); } },
+      '-',
       { label: 'Link / Unlink', act: 'link', action: ops.toggleLink, pro: true }, { label: 'Group', act: 'group', action: ops.group }, { label: 'Ungroup', act: 'ungroup', action: ops.ungroup },
       '-', { label: 'Nest into compound clip', act: 'nest', action: () => tryRun(() => makeCompound()), pro: true },
       { label: 'Create multicam clip from selection', action: () => tryRun(() => makeMulticam()), pro: true },
@@ -212,8 +227,8 @@ function buildTopbar() {
     menu('AI', [
       { label: '✨ Ask AI (type what you want)…', act: 'askAI', action: () => openCommandBar() },
       '-',
-      { label: 'Picture', sub: proReady([{ label: 'Remove background (no green screen)', action: () => onClip((c) => insp().then((m) => m.aiCutout(c.id))) }, { label: 'Magic mask: click a subject', action: () => onClip((c) => insp().then((m) => m.aiMagicMask(c.id))) }, { label: 'Remove an object from video…', action: () => removeObjectDialog() }, { label: 'Track an object…', action: () => trackerDialog() }, '-', { label: 'Enhance quality (fix pixelated / blurry)', action: () => onClip((c) => insp().then((m) => m.enhanceClip(c.id))) }, { label: 'Enhance all pixelated clips', action: () => insp().then((m) => m.enhanceAll()) }, { label: 'AI upscale 2×', action: () => onClip((c) => insp().then((m) => m.aiUpscale(c.id, 2))) }, '-', { label: 'Portrait blur · depth fog · 3D photo…', action: () => onClip((c) => aiPro().then((m) => m.depthMenu(c.id))) }, { label: 'Smooth slow motion (optical flow)', action: () => onClip((c) => { store.commit('Optical flow slow motion', (p) => { const cl = p.clips[c.id]; if (cl.type === 'video') cl.frameBlend = 'optical'; }); toast('Optical-flow frames on — slow the clip below 100% speed', 'ok', 4000); }) }, { label: 'Smart extend clip (fill the gap after it)', action: () => smartExtendRun(null, 'end') }]) },
-      { label: 'Sound', sub: proReady([{ label: 'Voice cleanup…', action: () => onClip((c) => aiPro().then((m) => m.voiceCleanup(c.id))) }, { label: 'Split stems (vocals / music)…', action: () => aiPro().then((m) => m.stemsNote()) }, { label: 'Record voiceover…', action: () => recordVoiceDialog() }, { label: 'Make music…', action: () => openCommandBar('add upbeat music ') }]) },
+      { label: '🌐 Translate the whole design…', action: () => import('./canvaTools.js').then((m) => m.openTranslateDesign()) }, { label: 'Picture', sub: proReady([{ label: '✨ Magic Enhance (selected clip)', action: () => onClip((c) => import('./clipToolbar.js').then((m) => m.runMagic(c.id))) }, { label: '✨ Magic Enhance all clips', action: () => import('./clipToolbar.js').then((m) => m.runMagicAll()) }, '-', { label: 'Remove background (no green screen)', action: () => onClip((c) => insp().then((m) => m.aiCutout(c.id))) }, { label: 'Magic mask: click a subject', action: () => onClip((c) => insp().then((m) => m.aiMagicMask(c.id))) }, { label: 'Remove an object from video…', action: () => removeObjectDialog() }, { label: 'Track an object…', action: () => trackerDialog() }, '-', { label: 'Enhance quality (fix pixelated / blurry)', action: () => onClip((c) => insp().then((m) => m.enhanceClip(c.id))) }, { label: 'Enhance all pixelated clips', action: () => insp().then((m) => m.enhanceAll()) }, { label: 'AI upscale 2×', action: () => onClip((c) => insp().then((m) => m.aiUpscale(c.id, 2))) }, '-', { label: 'Portrait blur · depth fog · 3D photo…', action: () => onClip((c) => aiPro().then((m) => m.depthMenu(c.id))) }, { label: 'Smooth slow motion (optical flow)', action: () => onClip((c) => { store.commit('Optical flow slow motion', (p) => { const cl = p.clips[c.id]; if (cl.type === 'video') cl.frameBlend = 'optical'; }); toast('Optical-flow frames on — slow the clip below 100% speed', 'ok', 4000); }) }, { label: 'Smart extend clip (fill the gap after it)', action: () => smartExtendRun(null, 'end') }]) },
+      { label: 'Sound', sub: proReady([{ label: '✨ Studio Sound (selected clip)', action: () => { const c = ops.soundClips()[0]; if (!c) { toast('Select a clip with a voice'); return; } import('./clipToolbar.js').then((m) => m.runStudio(c.id)); } }, '-', { label: 'Voice cleanup…', action: () => onClip((c) => aiPro().then((m) => m.voiceCleanup(c.id))) }, { label: 'Split stems (vocals / music)…', action: () => aiPro().then((m) => m.stemsNote()) }, { label: 'Record voiceover…', action: () => recordVoiceDialog() }, { label: 'Make music…', action: () => openCommandBar('add upbeat music ') }]) },
       { label: 'Words', sub: proReady([{ label: 'Auto captions', action: () => openCommandBar('add captions') }, { label: 'Transcribe with speaker labels…', action: () => onClip((c) => aiPro().then((m) => m.speakerLabels(c.id))) }, { label: 'Auto-dub into another language…', action: () => onClip((c) => aiPro().then((m) => m.dubDialog(c.id))) }, { label: 'Speech model (Whisper size)…', action: () => aiPro().then((m) => m.whisperSettings()) }]) },
       { label: 'Find', sub: proReady([{ label: 'Find in footage (describe a shot)…', action: () => aiPro().then((m) => m.searchDialog()) }, { label: 'B-roll suggestions from the script…', action: () => aiPro().then((m) => m.brollDialog()) }]) },
       { label: 'Auto-edit', sub: [{ label: 'AI Auto-Edit (first cut)', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' })) }, { label: 'Smart Director', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'director' })) }, { label: 'Highlights & Shorts', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'highlights' })) }, { label: 'Tutorial tools', action: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'tutorial' })) }, { label: 'Record screen…', action: () => screenRecordDialog() }] },
@@ -370,6 +385,11 @@ function initKeys() {
     nextTake: () => { const c = store.selectedClips.find((x) => x.takes?.length); if (!c) { toast('Select an audition clip (right-click clips → Make an audition)'); return; } import('../core/clipExtras.js').then((m) => store.commit('Next take', (p) => m.nextTake(p, c.id, 1))); },
     save: () => saveAll(), open: openProjects, export: () => exportDialog(), import: openImportDialog, newProject: newProjectDlg,
     askAI: () => openCommandBar(),
+    trimStart: () => { if (!ops.trimToPlayhead('start')) toast('Put the playhead inside a clip to trim it'); },
+    trimEnd: () => { if (!ops.trimToPlayhead('end')) toast('Put the playhead inside a clip to trim it'); },
+    selectForward: () => toast(`${ops.selectFromPlayhead(1)} clips selected after the playhead`, '', 1500),
+    selectBackward: () => toast(`${ops.selectFromPlayhead(-1)} clips selected before the playhead`, '', 1500),
+    punchIn: () => { if (!ops.punchIn()) toast('Select a video or photo clip to punch in'); },
   };
   initShortcuts(H, { blocked: (e) => store.ui.workspace === 'image' && !(e.ctrlKey || e.metaKey) });
   // audio scrubbing: dragging the playhead or stepping frames plays a short grain of sound
@@ -472,7 +492,12 @@ function historyDialog() {
 function aboutDialog() {
   modal('About FluxCut Studio', h('div', h('p', 'A hybrid AI + manual non-linear editor and photo studio that runs entirely in your browser. Media never leaves your machine; the built-in AI runs on your device: algorithms work instantly, and free models (Whisper, Kokoro voice, Opus-MT / M2M100 translation, MODNet, Tesseract) download once and then work offline. No account or subscription.'),
     h('p', h('b', 'Created by: Jan Armel J. Ajeno')),
-    h('p.small', `Version: ${fmtVersion(currentVersion())}`),
+    h('p.small', h('b', `FluxCut Studio ${APP_VERSION} "${RELEASE_NAME}"`), ` · build: ${fmtVersion(currentVersion())}`),
+    h('p.small.muted', 'New in 2.4: faster rendering. Exports keep full speed in a background tab (they used to slow down about 12×), the next frame is decoded while the current one is encoded, progress shows fps, × real time and time left; photos with Magic Enhance or other still effects are processed once instead of every frame, and in-frame denoise runs on the graphics card.'),
+    h('p.small.muted', 'New in 2.3: 🎬 Create an Animation (drag a layer while the video plays to record its path), ✏ Draw (pen, marker, highlighter, draw-on), ✨ Magic Write, 🌐 Translate the whole design, and device mockups (phone, tablet, laptop, TV, browser).'),
+    h('p.small.muted', 'New in 2.2: 📐 Frames & grids (photos and videos inside shapes, collages, split screens; drop media straight onto a frame), smart alignment guides when dragging on the picture, 🎞 Scenes (storyboard cards: reorder, duplicate, delete whole scenes) and 🧩 Templates.'),
+    h('p.small.muted', 'New in 2.1: ✨ Magic Enhance (one click for light, low light, white balance, noise and blur, with a strength slider and before / after), ✨ Studio Sound for voices (AI noise removal, voice polish and loudness level), and Smooth motion (optical-flow in-between frames for 60 fps exports).'),
+    h('p.small.muted', 'New in 2.0: real 3D layers and 3D animations with a perspective camera, a floating clip toolbar (split, trim to playhead, volume, mute, fades, speed, punch-in, 3D), ripple trim to playhead (Q / W), select clips after the playhead, transitions on every cut, and a refreshed pro interface.'),
     h('p.small.muted', 'Rendering: Canvas 2D + WebGL shaders · Audio: Web Audio · Export: WebCodecs + mp4-muxer / webm-muxer · Storage: IndexedDB.')), [{ label: 'Close' }]);
 }
 export { audio, section, ASPECTS, clipEnd };

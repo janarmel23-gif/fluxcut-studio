@@ -50,6 +50,7 @@ function trackLayout() {
   return { rows: out, total: y };
 }
 
+let sbBtn = null;
 export function initTimeline(el) {
   root = el;
   const bar = h('div.tl-bar',
@@ -74,6 +75,10 @@ export function initTimeline(el) {
       h('button.btn.small.primary.add-text-btn', { title: 'Add text: see every style before you insert it (T)', onclick: openTextPicker }, '𝐓 Add text'),
       h('button.btn.small.add-sticker-btn', { title: 'Stickers: hundreds of moving emoji stickers in groups (Christmas, love, celebrate, reactions…)', onclick: openStickerPicker }, '😊 Stickers'),
       h('button.btn.small.add-theme-btn', { title: 'Themes & backgrounds: Christmas, birthday, wedding and more, as a background, overlay or title card', onclick: openThemePicker }, '🎨 Themes'),
+      h('button.btn.small', { title: 'Frames & grids: photos and videos inside shapes, collages, split screens and device mockups', onclick: () => import('./designPicker.js').then((m) => m.openFramesPicker()) }, '📐 Frames'),
+      h('button.btn.small', { title: 'Draw on the picture: pen, marker, highlighter, draw-on animation', onclick: () => import('./drawTool.js').then((m) => m.openDraw()) }, '✏ Draw'),
+      h('button.btn.small', { title: 'Templates: ready-made edits with frames and titles to replace', onclick: () => import('./designPicker.js').then((m) => m.openTemplatesPicker()) }, '🧩 Templates'),
+      (sbBtn = h('button.btn.small', { title: 'Scenes: the storyline as cards above the timeline. Drag to reorder whole scenes', onclick: () => import('./storyboard.js').then((m) => sbBtn.classList.toggle('on', m.toggleStoryboard())) }, '🎞 Scenes')),
       h('button.ibtn', { title: 'Add video track', onclick: () => ops.addTrack('video') }, '+V'),
       h('button.ibtn', { title: 'Add an empty text track (a new row). To add words, use 𝐓 Add text', onclick: () => ops.addTrack('text') }, '+T'),
       h('button.ibtn.pro-only', { title: 'Add adjustment track', onclick: () => ops.addTrack('adjustment') }, '+FX'),
@@ -91,6 +96,7 @@ export function initTimeline(el) {
   const meters = buildMeters();
   crumb = h('div.tl-crumb.hidden'); tabsEl = h('div.tl-tabs');
   root.append(bar, tabsEl, crumb, h('div.tl-main', heads, scroller, meters));
+  import('./storyboard.js').then((m) => { m.initStoryboard(root, tabsEl); sbBtn?.classList.toggle('on', m.storyboardOn()); }); // v2.2 scene cards
   heads.addEventListener('wheel', (e) => { scroller.scrollTop += e.deltaY; }, { passive: true });
 
   new ResizeObserver(resize).observe(scroller);

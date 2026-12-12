@@ -1,6 +1,6 @@
 {
   "name": "fluxcut-studio",
-  "version": "1.0.0",
+  "version": "2.4.0",
   "description": "Hybrid AI + manual non-linear video editor and photo studio that runs entirely in the browser.",
   "type": "module",
   "private": true,

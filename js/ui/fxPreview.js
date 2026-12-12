@@ -5,6 +5,7 @@ import { EFFECT_DEFS, TRANSITIONS, ANIM_LABELS, COMBO_LABELS, FILTERS } from '..
 import { newEffect } from '../core/model.js';
 import { mixTransition } from '../engine/transitions.js';
 import { applyEffects, motionMods, applyAnimPx } from '../engine/renderer.js';
+import { mapper3D, drawMesh } from '../core/space3d.js';
 
 const W = 240, H = 135;
 const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; c._ctx = c.getContext('2d'); return c; };
@@ -62,6 +63,11 @@ function drawMoved(ctx, img, m, t, work) {
   let src = img;
   if (m.px) { work._ctx.setTransform(1, 0, 0, 1, 0, 0); work._ctx.globalCompositeOperation = 'copy'; work._ctx.drawImage(img, 0, 0); work._ctx.globalCompositeOperation = 'source-over'; applyAnimPx(work, m.px, t); src = work; }
   ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, m.alpha)); if (m.blur > 0.3) ctx.filter = `blur(${m.blur / 8}px)`;
+  if (m.drx || m.dry || m.dz) { // real 3D: same perspective camera as the renderer, at card scale (1080p values ÷ 8)
+    ctx.translate(W / 2, H / 2);
+    const map = mapper3D({ x: m.dx / 8, y: m.dy / 8, z: m.dz / 8, rot: m.drot, rx: m.drx, ry: m.dry, sx: m.s * 0.8 * m.kx, sy: m.s * 0.8 * m.ky, ax: 0, ay: 0 }, W, H);
+    drawMesh(ctx, src, 0, 0, W, H, -W / 2, -H / 2, W, H, map, 8); ctx.restore(); return;
+  }
   ctx.translate(W / 2 + m.dx / 8, H / 2 + m.dy / 8); ctx.rotate((m.drot * Math.PI) / 180); ctx.scale(m.s * 0.8 * m.kx, m.s * 0.8 * m.ky); ctx.drawImage(src, -W / 2, -H / 2); ctx.restore();
 }
 

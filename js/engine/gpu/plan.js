@@ -3,6 +3,7 @@
 // which clips / effects / transitions run on the GPU, blend-mode codes, and the matrix that places a clip.
 import { EFFECT_DEFS } from '../../core/defs.js';
 import { gradeOnGpu } from '../grade.js';
+import { has3D } from '../../core/space3d.js';
 
 /** Effects with a WGSL version (engine/gpu/wgsl.js). Any other effect sends its clip down the Canvas path. */
 export const GPU_FX = new Set(['color', 'cst', 'wheels', 'hsl', 'lut', 'chromaKey', 'curves', 'qualifier', 'cornerPin', 'sharpen', 'enhance',
@@ -29,6 +30,7 @@ export function clipRoute(clip) {
   if (clip.type === 'adjustment') return clip.effects.every((f) => !f.enabled || EFFECT_DEFS[f.type]?.motion || GPU_FX.has(f.type)) ? 'gpu' : 'cpu';
   if (clip.type === 'compound' || clip.type === 'multicam') return 'cpu'; // nested timelines render through the Canvas path
   if (clip.motionBlur?.on || clip.masks?.length || clip.mask) return 'cpu';
+  if (has3D(clip) || clip.frame) return 'cpu'; // frames are clipped to their shape by the Canvas renderer // perspective mesh (core/space3d.js) is drawn by the Canvas renderer
   if (clip.grade && !gradeOnGpu(clip.grade)) return 'cpu';
   for (const f of clip.effects) {
     if (!f.enabled) continue;

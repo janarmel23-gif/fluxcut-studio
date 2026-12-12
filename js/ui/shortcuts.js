@@ -25,6 +25,9 @@ const A = [
   ['zoomIn', 'Zoom timeline in', 'View', ['=', '+']], ['zoomOut', 'Zoom timeline out', 'View', ['-']], ['zoomFit', 'Zoom to fit', 'View', ['\\']], ['safeZones', 'Safe zones', 'View', ["'"]], ['compare', 'Before / after compare', 'View', ['Shift+C']], ['nextTake', 'Audition: next take', 'Edit', ['Shift+Y']], ['help', 'Keyboard shortcuts', 'View', ['?']],
   ['save', 'Save', 'File', ['Ctrl+S']], ['open', 'Open project', 'File', ['Ctrl+O']], ['export', 'Export', 'File', ['Ctrl+E']], ['import', 'Import media', 'File', ['Ctrl+I']], ['newProject', 'New project', 'File', ['Ctrl+Alt+N']],
   ['askAI', 'Ask AI', 'AI', ['Ctrl+J', '/']],
+  ['trimStart', 'Ripple trim start to playhead', 'Edit', ['Q', '{']], ['trimEnd', 'Ripple trim end to playhead', 'Edit', ['W', '}']],
+  ['selectForward', 'Select all clips after the playhead', 'Edit', ['Alt+Shift+ArrowRight']], ['selectBackward', 'Select all clips before the playhead', 'Edit', ['Alt+Shift+ArrowLeft']],
+  ['punchIn', 'Punch in / out (zoom 115 %)', 'Clip', ['Alt+Z']],
 ];
 export const ACTIONS = A.map(([id, label, group, keys]) => ({ id, label, group, keys }));
 const DEFAULT = Object.fromEntries(ACTIONS.map((a) => [a.id, a.keys]));
@@ -34,13 +37,16 @@ export const PRESETS = {
   fluxcut: { name: 'FluxCut (default)', map: {} },
   premiere: { name: 'Adobe Premiere Pro', map: {
     matchFrame: ['F'], freeze: ['Shift+E'], export: ['Ctrl+M'], nest: ['Alt+C'], addText: ['T'], replace: [], pen: ['P'],
+    trimStart: ['Q'], trimEnd: ['W'], selectForward: ['Alt+Shift+ArrowRight'],
   } },
   resolve: { name: 'DaVinci Resolve', map: {
+    trimStart: ['{'], trimEnd: ['}'], selectForward: ['Alt+Y'], selectBackward: ['Ctrl+Alt+Y'],
     toolSelect: ['A'], toolRazor: ['B'], toolRipple: ['T'], toolRoll: [], toolSlip: ['S'], toolSlide: ['Shift+S'], toolHand: ['H'], snapping: ['N'], audioScrub: ['Shift+Alt+S'],
     split: ['Ctrl+B', 'Ctrl+\\'], splitAll: ['Ctrl+Shift+B'], rippleDelete: ['Shift+Delete', 'Shift+Backspace', 'Ctrl+Backspace'], matchFrame: ['F'], freeze: ['Shift+R'],
     insert: ['F9'], overwrite: ['F10'], replace: ['F11'], append: ['Shift+F12'], zoomIn: ['Ctrl+='], zoomOut: ['Ctrl+-'], zoomFit: ['Shift+Z'], link: ['Ctrl+Alt+L'], addText: [], pen: ['Alt+P'],
   } },
   fcp: { name: 'Apple Final Cut Pro', map: {
+    trimStart: ['Alt+['], trimEnd: ['Alt+]'],
     toolSelect: ['A'], toolRazor: ['B'], toolRipple: ['T'], toolRoll: [], toolSlip: [], toolSlide: [], toolHand: ['H'], snapping: ['N'], audioScrub: ['Shift+S'],
     split: ['Ctrl+B'], splitAll: ['Ctrl+Shift+B'], delete: ['Shift+Delete', 'Shift+Backspace'], rippleDelete: ['Delete', 'Backspace'], insert: ['W'], overwrite: ['D'], append: ['E'], replace: ['Shift+R'],
     matchFrame: ['Shift+F'], freeze: ['Alt+F'], nest: ['Alt+G'], detach: ['Ctrl+Shift+S'], addText: ['Ctrl+T'], zoomIn: ['Ctrl+='], zoomOut: ['Ctrl+-'], zoomFit: ['Shift+Z'], pen: ['P'],

@@ -64,6 +64,70 @@ are unchanged. Nested renders (compound clips) and Node tests use the Canvas pat
 `gpuParity(asset)` and `gpuSpeed(asset)` in engine/gpu/index.js compare the two renderers in the browser.
 A lost GPU device is rebuilt; any GPU error switches to the Canvas renderer for the session.
 
+### 3D layers (2.0)
+
+core/space3d.js. A clip's props can carry `rotX`, `rotY` and `z` (made the first time they are used, so older projects
+load unchanged), and the 3D In / Out / Combo animations add `drx` / `dry` / `dz` through `motionMods`. `mapper3D` maps a
+clip-local point through scale → spin (Z) → tilt (X, + = top edge away) → turn (Y, + = right edge away) → position → a
+perspective camera 1.4 × the long side of the frame away (`settings.perspective` changes the lens). The Canvas renderer
+draws a 3D clip as a 14 × 14 mesh (8 × 8 while playing) of affine-mapped triangles into a frame-sized layer, each grown
+about its incentre so neighbours overlap without seams, then composites the layer with the clip's opacity, blend
+mode and blur. `clipRoute` sends 3D clips down the Canvas path on WebGPU, so preview, GPU and export match.
+The viewer's gizmo outline uses `clipPointMapper`, so it follows the perspective.
+
+### Floating clip toolbar (2.0)
+
+ui/clipToolbar.js sits over the program monitor while a clip is selected and calls the same ops as the menus
+(`trimToPlayhead`, `setVolume`, `setMuted`, `setFade`, `punchIn`, `transitionToAll`… in core/ops.js). Sliders wrap
+their drag in a store gesture, so a drag is one undo step. The viewer reserves `toolbarSpace()` at the top so the
+picture is not covered. The v2 look is css/pro.css, loaded after app.css (tokens, floating panels, toolbar).
+
+### Faster rendering (2.4)
+
+engine/export.js waits without timers: `encoderRoom` resolves on the VideoEncoder 'dequeue' event (polling only where the
+browser lacks it, with a 5 s guard) and `yieldNow` yields through a MessageChannel (created on first use, unref'd for Node),
+because background tabs throttle setTimeout. The frame loop prefetches `prepareFrame` for frame i + 1 after rendering frame i.
+engine/renderer.js keeps an LRU of processed pictures (`stillCache`, 16 entries) for image clips whose effects are all in
+`STATIC_FX` with no keyframes or expressions, keyed by asset, source size, processing scale, crop, effect values and grade
+(`stillKey`). The in-frame Denoise is the `surfaceDenoise` WebGL pass (engine/gl.js), with the CPU loop as the fallback.
+
+### Motion paths, drawing, writing, translation, mockups (2.3)
+
+core/motionPath.js: while recording (ui/viewer.js `armMotionRecord`), the transport plays and the layer's x / y follow the
+pointer outside history; on release the props are put back and `applyMotion` writes the thinned path (time-aware
+Ramer–Douglas–Peucker: keeps the shape and the speed changes) as Position keyframes, replacing only keys inside the recorded
+range: one undo step. engine/drawing.js: a drawing is a shape clip (`kind: 'drawing'`, strokes of points in the drawing's own
+px); `renderDrawing` caches by a version counter and the draw-on progress. ui/drawTool.js maps pointer positions through the
+inverse clip matrix. ai/magicWrite.js: built-in pattern writer (offline), else Claude / the loaded local model.
+ai/translateDesign.js: unique lines through `getTranslator`, optionally on a duplicated timeline; caption words are
+re-spread over the original time span. Mockups are frames with `frame.device` (core/frames.js `drawDevice`: body behind the
+screen, details in front).
+
+### Frames, scenes and templates (2.2)
+
+core/frames.js: `clip.frame = { shape, w, h, iz, ix, iy, placeholder }`. `clipGeometry` uses the frame box as the clip's size
+(no fit, no crop), so the gizmo, hit tests and the clip's transform move and resize the frame; `drawFramed` (renderer) clips to
+`framePath` and draws the picture with `coverRect` (covers the box, zoom iz ≥ 1, slide ix / iy within the overflow). An empty frame
+is a solid clip with `placeholder: true`; the viewer outlines it (monitor only) and fills it on a media-bin drop. Framed clips take
+the Canvas path on WebGPU. Grids (`LAYOUTS` → `layoutBoxes`) are frames on their own tracks over a background, grouped. Smart
+guides (ui/viewer.js) snap the dragged layer's box edges / centre to the frame and to the other visible layers' boxes.
+core/scenes.js: a scene is a main-track clip plus the clips connected to it or lying inside it; `moveScene` lays the scenes back
+to back in the new order, `duplicateScene` / `deleteScene` / `addScene` ripple what follows. ui/storyboard.js shows them as cards.
+core/templates.js: scenes of backgrounds, frame layouts and titles (sizes as fractions of the frame), applied in one commit.
+
+### Magic Enhance and Studio Sound (2.1)
+
+ai/magicEnhance.js measures a clip: `clipStats` (luma median / spread, colour balance, from ai/vision.js), `analyzeClip`
+(real detail and compression blocks, engine/quality.js) and `noiseSigma` (Immerkær's Laplacian-difference estimate on a
+native-resolution centre crop, flatter half of the picture only). `planEnhance` turns that into a plan: Basic Correction values
+(with shadow lift below a median luma of 0.22), the temporal Video Denoise amount (video only) and the Enhance clean / detail
+values (sharpening is reduced when the noise, as it will look after brightening, is high). core/magicPlan.js puts the plan on
+the clip as ordinary effects tagged `data.magic` (denoise → Enhance → colour, before the clip's own effects) and keeps it in
+`clip.magic`, so the strength slider rescales it without looking again and Remove takes exactly those effects off.
+ai/studioSound.js chains `denoiseClip` (spectral, on device), a voice preset and a gain from the clean voice's gated loudness
+(`LoudnessMeter`, BS.1770) to −16 LUFS. `frameBlend: 'smooth'` uses the optical-flow interpolation of slow motion at any
+speed, for exports at a higher frame rate than the footage (paused frames and export only, not live playback).
+
 ### Node-based color
 
 `clip.grade = { nodes, edges, out }` (engine/grade.js), edited in the Color workspace's *Color nodes* panel

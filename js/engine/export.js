@@ -22,6 +22,35 @@ const MP4_MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/+esm';
 const WEBM_MUXER = 'https://cdn.jsdelivr.net/npm/webm-muxer@5.1.4/+esm';
 export const MUXERS = { mp4: MP4_MUXER, webm: WEBM_MUXER };
 
+// ── fast waits (v2.4) ──────────────────────────────────────────────────
+// Browsers slow timers right down in background tabs (setTimeout runs about once a second), so an export that
+// waited with sleep() crawled whenever you switched tabs: about 12× slower. These waits use events instead.
+let chan = null; const yq = [];
+function channel() { // made on first use; never keeps Node (tests) running
+  if (chan || typeof MessageChannel === 'undefined') return chan;
+  chan = new MessageChannel(); chan.port1.onmessage = () => yq.shift()?.(); chan.port1.unref?.(); chan.port2.unref?.();
+  return chan;
+}
+/** Let the page breathe (progress, Cancel) without a timer. */
+export const yieldNow = () => { const c = channel(); return c ? new Promise((r) => { yq.push(r); c.port2.postMessage(0); }) : sleep(0); };
+/** Resolve once the encoder has room (its 'dequeue' event; polling where the browser has no such event). */
+export function encoderRoom(enc, max = 6) {
+  if (enc.encodeQueueSize <= max || enc.state === 'closed') return Promise.resolve();
+  if (!('ondequeue' in enc)) return (async () => { while (enc.encodeQueueSize > max && enc.state !== 'closed') await sleep(4); })();
+  return new Promise((res) => {
+    const done = () => { enc.removeEventListener('dequeue', h); clearTimeout(guard); res(); };
+    const h = () => { if (enc.encodeQueueSize <= max || enc.state === 'closed') done(); };
+    const guard = setTimeout(done, 5000); // never hang if the encoder dies quietly
+    enc.addEventListener('dequeue', h);
+  });
+}
+/** Progress text: frames, speed and time left. */
+export function exportStatus(i, total, started, fps) {
+  const el = (performance.now() - started) / 1000, rate = (i + 1) / Math.max(1e-3, el), left = (total - i - 1) / Math.max(1e-3, rate);
+  const mmss = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : `${Math.ceil(s)} s`);
+  return `Frame ${i + 1}/${total} · ${rate.toFixed(0)} fps (${(rate / fps).toFixed(1)}× real time) · ${mmss(left)} left`;
+}
+
 export const canWebCodecs = () => typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined';
 export const canSaveToDisk = () => typeof window !== 'undefined' && !!window.showSaveFilePicker;
 export const canSaveToFolder = () => typeof window !== 'undefined' && !!window.showDirectoryPicker;
@@ -159,7 +188,7 @@ async function mixAudioInto(p, t0, t1, enc, signal, onProgress, channels = 2) {
         const ad = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: n, numberOfChannels: 6, timestamp: Math.round(((base + i) / 48000) * 1e6), data: buf });
         enc(ad); ad.close();
       }
-      base += mix.length; await sleep(0);
+      base += mix.length; await yieldNow();
     }
     return;
   }
@@ -173,7 +202,7 @@ async function mixAudioInto(p, t0, t1, enc, signal, onProgress, channels = 2) {
       const ad = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(((base + i) / 48000) * 1e6), data: buf });
       enc(ad); ad.close();
     }
-    base += mix.length; await sleep(0);
+    base += mix.length; await yieldNow();
   }
 }
 
@@ -248,17 +277,20 @@ async function exportVideoOnce(opts) {
     const cv = canvas(width, height); const scale = width / p.settings.width;
     const total = Math.max(1, Math.round((t1 - t0) * fps)); const started = performance.now();
     const keyEvery = Math.max(1, Math.round(fps * (opts.keyInterval || 2)));
+    // pipelined (v2.4): while frame i is rendered and encoded, the video frames for i + 1 are already being decoded
+    let next = prepareFrame(p, t0);
     for (let i = 0; i < total; i++) {
       if (signal?.aborted) throw new Error('Export cancelled');
       if (encErr) throw encErr;
       const t = t0 + i / fps;
-      await prepareFrame(p, t);
+      await next;
       renderFrame(cv, p, t, { exact: true, scale, transparent: alpha });
+      next = i + 1 < total ? prepareFrame(p, t0 + (i + 1) / fps).catch(() => {}) : null;
       const frame = makeHdr ? makeHdr(cv, Math.round((i * 1e6) / fps), Math.round(1e6 / fps)) : new VideoFrame(cv, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps), alpha: alpha ? 'keep' : 'discard' });
       venc.encode(frame, { keyFrame: i % keyEvery === 0, ...(pick.quant || {}) });
       frame.close();
-      while (venc.encodeQueueSize > 6) await sleep(4);
-      if (i % 5 === 0) { const el = (performance.now() - started) / 1000; const eta = (el / (i + 1)) * (total - i - 1); onProgress(0.02 + 0.97 * (i / total), `Frame ${i + 1}/${total} · ETA ${Math.ceil(eta)}s`); await sleep(0); }
+      await encoderRoom(venc, 6);
+      if (i % 5 === 0) { onProgress(0.02 + 0.97 * (i / total), exportStatus(i, total, started, fps)); await yieldNow(); }
     }
     await venc.flush(); venc.close();
     muxer.finalize();
@@ -326,7 +358,7 @@ export async function exportGif(opts) {
       const t = t0 + i / fps; await prepareFrame(p, t);
       renderFrame(cv, p, t, { exact: true, scale, transparent: !!opts.transparent });
       gif.addFrame(x.getImageData(0, 0, width, height).data, 1 / fps, { dither: opts.dither !== false, transparent: !!opts.transparent });
-      if (i % 3 === 0) { opts.onProgress?.(i / total, `GIF frame ${i + 1}/${total}`); await sleep(0); }
+      if (i % 3 === 0) { opts.onProgress?.(i / total, `GIF frame ${i + 1}/${total}`); await yieldNow(); }
     }
   } finally { store.ui.exporting = false; }
   opts.onProgress?.(1, 'Done');

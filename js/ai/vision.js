@@ -215,7 +215,7 @@ export async function stabilize(clipId, { strength = 60, log = () => {}, onProgr
 }
 
 // ── auto color & color match ─────────────────────────────────────────
-async function clipStats(c, n = 5) {
+export async function clipStats(c, n = 5) {
   const a = store.project.assets[c.assetId]; const fr = await frameReader(a, 160); const span = c.type === 'image' ? 0 : srcSpan(c);
   const L = []; let r = 0, g = 0, b = 0, cnt = 0, chroma = 0, all = 0;
   try {
@@ -228,7 +228,7 @@ async function clipStats(c, n = 5) {
   const k = Math.max(1, cnt); return { med: q(0.5), lo: q(0.02), hi: q(0.98), mean, sd: Math.sqrt(sd / s.length), r: r / k || 0.4, g: g / k || 0.4, b: b / k || 0.4, chroma: chroma / Math.max(1, all) };
 }
 const KT = 0.0035, KG = 0.003, r1 = (v) => Math.round(v), r2 = (v) => Math.round(v * 100) / 100;
-function autoParams(s) {
+export function autoParams(s) {
   const E = clamp(Math.log2(0.46 / Math.max(0.03, s.med)) * 0.8, -1.5, 1.5), g = Math.pow(2, E);
   const spread = Math.max(0.05, Math.min(1, s.hi * g) - Math.min(1, s.lo * g)); const contrast = clamp((0.86 / spread - 1) * 70, -25, 35);
   const T = clamp(((s.b - s.r) / (KT * (s.r + s.b))) * 0.6, -45, 45); const rb = (s.r * (1 + KT * T) + s.b * (1 - KT * T)) / 2; const tint = clamp(((1 - rb / Math.max(0.01, s.g)) / KG) * 0.6, -35, 35);

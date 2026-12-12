@@ -27,6 +27,8 @@ function applyMode() {
   el.querySelector('.rail-pin').title = pinned ? 'Pinned: always shown. Click to auto-hide' : 'Auto-hide: shows when the mouse touches the left edge. Click to pin';
   el.classList.toggle('open', pinned || open);
   setTimeout(() => dispatchEvent(new Event('resize')), 220); // the viewer and timeline re-measure their space
+  // no slide on start-up: the editor is placed beside the sidebar at once (animations only for later changes)
+  if (!document.body.classList.contains('rail-ready')) setTimeout(() => document.body.classList.add('rail-ready'), 400);
 }
 export function setRailMode(m) { try { localStorage.setItem(MODE_KEY, m); } catch {} open = false; applyMode(); }
 export function toggleRail() { if (mode() === 'pinned') setRailMode('auto'); else setRailMode('pinned'); }
