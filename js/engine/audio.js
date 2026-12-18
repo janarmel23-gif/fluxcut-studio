@@ -100,6 +100,18 @@ function place51(ctx, node, mode, out) {
   for (const [l, , ch, g] of surroundMap(mode)) { const gn = ctx.createGain(); gn.gain.value = g; sp.connect(gn, l ? 0 : 1); gn.connect(mg, 0, ch); }
   mg.connect(out);
 }
+/**
+ * The master safety limiter: a hard compressor at the ceiling, followed by a gain that takes back the "makeup gain" every
+ * browser's DynamicsCompressorNode adds by itself (0.6 × the gain it takes off a full-scale signal), which would otherwise
+ * push peaks above the ceiling. Returns the output node; `.input` is where to connect.
+ */
+export function limiterNode(ctx, ceiling = -1.5, ratio = 20) {
+  const lim = ctx.createDynamicsCompressor(); lim.threshold.value = ceiling ?? -1.5; lim.knee.value = 0; lim.ratio.value = ratio; lim.attack.value = 0.001; lim.release.value = 0.12;
+  const back = ctx.createGain(); back.gain.value = dbToGain(limiterMakeupDb(ceiling ?? -1.5, ratio) * -1);
+  lim.connect(back); back.input = lim; return back;
+}
+/** The makeup gain (dB) a DynamicsCompressorNode adds with this threshold and ratio (no knee). */
+export const limiterMakeupDb = (threshold, ratio = 20) => 0.6 * -threshold * (1 - 1 / ratio);
 /** A view of the project that plays only one stem: tracks routed to bus `stem` ('other' = not routed), no master limiter. */
 export function stemView(project, stem) {
   return { ...project, tracks: project.tracks.map((t) => ({ ...t, solo: false, muted: t.muted || (t.bus || 'other') !== stem })), master: { ...project.master, limiter: false } };
@@ -122,8 +134,7 @@ export function buildBuses(ctx, project, destination, t0 = 0, when = 0, tEnd = n
   const master = ctx.createGain(); master.gain.value = dbToGain(project.master.gainDb);
   const mOut = buildAfx(ctx, master, project.master.fx, S);
   if (project.master.limiter !== false) { // brick-wall-ish safety limiter (true-peak headroom)
-    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = project.master.ceiling ?? -1.5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.12;
-    mOut.connect(lim).connect(destination);
+    mOut.connect(limiterNode(ctx, project.master.ceiling)).connect(destination);
   } else mOut.connect(destination);
   // submix buses (Dialogue / Music / SFX): tracks routed to one go through its effects and fader
   const subs = new Map();
@@ -151,7 +162,7 @@ function buildBuses51(ctx, project, destination, t0, when, tEnd) {
   destination.channelCountMode = 'explicit'; destination.channelInterpretation = 'discrete';
   if (project.master.limiter !== false) { // one limiter per channel (the compressor node itself is stereo-only)
     const sp = ctx.createChannelSplitter(6), mg = ctx.createChannelMerger(6); master.connect(sp);
-    for (let ch = 0; ch < 6; ch++) { const lim = ctx.createDynamicsCompressor(); lim.threshold.value = project.master.ceiling ?? -1.5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.12; sp.connect(lim, ch); lim.connect(mg, 0, ch); }
+    for (let ch = 0; ch < 6; ch++) { const lim = limiterNode(ctx, project.master.ceiling); sp.connect(lim.input, ch); lim.connect(mg, 0, ch); }
     mg.connect(destination);
   } else master.connect(destination);
   const subs = new Map();

@@ -69,14 +69,14 @@ export async function polish(styleKey, skills = defaultSkills(styleKey), { words
 }
 
 /** Build a complete edit from the imported media in a style, then polish it like a pro. */
-export async function aiEdit({ styleKey, prompt = '', words, skills, log = () => {}, progress = () => {} } = {}) {
+export async function aiEdit({ styleKey, prompt = '', words, skills, assetIds = null, log = () => {}, progress = () => {} } = {}) {
   if (!visuals().length) throw new Error('Import some videos or photos first (Media tab), then ask me again');
   styleKey = styleKey || styleFromText((prompt || '').toLowerCase()) || state.style || suggestStyle();
   const base = ED_STYLES[styleKey], st = L.tune(base); words = words || quotes(prompt);
   log(`🎬 Editing in the ${base.emoji} ${base.name} style${L.confidence() ? ` — tuned to your learned style (${L.level()})` : ''}`);
   log(`Plan: ${base.desc}. Shots ${st.shot[0].toFixed(1)}–${st.shot[1].toFixed(1)}s.`);
   const AI = await import('./ai.js');
-  await AI.autoEdit({ presetKey: base.base, prompt: '', log: (m) => { if (!/^Style: /.test(m)) log(m); }, progress: (f) => progress(f * 0.6), options: { ...(base.opts || {}), ...overridesFrom(prompt), cut: st.shot, trans: [], transP: 0, look: null, grain: false, letterbox: false, punch: false, ramps: false, kenBurns: false, title: null, cta: null, captions: false } });
+  await AI.autoEdit({ presetKey: base.base, prompt: '', log: (m) => { if (!/^Style: /.test(m)) log(m); }, progress: (f) => progress(f * 0.6), options: { ...(base.opts || {}), ...overridesFrom(prompt), ...(assetIds ? { assetIds } : {}), cut: st.shot, trans: [], transP: 0, look: null, grain: false, letterbox: false, punch: false, ramps: false, kenBurns: false, title: null, cta: null, captions: false } });
   await polish(styleKey, skills || defaultSkills(styleKey), { words, log, progress: (f) => progress(0.6 + f * 0.4) });
   progress(1);
   return styleKey;

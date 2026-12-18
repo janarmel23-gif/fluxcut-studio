@@ -15,6 +15,8 @@ class Store extends Emitter {
     this.undoStack = []; // [{label, fwd, rev, at}]
     this.redoStack = [];
     this._gesture = null;
+    /** @type {AbortSignal|null} set by the AI Agent while it runs a step */
+    this.stopSignal = null;
     /** @type {{before:(p:any)=>any, after:(p:any, b:any)=>void}[]} */ this._hooks = [];
     this.ui = {
       time: 0, playing: false, tool: 'select', snapping: true, magnetic: false, linkedSelection: true,
@@ -55,6 +57,8 @@ class Store extends Emitter {
 
   /** Undoable mutation. fn(project) mutates in place. */
   commit(label, fn) {
+    // v2.8: the AI Agent's Stop — once its signal is aborted, the step's next edit stops it (nothing half-applied)
+    if (this.stopSignal?.aborted) throw Object.assign(new Error('Stopped. What is done stays on the timeline.'), { stopped: true });
     if (this._gesture) { this._apply(fn); this._gesture.changed = true; this._changed(); return; }
     this._absorb();
     try { this._apply(fn); } catch (e) { this._revert(); console.error(e); throw e; }

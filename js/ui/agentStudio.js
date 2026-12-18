@@ -172,3 +172,19 @@ function targetPoints(target) {
 let tlMod = null; import('./timeline.js').then((m) => (tlMod = m));
 const timelinePoint = (t, trackId) => tlMod?.screenPointAt?.(Math.max(0, t), trackId) || null;
 
+
+// ── v2.8: cursors for the AI Agent panel (plan steps and chat edits) ──
+let soloLayer = null, soloCursors = {}, soloTimer = 0;
+/** Show an agent's cursor working on `target` (see targetPoints) while fn runs; returns fn's result. */
+export async function withCursor(agentKey, target, label, fn) {
+  const A = AGENTS[agentKey] || AGENTS.director;
+  clearTimeout(soloTimer);
+  if (!soloLayer) { soloLayer = h('div.agent-layer'); document.body.appendChild(soloLayer); soloCursors = {}; }
+  const c = soloCursors[agentKey] ||= makeCursor(soloLayer, A);
+  c.say(label); const pts = targetPoints(target);
+  await c.moveTo(pts[0], 420); await c.click();
+  let busy = true;
+  const wander = (async () => { let i = 1; while (busy) { await c.moveTo(pts[i % pts.length], 600); if (busy && pts.length > 1) await c.click(); i++; await sleep(180); } })();
+  try { return await fn(); }
+  finally { busy = false; await wander; c.say(''); soloTimer = setTimeout(() => { soloLayer?.remove(); soloLayer = null; soloCursors = {}; }, 1500); }
+}

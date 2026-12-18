@@ -44,6 +44,35 @@ export async function restoreCheckpoint(id) {
   logAI('history', `↺ Restored checkpoint “${cp.label}” (${new Date(cp.at).toLocaleString()})`);
   return cp;
 }
+/** v2.9: the project as it was at a snapshot (a copy, for comparing; the open project is not changed). */
+export function projectAt(p, s) { const q = structuredClone(p); applySnapshot(q, s); return q; }
+export const PART_NAMES = { music: 'music and sound', titles: 'titles and captions' };
+const inPart = (c, parts) => (parts.includes('music') && c.type === 'audio' && !c.linkId) || (parts.includes('titles') && (c.type === 'text' || c.type === 'caption'));
+/** Put back only some parts of a snapshot (pure on p): 'music' (sound not tied to a video) and/or 'titles'. Returns clips taken. */
+export function applyParts(p, s, parts) {
+  if ((s.activeTimeline || null) !== (p.activeTimeline || null)) throw new Error('That checkpoint was saved on another timeline: open it first');
+  for (const c of Object.values(p.clips)) if (inPart(c, parts)) delete p.clips[c.id];
+  let n = 0;
+  for (const c of Object.values(s.clips || {})) {
+    if (!inPart(c, parts)) continue;
+    if (!p.tracks.some((t) => t.id === c.trackId)) {
+      const tr = (s.tracks || []).find((t) => t.id === c.trackId); if (!tr) continue;
+      const last = p.tracks.map((t) => t.kind).lastIndexOf(tr.kind);
+      p.tracks.splice(last >= 0 ? last + 1 : tr.kind === 'audio' ? p.tracks.length : 0, 0, structuredClone(tr));
+    }
+    p.clips[c.id] = structuredClone(c); n++;
+    if (c.assetId && !p.assets[c.assetId] && s.assets?.[c.assetId]) p.assets[c.assetId] = structuredClone(s.assets[c.assetId]);
+  }
+  return n;
+}
+export async function getCheckpoint(id) { return (await listCheckpoints()).find((c) => c.id === id) || null; }
+/** Take only some parts from a checkpoint (one undo step). */
+export async function takeFromCheckpoint(id, parts) {
+  const cp = await getCheckpoint(id); if (!cp) throw new Error('That checkpoint is gone');
+  let n = 0; store.commit(`Take ${parts.map((k) => PART_NAMES[k]).join(' and ')} from “${cp.label}”`, (p) => { n = applyParts(p, cp.data, parts); });
+  logAI('history', `↺ Took the ${parts.map((k) => PART_NAMES[k]).join(' and ')} from “${cp.label}”`);
+  return n;
+}
 export async function deleteCheckpoint(id) { const pid = store.project.id; await (await S()).setMeta(key(pid), (await listCheckpoints(pid)).filter((c) => c.id !== id)); }
 
 // ── AI history: a running log kept with the project (survives reloads; not part of undo) ──

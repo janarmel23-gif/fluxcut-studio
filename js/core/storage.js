@@ -116,12 +116,21 @@ export async function exportProjectFile(project, includeMedia = true) {
     if (b.size > EMBED_LIMIT) { external.push(id); continue; }
     media[id] = await blobToDataURL(b);
   }
-  const payload = { format: 'fluxcut', version: 2, project, media, external };
+  // v2.9: checkpoints travel with the project file
+  const checkpoints = await getMeta(`checkpoints:${project.id}`).catch(() => null);
+  const payload = { format: 'fluxcut', version: 2, project, media, external, ...(checkpoints?.length ? { checkpoints } : {}) };
   return new Blob([JSON.stringify(payload)], { type: 'application/json' });
 }
 export async function importProjectFile(file) {
   const payload = JSON.parse(await file.text());
   if (payload.format !== 'fluxcut' || !payload.project) throw new Error('Not a FluxCut project file');
   for (const [id, url] of Object.entries(payload.media || {})) await putMedia(id, await dataURLToBlob(url));
+  if (Array.isArray(payload.checkpoints) && payload.checkpoints.length && payload.project.id) await mergeCheckpoints(payload.project.id, payload.checkpoints);
   return payload.project;
+}
+/** Add checkpoints from a file to the ones kept in this browser (same ids are kept once; newest 20). */
+export async function mergeCheckpoints(pid, list) {
+  const k = `checkpoints:${pid}`, have = (await getMeta(k).catch(() => null)) || [], ids = new Set(have.map((c) => c.id));
+  const all = [...have, ...list.filter((c) => c && c.id && c.data && !ids.has(c.id))].sort((a, b) => b.at - a.at).slice(0, 20);
+  await setMeta(k, all); return all.length;
 }

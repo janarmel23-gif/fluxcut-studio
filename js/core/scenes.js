@@ -56,11 +56,29 @@ export function duplicateScene(i) {
 }
 
 /** Delete scene i and close the gap. */
+/** Where the picture ends (music and adjustment layers don't count). */
+export const pictureEnd = (p) => Object.values(p.clips).reduce((m, c) => (c.type === 'audio' || c.type === 'adjustment' ? m : Math.max(m, clipEnd(c))), 0);
+/**
+ * After the edit got shorter: music, sound and adjustment layers that ran to the old end of the picture end with it
+ * now (audio fades out), so the video doesn't end on black with music playing. Pure on p; returns how many changed.
+ */
+export function fitTails(p, oldEnd) {
+  const ne = pictureEnd(p); if (!(ne > 0) || ne >= oldEnd - 0.05) return 0;
+  let n = 0;
+  for (const c of Object.values(p.clips)) {
+    if ((c.type !== 'audio' && c.type !== 'adjustment') || c.start >= ne - 0.05 || clipEnd(c) <= ne + 0.05 || clipEnd(c) < oldEnd - 0.05) continue;
+    c.duration = ne - c.start; n++;
+    if (c.audio) c.audio.fadeOut = Math.min(Math.max(c.audio.fadeOut || 0, 1.5), c.duration);
+  }
+  return n;
+}
 export function deleteScene(i) {
   const sc = scenesOf(store.project)[i]; if (!sc) return false;
   store.commit('Delete scene', (p) => {
+    const oldEnd = pictureEnd(p);
     for (const id of idsOf(sc)) delete p.clips[id];
     for (const c of Object.values(p.clips)) if (c.start >= sc.end - TOL) c.start = Math.max(0, c.start - sc.duration);
+    fitTails(p, oldEnd); // v2.8: music that ran to the end ends with the picture
   });
   store.clearSelection();
   return true;

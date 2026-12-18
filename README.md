@@ -11,6 +11,36 @@ No build step, no server, no uploads, no subscription. Your media stays on your 
 
 ---
 
+## What's new in 2.9 "Ready to Publish"
+
+- **✅ Export check** (Export › **Check first**, File › Export check, or *check my video before export*): looks at the whole video and lists what would look or sound wrong, each with **Fix** (one undo step) or **Show**:
+  - empty gaps (black) on the main track, flash frames (clips under 2 frames), black picture for more than a second (a fade through black is shorter);
+  - sound that peaks at 0 dB, or loudness far from the platform's target (YouTube / TikTok −14 LUFS, podcast −16, broadcast −23);
+  - titles and captions outside the safe area, under the TikTok / Reels / Shorts buttons on 9:16, or too small to read on a phone;
+  - offline files, and music running past the end of the picture.
+  **Fix all safe ones** applies every safe fix, then checks again. The AI Agent now runs this check as the last step of every edit.
+- **🎙 Talk to the agent**: hold the mic button (or F8), speak, let go. Whisper turns it into text on your computer, in English, Tagalog or Spanish (the app's language).
+- **🗣 Edit by what is said**, in the agent: *remove the ums and long pauses*, *cut everything after she says thank you*, *keep only the parts about the trip*. It matches the words that are said, not their meaning.
+- **🔀 Compare versions**: two versions (the current edit or any checkpoint) side by side on one slider, with Play (picture only). Keep one, or take only its music or its titles into the current edit.
+- **📒 Recipes**: when a plan looks right, **💾 Recipe** saves it (style, shape, length, steps). Run it again on this project's media or **📁** on a new folder.
+- **Checkpoints travel with the project**: they are saved in the `.fluxcut` file and come back when you open it elsewhere.
+- **Fix: the master safety limiter** no longer makes the mix about 1 dB louder. Browsers add their own "makeup gain" after a compressor, which pushed peaks above the ceiling you set; FluxCut now takes it back, so sound under the ceiling plays exactly as mixed.
+- Shortening or lengthening the whole video with the agent (*make the video shorter by 2 s*) now moves titles, overlays and markers with their shots.
+
+## What's new in 2.8 "Smarter Agent"
+
+- **🗂 The agent picks the media for the project**: after *edit my wedding video*, the plan lists every file as **✅ will use** or **⏭ will skip** with a reason: what is in the picture (the on-device image model of ✨ Find shot compares every ~2 s of footage with the subject), the file and folder names, words spoken in it, and quality (black, blurry, duplicate, logo, sound effect). Tick or untick any file before **Approve**; the first cut uses only the files you kept. The image model downloads once, when you press *Also match by what is in the shots*; matching is approximate and recognises things and places, not particular people. Without it, the pick uses names, speech and quality, and says so.
+- **A co-pilot that understands more**:
+  - looks and effects on one clip: *make the third clip warmer*, *black and white on this clip*, *add a zoom to clip 2*, *blur the last shot*, *remove the effects from clip 3*;
+  - text and sound: *change the text on clip 4 to …*, *make the intro louder*, *fade out the ending*;
+  - time ranges: *cut from 0:10 to 0:15*, *delete the first 3 seconds*, *speed up 1:00–1:20* (every track ripples; music keeps playing);
+  - clips by content: *remove the beach shot* (image model), *move the clip where she says hello to the end* (transcript);
+  - choosing footage: *use only the wedding clips*, *don't use the blurry ones* (on the plan's list when a plan is waiting, else on the timeline);
+  - follow-ups: *make it shorter* right after an edit means that clip; with nothing selected and no recent edit, the whole video. *Undo that* undoes the last change.
+  When two shots fit, it asks which one instead of guessing.
+- **Live feedback**: the agents' cursors show where each plan step and chat edit happens (switch off in Agent settings), and **Stop** now stops in the middle of a step, at its next edit.
+- Deleting a scene in the Storyboard ends the music with the picture, as removing a shot with the co-pilot already did.
+
 ## What's new in 2.7 "AI Agent"
 
 - **🧠 AI Agent tab**: one place for the built-in editing agent. Everything runs on your computer with FluxCut's own analysis; your media is never uploaded.

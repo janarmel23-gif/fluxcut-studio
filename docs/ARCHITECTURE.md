@@ -82,6 +82,34 @@ ui/clipToolbar.js sits over the program monitor while a clip is selected and cal
 their drag in a store gesture, so a drag is one undo step. The viewer reserves `toolbarSpace()` at the top so the
 picture is not covered. The v2 look is css/pro.css, loaded after app.css (tokens, floating panels, toolbar).
 
+### Smarter Agent (2.8) and Ready to Publish (2.9)
+
+ai/mediaPick.js scores every file for a request: `topicOf` takes the subject out of the instruction, the CLIP index of
+ai/search.js gives the best frame similarity per file (only when the model is cached or the user asks), names, folder paths
+and transcripts count through `mentions`, and the media report rules out duplicates, mostly black or blurry files, logos and
+sound effects; it never skips every picture. The plan keeps `plan.media`, and the cut step passes the kept ids to `aiEdit`,
+which hands `assetIds` to `autoEdit`. ai/copilot.js gained `rangeOf`, looks (`applyLook` on the clip's Basic Correction or a
+filter effect), text, fades, `rippleCut` (every unlocked track; music beds, adjustment layers and texts spanning the range get
+shorter instead of split), whole-video tightening, a follow-up memo (`copilotMemo`), and content references resolved through
+ai/copilotFind.js (`contentFinder` by name then CLIP, `saidFinder` / `transcriptWords` from the timeline transcript, `pickOne`
+asks when two shots tie). `copilotRun` takes a `finder` so tests inject both. The store's `stopSignal` makes `commit` throw
+once the agent's Stop is pressed, so a step stops at its next edit; the panel ends any open gesture afterwards. Cursors come
+from ui/agentStudio.js `withCursor` with the AI Team's targets (`TARGET`). core/scenes.js now owns `pictureEnd` / `fitTails`,
+and `deleteScene` fits music inside its commit.
+
+engine/preflight.js is the export check: `staticChecks` (pure: gaps, flash frames, tails, text boxes from `textBox` against
+the 90 % safe area and the 9:16 platform UI zones, `minTextPx`, offline media), `soundChecks` (measureLoudness against
+`CHECK_TARGETS`), `pictureChecks` (frame luma every 0.5 s, black for over 1 s), `applyFix` (gap closing re-finds the gap by length,
+so earlier fixes can't shift it onto content). ui/exportCheck.js is the window and `fixIssues`; the agent's last plan step
+runs the same. ai/voiceInput.js records with MediaRecorder and transcribes with `models.transcribe` in the UI language.
+core/checkpoints.js adds `projectAt` (a copy for viewing) and `applyParts` (music: unlinked audio; titles: text and captions,
+with their tracks), used by ui/compareVersions.js, which renders both versions with `prepareFrame` + `renderFrame`. Recipes are
+plans in localStorage (`recipeFromPlan` / `planFromRecipe`). storage.js writes checkpoints into the project file and
+`mergeCheckpoints` reads them back. The master limiter is `limiterNode` in engine/audio.js: DynamicsCompressorNode always
+adds makeup gain (0.6 × the reduction at full scale, `limiterMakeupDb`), so a gain node after it takes that back. The
+compressor still lets very short hits through, so the loudness fix searches for the loudest master gain whose measured peaks
+stay under −1 dB, and the check reports a mix that is capped by its peaks as information, without a Fix.
+
 ### AI Agent (2.7)
 
 ui/agentPanel.js is the AI Agent tab. A message goes to the timeline co-pilot first (ai/copilot.js: `copilotParse` is pure and

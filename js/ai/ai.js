@@ -49,7 +49,8 @@ export async function autoEdit({ prompt = '', presetKey, options = {}, log = () 
   const energy = cfg.energy || 1;
   log(`Style: ${PRESETS[key].name}${prompt ? ` (from prompt)` : ''} · aspect ${cfg.aspect}`);
   const p = store.project;
-  const assets = Object.values(p.assets).filter((a) => !a.internal);
+  const only = cfg.assetIds ? new Set(cfg.assetIds) : null; // v2.8: the files the agent's media pick kept
+  const assets = Object.values(p.assets).filter((a) => !a.internal && (!only || only.has(a.id)));
   const visuals = assets.filter((a) => a.kind === 'video' || a.kind === 'image');
   const musicAssets = assets.filter((a) => a.kind === 'audio');
   if (!visuals.length) throw new Error('Import at least one video or image first.');

@@ -158,6 +158,7 @@ function buildTopbar() {
       { label: 'Thumbnail maker…', action: () => openThumbnailMaker() },
       '-', { label: 'Export video / image…', act: 'export', action: () => exportDialog() },
       { label: '📱 Versions for every platform (YouTube, Shorts, TikTok, Reels…)…', action: () => import('./platforms.js').then((m) => m.openPlatforms()) },
+      { label: '✅ Export check (gaps, black frames, loudness, text size)…', action: () => import('./exportCheck.js').then((m) => m.openExportCheck({ onExport: () => import('./exportDialog.js').then((d) => d.exportDialog()) })) },
       { label: 'Export GIF / image sequence…', action: () => exportDialog('gif') },
       { label: 'Export audio only (WAV / M4A)…', action: () => exportDialog('audio') },
       { label: 'Export timeline for Premiere / Resolve / FCP…', action: () => exportDialog('xml'), pro: true },

@@ -315,6 +315,7 @@ export function exportDialog(initialTab = 'video', tlId = null) {
   const tlRow = timelines(p0).length > 1 ? h('label.row.small', { style: { gap: '8px', marginBottom: '8px' } }, 'Timeline',
     selectEl(Object.fromEntries(timelines(p0).map((t) => [t.id, t.name + (t.id === activeTimeline(p0) ? ' (open)' : '')])), tlId || activeTimeline(p0), (v) => { [...document.querySelectorAll('.modal-bg')].pop()?.close?.(null); exportDialog(st.tab, v); })) : null;
   modal('Export', h('div', tlRow, tabs, body, h('div.progress', prog), msg), [
+    { label: '✅ Check first', title: 'Look for gaps, black or flash frames, loudness, text that is cut off or too small, and offline files', onClick: () => { if (!ctrl) import('./exportCheck.js').then((m) => m.openExportCheck()); return false; } },
     { label: 'Cancel', onClick: () => { if (ctrl) { ctrl.abort(); return false; } } },
     { label: 'Export', primary: true, onClick: async () => {
       if (ctrl) return false;

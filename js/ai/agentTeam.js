@@ -114,6 +114,6 @@ const skillLabel = (id) => LABELS[id] || id;
 /** The result line of a skill from the AI Editor's log ("🌈 Name: result\n ↳ why"), not its progress lines. */
 export function noteOf(lines) { const r = lines.find((m) => m.includes('↳ why')) || ''; const first = r.split('\n')[0]; return first ? first.replace(/^\S+\s+[^:]+:\s*/, '') : null; }
 // where each agent's cursor goes for a skill (ui/agentStudio.js knows how to find these on screen)
-const TARGET = { pace: 'timelineSweep', beatCuts: 'timelineSweep', punchIn: 'timelineClips', ramps: 'timelineClips', transitions: 'timelineCuts', kenBurns: 'timelineClips', motion: 'viewer', introOutro: 'timelineEnds',
+export const TARGET = { pace: 'timelineSweep', beatCuts: 'timelineSweep', punchIn: 'timelineClips', ramps: 'timelineClips', transitions: 'timelineCuts', kenBurns: 'timelineClips', motion: 'viewer', introOutro: 'timelineEnds',
   autoColor: 'viewer', grade: 'inspector', extraFx: 'viewer', audioPolish: 'audioTrack', duck: 'audioTrack', sfx: 'audioTrack', intro: 'addText', textPolish: 'viewer', decor: 'viewer', endCard: 'timelineEnd', captions: 'viewer' };
 const whyOf = (id) => ALL_SKILLS.find((s) => s.id === id)?.why || '';
