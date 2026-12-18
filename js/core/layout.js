@@ -3,8 +3,8 @@
 // the open tab of each dock and whether the source monitor sits beside the program monitor. Pure functions
 // here; ui/docking.js applies them. Saved in localStorage; Simple mode always uses the default.
 
-export const PANELS = ['media', 'aieditor', 'ai', 'director', 'highlights', 'tutorial', 'review', 'library'];
-export const PANEL_LABELS = { media: 'Media', aieditor: '🤖 AI Editor', ai: '✨ AI', director: '🎬 Director', highlights: '🎮 Highlights', tutorial: '🎓 Tutorial', review: '💬 Review', library: 'Library' };
+export const PANELS = ['media', 'agent', 'aieditor', 'ai', 'director', 'highlights', 'tutorial', 'review', 'library'];
+export const PANEL_LABELS = { media: 'Media', agent: '🧠 AI Agent', aieditor: '🤖 AI Editor', ai: '✨ AI', director: '🎬 Director', highlights: '🎮 Highlights', tutorial: '🎓 Tutorial', review: '💬 Review', library: 'Library' };
 export const DOCKS = ['left', 'right', 'float'];
 const KEY = 'fc-layout';
 const without = (...ids) => PANELS.filter((p) => !ids.includes(p));

@@ -77,6 +77,7 @@ export function initTimeline(el) {
       h('button.btn.small.add-theme-btn', { title: 'Themes & backgrounds: Christmas, birthday, wedding and more, as a background, overlay or title card', onclick: openThemePicker }, '🎨 Themes'),
       h('button.btn.small', { title: 'Frames & grids: photos and videos inside shapes, collages, split screens and device mockups', onclick: () => import('./designPicker.js').then((m) => m.openFramesPicker()) }, '📐 Frames'),
       h('button.btn.small', { title: 'Draw on the picture: pen, marker, highlighter, draw-on animation', onclick: () => import('./drawTool.js').then((m) => m.openDraw()) }, '✏ Draw'),
+      h('button.btn.small', { title: 'Animated chart: bars, line, pie or donut that grow in', onclick: () => import('./chartDialog.js').then((m) => m.openChartDialog()) }, '📊 Chart'),
       h('button.btn.small', { title: 'Templates: ready-made edits with frames and titles to replace', onclick: () => import('./designPicker.js').then((m) => m.openTemplatesPicker()) }, '🧩 Templates'),
       (sbBtn = h('button.btn.small', { title: 'Scenes: the storyline as cards above the timeline. Drag to reorder whole scenes', onclick: () => import('./storyboard.js').then((m) => sbBtn.classList.toggle('on', m.toggleStoryboard())) }, '🎞 Scenes')),
       h('button.ibtn', { title: 'Add video track', onclick: () => ops.addTrack('video') }, '+V'),
@@ -149,6 +150,14 @@ export function zoom(f, anchorT = store.ui.time) {
   updateSpacer();
   scroller.scrollLeft = Math.max(0, anchorT * pps() - ax);
   draw();
+}
+/** Where time t on a track is on screen (page px), for the AI team's cursors (v2.6). Clamped into the visible timeline. */
+export function screenPointAt(t, trackId) {
+  if (!scroller) return null; const r = scroller.getBoundingClientRect(); if (!r.width) return null;
+  const row = trackId ? root.querySelector(`.th-row[data-track="${trackId}"]`) : null, rr = row?.getBoundingClientRect();
+  const x = clamp(r.left + tx(t), r.left + 6, r.right - 6);
+  const y = rr && rr.height ? clamp(rr.top + rr.height / 2, r.top + 6, r.bottom - 6) : r.top + Math.min(r.height / 2, 90);
+  return { x, y };
 }
 export function zoomFit() {
   const d = Math.max(5, projectDuration(store.project));
@@ -232,7 +241,7 @@ function renderHeads() {
     const upd = (patch, label) => store.commit(label, (pp) => Object.assign(getTrack(pp, t.id), patch));
     const meter = h('div.meter', h('i', { style: { height: '0%' } }));
     meterEls[t.id] = meter.firstChild;
-    const row = h('div.th-row' + (store.ui.selectedTrack === t.id ? '.sel' : ''), { style: { height: t.height + 'px' } },
+    const row = h('div.th-row' + (store.ui.selectedTrack === t.id ? '.sel' : ''), { style: { height: t.height + 'px' }, 'data-track': t.id },
       h('span.nm' + (t === mainTrack(p) ? '.main' : ''), { style: { background: kindColor[t.kind] }, title: (t === mainTrack(p) ? 'Main storyline: in Magnetic mode clips on other tracks connect to it. ' : '') + 'Double-click to rename', ondblclick: async () => { const n = await promptDlg('Track name', t.name); if (n) upd({ name: n }, 'Rename track'); } }, t.name),
       (() => { const on = isA ? T.a === t.id && T.useA : T.v === t.id && T.useV, cur = isA ? T.a === t.id : T.v === t.id;
         return h('button.tgt' + (on ? '.on' : ''), { title: `Source patch: insert / overwrite edits land on this ${isA ? 'audio' : 'video'} track${cur ? ' (click to switch off)' : ''}`, onclick: () => setTarget(isA ? (cur ? { useA: !T.useA } : { a: t.id, useA: true }) : (cur ? { useV: !T.useV } : { v: t.id, useV: true })) }, isA ? 'A' : 'V'); })(),

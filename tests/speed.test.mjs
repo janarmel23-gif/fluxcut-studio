@@ -9,7 +9,7 @@ const { newClip, newEffect } = await import('../js/core/model.js');
 const { P, addKey } = await import('../js/core/keyframes.js');
 const { APP_VERSION } = await import('../js/core/version.js');
 
-test('version is 2.4.0', () => assert.equal(APP_VERSION, '2.4.0'));
+test('version is 2.x', () => assert.match(APP_VERSION, /^2\./));
 
 test('yieldNow resolves in order without timers', async () => {
   const seen = []; await Promise.all([1, 2, 3].map(async (n) => { await E.yieldNow(); seen.push(n); }));

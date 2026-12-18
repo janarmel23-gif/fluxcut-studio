@@ -7,9 +7,13 @@ const STEPS = [
   { sel: '#timeline .tl-scroll', title: '2 · Build it on the timeline', text: 'Drag clips here in the order you want. Drag a clip to move it, drag its edges to make it shorter or longer.' },
   { sel: '#timeline button[title^="Split at playhead"]', title: '3 · Cut out what you don’t need', text: 'Move the red playhead, press Split (Ctrl+K), then select the part you don’t want and press Delete.' },
   { sel: '#timeline .add-text-btn', title: '4 · Add words', text: 'Titles, captions and lower thirds: type once and see every style before you insert it.' },
-  { sel: '#topbar .export-btn', title: '5 · Export', text: 'When it looks right, export an MP4 for YouTube, Shorts, TikTok or Instagram. Stuck? Press Ctrl+J and type what you want: any command, effect or AI tool.' },
+  { sel: '#viewer .viewer-stage', title: '5 · The clip toolbar', text: 'Select a clip and a toolbar appears above the picture: Split, Enhance, Volume and fades, Speed, Animate, and More ⋯ for trim to playhead, frames and mockups, 3D and punch-in. Layers with a recorded path show it in pink: drag its points.' },
+  { sel: '#timeline button[title^="Frames & grids"]', title: '6 · Frames, templates, drawing and charts', text: '📐 Frames puts photos and videos in shapes, grids and phone or laptop mockups; 🧩 Templates gives you a ready-made edit; ✏ Draw and 📊 Chart add drawings and animated charts; 🎞 Scenes shows your story as cards you can drag.' },
+  { sel: '#topbar .export-btn', title: '7 · Export', text: 'When it looks right, export an MP4 for YouTube, Shorts, TikTok or Instagram. Stuck? Press Ctrl+J and type what you want: any command, effect or AI tool.' },
 ];
 let active = null;
+/** Where the steps about the new tools start (What's new › Show me). */
+export const NEW_TOOLS_STEP = 4;
 export const tourDone = () => { try { return !!localStorage.getItem(DONE); } catch { return true; } };
 
 export function startTour(from = 0) {

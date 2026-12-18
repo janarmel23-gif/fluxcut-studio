@@ -82,3 +82,10 @@ test('projects with timelines survive save / load (JSON)', () => {
   const back = JSON.parse(JSON.stringify(S())); store.load(back);
   assert.equal(TL.activeTimeline(), id); TL.openTimeline('tl_main'); assert.ok(S().clips[clipA]);
 });
+test('duplicating a timeline that is not open keeps its own shape (not the open one\'s)', () => {
+  const vert = TL.newTimeline({ name: 'Vertical', aspect: '9:16' }); // now open, 9:16
+  const nid = TL.duplicateTimeline('tl_main'); // Main is 16:9 and not open
+  const copy = S().compounds[nid];
+  assert.equal(copy.aspect, '16:9'); assert.equal(copy.width, 1920); assert.equal(copy.height, 1080);
+  void vert;
+});

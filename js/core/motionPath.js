@@ -44,3 +44,32 @@ export function applyMotion(clip, samples, orig, tol = 2) {
   }
   return pts.length;
 }
+
+// ── editing a path on the picture (v2.5) ─────────────────────────────
+const EPS = 1 / 240;
+/** Times (clip-local s) that have a Position X or Y keyframe: the points of the path. */
+export function pathKeyTimes(clip) {
+  const ts = [...(clip.props.x?.k || []), ...(clip.props.y?.k || [])].map((k) => k.t).sort((a, b) => a - b);
+  return ts.filter((t, i) => i === 0 || t - ts[i - 1] > EPS);
+}
+/** Move the path point at time t to (x, y): sets (or adds) the X and Y keys there. */
+export function movePathKey(clip, t, x, y) {
+  for (const [k, v] of [['x', x], ['y', y]]) {
+    const pr = clip.props[k]; const key = pr.k.find((q) => Math.abs(q.t - t) <= EPS);
+    if (key) key.v = v; else { addKey(pr, t, v, 'linear'); pr.k.sort((a, b) => a.t - b.t); }
+  }
+}
+/** Remove the path point at time t (its X and Y keys); with one point left the layer stays where that point is. */
+export function removePathKey(clip, t) {
+  for (const k of ['x', 'y']) {
+    const pr = clip.props[k], gone = pr.k.find((q) => Math.abs(q.t - t) <= EPS); if (!gone) continue;
+    pr.k = pr.k.filter((q) => q !== gone);
+    if (pr.k.length === 1) { pr.v = pr.k[0].v; pr.k = []; } // one key left: hold that value
+    else if (!pr.k.length) pr.v = gone.v; // it was the only key: stay where it was
+  }
+}
+/** Points along the path for drawing: [{t, x, y}] sampled n times over the clip. */
+export function samplePath(clip, valFn, n = 80) {
+  const out = []; for (let i = 0; i <= n; i++) { const t = (clip.duration * i) / n; out.push({ t, x: valFn(clip.props.x, t), y: valFn(clip.props.y, t) }); }
+  return out;
+}

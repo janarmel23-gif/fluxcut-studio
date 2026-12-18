@@ -11,6 +11,42 @@ No build step, no server, no uploads, no subscription. Your media stays on your 
 
 ---
 
+## What's new in 2.7 "AI Agent"
+
+- **🧠 AI Agent tab**: one place for the built-in editing agent. Everything runs on your computer with FluxCut's own analysis; your media is never uploaded.
+  - **Chat** in plain words. It understands which clip you mean: *remove the third clip*, *move this clip after the introduction*, *shorten the ending by 2 s*, *swap the first and last clip*, *slow this clip down*, *mute clip 2*. "This clip" is the selected clip, or the one under the playhead. Removing asks first.
+  - Bigger jobs: *add more B-roll* (unused videos as muted cutaways over the longest shots), *sync the music with the video* (lined up, cut or looped on whole bars, faded, cuts on its beats), *find the best scenes* / *keep the best scenes* (a new timeline of the strongest moments), *remove unusable shots*, *add a cinematic ending*, *add an engaging intro*.
+  - **🔎 Analyze**: a report of every file: length, size, scenes, best moments, black and blurry parts, near-duplicates, audio clipping, how much is sound and how much silence, the tempo of music, words if it was transcribed, and its role (main footage, B-roll, music, voice-over, sound effect, photo, logo). The rules are measurements (dark frames, low edge detail, matching frame fingerprints), not guesses about what is in the picture.
+  - **Plan → Approve**: *edit my video into a 60 s vertical documentary* shows the plan (style, shape, length, each step and which agent does it); untick steps you don't want, then **Approve**. Nothing changes before that.
+  - **Pause**, **Stop** (keeps what is done) and **↺ Undo agent edit** (back to how it was before the run).
+  - **💾 Checkpoints**: saved versions of the edit that survive a reload (undo history doesn't). The agent saves one before every run; save your own any time and restore it later. Media imported since is kept.
+  - **🕘 AI history**: every agent action, kept with the project.
+- **Smart scene selection**: the agent's first cut drops shots that are mostly black, blurry or a duplicate of another shot.
+- **📱 Versions for every platform** (File › Export, the agent's 📱 button, or *make versions for every platform*): YouTube 16:9, Shorts / TikTok 9:16 up to 60 s, Reels up to 90 s, Instagram feed 4:5, Facebook square. Each is a new timeline, reframed to follow the subject and cut to length; optionally exported as MP4 one after another. The original isn't changed.
+- **Keywords captions**: a caption style that highlights the important words (numbers, names, emphasis, long words), with your own keywords in the Inspector.
+- **New styles**: 🎞 Documentary, 🎙 Podcast / Interview, 🏢 Corporate and ▶️ YouTube.
+- **Media folders**: folders inside folders; importing a folder (📁+ in Media, File › Import a folder, or drag it in) keeps its folders; **🗂** sorts media into Videos, B-roll, Music, Voice-over, Sound effects, Photos and Logos (once, or automatically for new imports); file sizes on every tile.
+- Ask AI: *analyze my media*, *save a checkpoint*, *restore a previous version*, *sort my media into folders*, *make versions for every platform*, and every co-pilot request above.
+
+## What's new in 2.6 "AI Team"
+
+- **🤖 Auto-edit a folder with the AI team.** File › *Auto-edit a folder with the AI team*, the start screen's **📁 Auto-edit a folder**, or Ask AI: *edit my folder with the AI team*. Choose a folder (or drop one in): videos, photos and music, sub-folders too. Five agents then edit it in a new project, on this device, while you watch:
+  - 🎬 **Director** imports everything and plans the edit: the style (from the folder name, e.g. *Boracay Trip* → Travel, *birthday* → Birthday, or from the media: mostly photos → Memories, mostly vertical → TikTok…), the shape (16:9 or 9:16), the length and the title.
+  - ✂ **Editor** builds the first cut, then paces the shots, cuts on the beat, adds punch-ins, speed ramps, transitions, Ken Burns and camera motion.
+  - 🎨 **Colorist** colour-matches every shot and applies the style's grade (and Magic Enhance, if you tick it), working at the same time as the Editor.
+  - 🎵 **Sound** and 📝 **Titles** then work side by side: music levels and fades, ducking under voices, sound design; opening title, text polish, decorations, end card (and captions, if ticked).
+  - Each agent has its **own cursor** that moves to what it works on (clips and cuts on the timeline, the picture, the Inspector, buttons) and clicks as it makes each edit; the **team panel** shows who is doing what, with a log of every result and why. **Pause** to take over, **Fast** to skip the show, **Stop** to keep what is done, and at the end **Play the edit** or **Undo the whole edit** (your imported media stays).
+  - Every step is an ordinary edit using FluxCut's own AI Editor skills, so you can change anything afterwards.
+
+## What's new in 2.5 "Polish"
+
+- **📊 Animated charts.** Bars, horizontal bars, line, pie and donut charts that grow in (bars rise one after another, the line draws itself, the pie sweeps round, the numbers count up). Type the numbers or paste two columns from a spreadsheet; pick colours, a prefix / suffix ($, %), the grow-in time and a dark card. Timeline bar › 📊 Chart, Clip › Add an animated chart, Ask AI: *add a bar chart*; select a chart and use **Edit chart** to change it.
+- **Edit motion paths on the picture.** A layer with Position keyframes (a recorded path or your own keys) shows its path in pink with a dot per keyframe: drag a dot to reshape the path, Alt+click to remove it.
+- **Tidier clip toolbar.** The everyday tools stay on the bar (Split, Enhance, Volume, Speed, Animate, Write / Draw / Edit chart, Delete); trim to playhead, Frame & mockup, 3D, Punch in, transition to every cut, Detach audio and Duplicate moved to **More ⋯** (with a dot when one of them is in use).
+- **Tagalog and Spanish.** The tools added in 2.0–2.5 are translated (about 250 more phrases per language), including the hints drawn on the picture.
+- **Tour and What's new.** Two new tour steps (the clip toolbar; frames, templates, drawing and charts), and **Help › ✨ What's new**, shown once after each update.
+- **Build:** the deploy workflow uses the Node 24 versions of the GitHub actions.
+
 ## What's new in 2.4 "Speed" (faster rendering)
 
 - **Exports keep full speed when you switch tabs.** The export used to wait for the encoder with short timers, and browsers slow timers down in background tabs: an export ran about **12× slower** (7 fps instead of ~95 fps at 720p) whenever you looked at another tab or window. It now waits on the encoder's own events, so it runs at the same speed in the background.

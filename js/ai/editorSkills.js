@@ -27,13 +27,18 @@ export const ED_STYLES = {
   christmas: { name: 'Christmas', emoji: '🎄', desc: 'Warm festive grade, snow, twinkling lights, Christmas title cards', base: 'promo', opts: { aspect: '16:9', cta: null }, shot: [1.8, 3.5], trans: ['dissolve', 'zoomIn', 'slideLeft', 'circle', 'lightLeak', 'dipWhite'], rate: 0.6, transD: 0.7, look: 'filmWarm', vignette: 25, motion: ['kenBurnsIn', 'zoomInSlow', 'breathe'], motionRate: 0.7, text: ['rise', 'fade', 'riseIn'], font: 'Mountains of Christmas', themes: 'Christmas', decor: 'snowFx', intro: 'card', end: ['Merry Christmas', 'and a Happy New Year'] },
   newyear: { name: 'New Year', emoji: '🎆', desc: 'Countdown energy, gold and glitter, fireworks, beat cuts', base: 'montage', opts: { dur: 30 }, shot: [0.8, 2], trans: ['flash', 'zoomIn', 'whipPan', 'lightLeak'], rate: 0.45, transD: 0.3, look: 'golden', punch: 6, motion: ['popLoop', 'zoomInSlow'], motionRate: 0.4, text: ['zoom', 'flash', 'popIn'], font: 'Abril Fatface', themes: ['newYearGold', 'countdown', 'newyear'], decor: 'glitterFx', intro: 'card', end: ['Happy New Year!', 'Cheers 🥂'] },
   promo: { name: 'Product promo', emoji: '🛍', desc: 'Clean, punchy slides, bold text, call to action end card', base: 'promo', shot: [1.2, 2.5], trans: ['slideLeft', 'pushLeft', 'zoomIn', 'squeeze', 'tiles'], rate: 0.6, transD: 0.4, look: 'golden', motion: ['kenBurnsIn', 'popLoop', 'zoomInSlow'], motionRate: 0.5, text: ['slideUp', 'zoom', 'none'], font: 'Poppins', themes: ['sale', 'geometric', 'marble'], intro: 'overlay', end: ['Shop now', 'Link in bio →'] },
+  documentary: { name: 'Documentary', emoji: '🎞', desc: 'Calm pacing, interviews kept whole, B-roll cutaways, natural grade, lower-third titles', base: 'cinematic', opts: { dur: 90, letterbox: false }, shot: [3.5, 8], trans: ['dissolve', 'dipBlack'], rate: 0.25, transD: 0.8, look: 'bleach', vignette: 15, motion: ['kenBurnsIn', 'zoomInSlow', 'panRight'], motionRate: 0.45, text: ['fade', 'fade', 'none'], font: 'Merriweather', themes: ['storm', 'ocean', 'gold'], intro: 'overlay', end: ['Thank you', ''] },
+  podcast: { name: 'Podcast / Interview', emoji: '🎙', desc: 'Long takes, silences removed, captions, gentle zooms on the speaker, clean audio', base: 'tutorial', opts: { captions: true }, shot: [5, 12], trans: [], rate: 0, transD: 0.3, look: null, motion: ['zoomInSlow'], motionRate: 0.15, punchIn: true, text: ['fade', 'fade', 'none'], font: 'Inter', themes: ['geometric', 'galaxy'], intro: 'overlay', end: ['Thanks for listening', 'Subscribe for more'] },
+  corporate: { name: 'Corporate', emoji: '🏢', desc: 'Clean and steady, smooth slides, neutral bright grade, logo end card', base: 'promo', opts: { aspect: '16:9', cta: null }, shot: [2, 4], trans: ['slideLeft', 'pushLeft', 'dissolve'], rate: 0.45, transD: 0.5, look: null, motion: ['kenBurnsIn', 'zoomInSlow'], motionRate: 0.4, text: ['slideUp', 'fade', 'none'], font: 'Inter', themes: ['geometric', 'ocean'], intro: 'overlay', end: ['Thank you', 'www.yourcompany.com'] },
+  youtube: { name: 'YouTube', emoji: '▶️', desc: 'Strong hook, jump cuts, punch-ins, captions, B-roll, subscribe end screen', base: 'tutorial', opts: { captions: true, aspect: '16:9' }, shot: [1.5, 3.5], trans: ['whipPan', 'zoomIn', 'slideLeft', 'flash'], rate: 0.25, transD: 0.3, look: 'vivid', punch: 5, motion: ['breathe', 'popLoop'], motionRate: 0.25, punchIn: true, text: ['pop', 'zoom', 'popIn'], font: 'Montserrat', themes: 'Modern & fun', intro: 'overlay', end: ['Thanks for watching!', 'Subscribe for more ▶'] },
   music: { name: 'Music video', emoji: '🎵', desc: 'Every cut on the beat, rhythm zooms, RGB and glow, neon look', base: 'montage', shot: [0.5, 1.6], trans: ['flash', 'rgbSplit', 'zoomBlur', 'glitch', 'spin'], rate: 0.35, transD: 0.2, look: 'cyber', punch: 8, motion: ['popLoop', 'tiltLoop', 'figure8'], motionRate: 0.4, text: ['glitch', 'flash', 'flicker'], font: 'Monoton', themes: ['synthwave', 'party', 'galaxy'], intro: 'overlay', end: ['', ''] },
 };
 /** Words in a request that name a style. */
 export const STYLE_WORDS = [
   [/christmas|xmas|pasko|noel|holiday season|santa/, 'christmas'], [/new ?year|countdown|bagong taon/, 'newyear'], [/wedding|kasal|bride|groom|engagement|prenup/, 'wedding'],
   [/birthday|bday|kaarawan|party/, 'birthday'], [/travel|trip|vacation|bakasyon|tour|beach|adventure/, 'travel'], [/memor|slideshow|photos?|tribute|throwback|anniversary/, 'memories'],
-  [/cinematic|film|movie|documentary|epic/, 'cinematic'], [/vlog|day in (my|the) life|talking/, 'vlog'], [/tik ?tok|reels?|shorts?|vertical|viral/, 'tiktok'],
+  [/documentar|\bdocu\b|mini doc|interview film/, 'documentary'], [/podcast|interview|talk show|conversation/, 'podcast'], [/corporate|company|business video|explainer|presentation|training|onboarding/, 'corporate'], [/youtube|\byt\b|youtuber/, 'youtube'],
+  [/cinematic|film|movie|epic/, 'cinematic'], [/vlog|day in (my|the) life|talking/, 'vlog'], [/tik ?tok|reels?|shorts?|vertical|viral/, 'tiktok'],
   [/hype|sport|gaming|game|basketball|football|highlight/, 'hype'], [/music video|beat|dance|edm|song/, 'music'], [/promo|product|ad\b|advert|sale|shop|business|brand/, 'promo'],
 ];
 export const styleFromText = (t) => (STYLE_WORDS.find(([re]) => re.test(t)) || [])[1] || null;
@@ -224,7 +229,10 @@ export function defaultSkills(styleKey) {
   const on = new Set(['pace', 'transitions', 'punchIn', 'kenBurns', 'motion', 'grade', 'intro', 'endCard', 'textPolish', 'audioPolish', 'introOutro', 'beatCuts', 'duck']);
   if (st.ramps) on.add('ramps'); if (st.decor) on.add('decor');
   if (['tiktok', 'hype', 'music', 'birthday', 'newyear', 'promo'].includes(styleKey)) on.add('sfx');
-  if (['vlog', 'tiktok'].includes(styleKey)) on.add('captions');
+  if (['vlog', 'tiktok', 'podcast', 'youtube'].includes(styleKey)) on.add('captions');
+  if (styleKey === 'youtube') on.add('sfx');
+  if (['documentary', 'podcast', 'corporate'].includes(styleKey)) on.delete('beatCuts');
+  if (styleKey === 'podcast') { on.delete('transitions'); on.delete('kenBurns'); }
   if (styleKey === 'music') on.delete('endCard');
   return on;
 }

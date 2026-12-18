@@ -6,7 +6,14 @@ import { importFile, runtime, mediaEvents, ensureRuntime, reconnectMedia, setUse
 import { makeProxy } from '../engine/longmedia.js';
 import * as ops from '../core/ops.js';
 import { toast, contextMenu, promptDlg, confirmDlg } from './common.js';
-import { filesFromDrop, hasFiles } from './dropFiles.js';
+import { filesFromDrop, hasFiles, dirOf, filesFromDirectory, filesFromInput } from './dropFiles.js';
+import { ensureBinPath, descendants, childrenOf, binPath, removeBin, sortIntoFolders, SORT_FOLDERS } from '../core/bins.js';
+import { roleOf } from '../ai/mediaReport.js';
+
+const AUTOSORT_KEY = 'fc-autosort';
+export const autoSortOn = () => localStorage.getItem(AUTOSORT_KEY) === '1';
+export const fmtSize = (b) => (!(b > 0) ? '' : b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
+const reportRole = (a) => { const it = store.project.mediaReport?.items.find((x) => x.id === a.id); return it?.role || roleOf(a, a.videoAnalysis, a.audioAnalysis); };
 
 let grid, folderRow, filter = 'all', query = '', folder = 'all', fileInput;
 
@@ -29,7 +36,8 @@ export async function importFiles(files, { autoPlace = false, reuse = false } = 
       toast(`Importing ${f.name}…`);
       const a = await importFile(f, { handle: f._handle || null, meta: { srcKey: srcKey(f) }, onProgress: f.size > 200e6 ? (x) => toast(`Storing ${f.name} ${Math.round(x * 100)}%`) : undefined });
       if (a.kind === 'video') { await (await import('../engine/colorProbe.js')).probeAssetColor(a).catch((e) => console.warn('colour probe', e)); if (a.colorFix) toast(`${a.name}: ${a.color.label || 'HDR'} video. It will be converted to normal colour on the timeline (Inspector › Source color)`, 'info', 6000); }
-      store.commit(`Import ${a.name}`, (p) => (p.assets[a.id] = a));
+      // a file from a folder keeps its folders ("Trip/Day 1"); loose files are sorted by kind when Auto-sort is on
+      store.commit(`Import ${a.name}`, (p) => { p.assets[a.id] = a; const d = dirOf(f); if (d) a.bin = ensureBinPath(p, d); else if (autoSortOn() && SORT_FOLDERS[reportRole(a)]) a.bin = ensureBinPath(p, SORT_FOLDERS[reportRole(a)]); });
       ids.push(a.id);
     } catch (e) {
       console.error(e);
@@ -85,7 +93,12 @@ export function initMediaBin(el) {
   const search = h('input', { type: 'search', placeholder: '🔎 Search media, subclips, words spoken…', title: 'Matches names; with 3+ letters also words in transcribed clips' });
   search.addEventListener('input', () => { query = search.value; render(); });
   search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { search.value = ''; query = ''; render(); } });
-  const tools = h('div.bin-tools', search,
+  const sortBtn = h('button.btn.small', { title: 'Sort media into folders: videos, B-roll, music, voice-over, sound effects, photos, logos', onclick: (e) => contextMenu(e.clientX, e.clientY, [
+    { label: '🗂 Sort into folders now', action: () => sortMedia() },
+    { label: '🗂 Re-sort everything (also media already in folders)', action: () => sortMedia({ all: true }) },
+    { label: `${autoSortOn() ? '☑' : '☐'} Sort new imports automatically`, action: () => { localStorage.setItem(AUTOSORT_KEY, autoSortOn() ? '0' : '1'); toast(autoSortOn() ? 'New imports go into folders by kind' : 'Auto-sort off'); } },
+  ]) }, '🗂');
+  const tools = h('div.bin-tools', search, h('button.btn.small', { title: 'Import a whole folder (its subfolders become folders here)', onclick: () => importFolder() }, '📁+'), sortBtn,
     AI_SEARCH_READY && h('button.btn.small', { title: 'Describe a shot (“dog on a beach”) and AI finds it in your footage', onclick: () => import('./aiPro.js').then((m) => m.searchDialog(query)) }, '✨ Find shot'));
   folderRow = h('div.bin-folders');
   grid = h('div.bin-grid');
@@ -112,6 +125,12 @@ export function initMediaBin(el) {
   store.on('project', () => render());
   mediaEvents.on('updated', () => render());
   document.addEventListener('fc:import', () => openImportDialog());
+  document.addEventListener('fc:import-folder', () => importFolder());
+  // the AI Agent's report links here: show the file
+  document.addEventListener('fc:reveal-asset', (e) => {
+    folder = 'all'; filter = 'all'; query = ''; search.value = ''; [...filters.querySelectorAll('.btn')].slice(0, 4).forEach((b, i) => b.classList.toggle('on', i === 0)); render(); document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'media' }));
+    requestAnimationFrame(() => requestAnimationFrame(() => { const c = grid.querySelector(`[data-asset="${CSS.escape(String(e.detail))}"]`); if (c) { c.scrollIntoView({ block: 'nearest' }); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1200); } }));
+  });
   render();
 }
 
@@ -122,7 +141,8 @@ function render() {
     renderQueued = false;
     const p = store.project, q = query.trim().toLowerCase();
     if (folder !== 'all' && folder !== '_fav' && !(p.bins || []).some((b) => b.id === folder)) folder = 'all';
-    const inFolder = (x) => folder === 'all' || (folder === '_fav' ? !!x.fav : x.bin === folder);
+    const inside = folder === 'all' || folder === '_fav' ? null : descendants(p.bins, folder); // a folder shows what is in its subfolders too
+    const inFolder = (x) => folder === 'all' || (folder === '_fav' ? !!x.fav : inside.has(x.bin));
     const match = (name) => !q || name.toLowerCase().includes(q);
     const assets = Object.values(p.assets).filter((a) => !a.internal && (filter === 'all' || a.kind === filter) && inFolder(a) && (match(a.name) || (q.length > 2 && (a.transcript || []).some((w) => w.text?.toLowerCase().includes(q))))).sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (a.createdAt || 0) - (b.createdAt || 0));
     const subs = (p.subclips || []).filter((s) => { const a = p.assets[s.assetId]; return a && (filter === 'all' || a.kind === filter) && inFolder(s) && match(s.name + ' ' + a.name); });
@@ -143,20 +163,46 @@ function renderFolders() {
       el.addEventListener('dragleave', () => el.classList.remove('over'));
       el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('over'); const sid = e.dataTransfer.getData('fc/subclip'), aid = e.dataTransfer.getData('fc/asset'); moveTo(sid ? { sub: sid } : { asset: aid }, id); });
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); contextMenu(e.clientX, e.clientY, [
+        { label: '📁 New folder inside…', action: () => newFolder(id) },
         { label: 'Rename folder…', action: async () => { const n = await promptDlg('Folder name', bins.find((b) => b.id === id)?.name); if (n) store.commit('Rename folder', (pp) => { const b = pp.bins.find((x) => x.id === id); if (b) b.name = n; }); } },
-        { label: 'Delete folder (keeps the media)', action: () => store.commit('Delete folder', (pp) => { pp.bins = pp.bins.filter((b) => b.id !== id); for (const a of Object.values(pp.assets)) if (a.bin === id) delete a.bin; for (const s of pp.subclips || []) if (s.bin === id) delete s.bin; }) },
+        { label: 'Delete folder (keeps the media)', action: () => store.commit('Delete folder', (pp) => removeBin(pp, id)) },
       ]); });
     }
     return el;
   };
+  const count = (id) => { const d = descendants(bins, id); return Object.values(p.assets).filter((a) => d.has(a.bin) && !a.internal).length + (p.subclips || []).filter((s) => d.has(s.bin)).length; };
+  const folderChip = (b, prefix = '📁') => chip(b.id, `${prefix === '📁' && /^\p{Extended_Pictographic}/u.test(b.name) ? '' : prefix + ' '}${b.name} (${count(b.id)})${childrenOf(bins, b.id).length ? ' ›' : ''}`, 'Drop media here · right-click for a folder inside, rename or delete');
+  const cur = bins.find((b) => b.id === folder), chain = [];
+  for (let b = cur, n = 0; b && n < 32; b = b.parent ? bins.find((x) => x.id === b.parent) : null, n++) chain.unshift(b);
   folderRow.append(chip('all', 'All media', 'Everything'), chip('_fav', '★ Favorites', 'Starred media and subclips'),
-    ...bins.map((b) => chip(b.id, `📁 ${b.name} (${Object.values(p.assets).filter((a) => a.bin === b.id && !a.internal).length + (p.subclips || []).filter((s) => s.bin === b.id).length})`, 'Drop media here · right-click to rename or delete')),
-    h('span.bin-folder', { title: 'New folder', onclick: newFolder }, '+ Folder'));
+    ...childrenOf(bins, null).map((b) => folderChip(b)),
+    h('span.bin-folder', { title: cur ? `New folder inside “${cur.name}”` : 'New folder', onclick: () => newFolder(cur?.id || null) }, cur ? '+ Subfolder' : '+ Folder'));
+  if (chain.length) {
+    // inside a folder: where you are, and the folders in it
+    folderRow.append(h('div.bin-path', h('span.faint', '📂 '), ...chain.flatMap((b, i) => [i ? h('span.faint', ' › ') : null, h('a', { onclick: () => { folder = b.id; render(); } }, b.name)]),
+      ...childrenOf(bins, cur.id).map((b) => folderChip(b, '↳'))));
+  }
 }
-async function newFolder() {
-  const n = await promptDlg('New folder', `Folder ${(store.project.bins || []).length + 1}`); if (!n) return null;
-  const id = uid('bin'); store.commit('New folder', (p) => { (p.bins ||= []).push({ id, name: n }); });
+async function newFolder(parent = null) {
+  const n = await promptDlg(parent ? 'New folder inside' : 'New folder', `Folder ${(store.project.bins || []).length + 1}`); if (!n) return null;
+  const id = uid('bin'); store.commit('New folder', (p) => { (p.bins ||= []).push(parent ? { id, name: n, parent } : { id, name: n }); });
+  folder = id; render();
   return id;
+}
+/** Import a whole folder (its subfolders become folders in Media). */
+export async function importFolder() {
+  try {
+    if (window.showDirectoryPicker) { const d = await window.showDirectoryPicker({ mode: 'read' }); const files = await filesFromDirectory(d); if (!files.length) { toast('No videos, photos or audio in that folder', 'warn'); return; } await importFiles(files, { autoPlace: true }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  const inp = h('input', { type: 'file', webkitdirectory: true, multiple: true, style: { display: 'none' }, onchange: async () => { const files = filesFromInput(inp.files); inp.remove(); if (files.length) await importFiles(files, { autoPlace: true }); else toast('No videos, photos or audio in that folder', 'warn'); } });
+  inp.setAttribute('webkitdirectory', ''); document.body.appendChild(inp); inp.click();
+}
+/** Sort media into folders by what it is (uses the AI analysis when there is one). */
+export async function sortMedia({ analyse = true, all = false } = {}) {
+  if (analyse) { toast('Reading your media to sort it…'); try { await (await import('../ai/copilot.js')).ensureReport(); } catch (e) { console.warn(e); } }
+  let n = 0; store.commit('Sort media into folders', (p) => { n = sortIntoFolders(p, reportRole, { all }); });
+  toast(n ? `Sorted ${n} file(s) into folders` : 'Everything is already in a folder', n ? 'ok' : '');
+  return n;
 }
 function moveTo(what, binId) {
   store.commit('Move to folder', (p) => {
@@ -166,7 +212,7 @@ function moveTo(what, binId) {
 }
 const toggleFav = (what) => store.commit('Favorite', (p) => { const o = what.sub ? (p.subclips || []).find((s) => s.id === what.sub) : p.assets[what.asset]; if (o) o.fav = !o.fav; });
 const folderItems = (what, cur) => [
-  ...(store.project.bins || []).map((b) => ({ label: `${cur === b.id ? '● ' : '📁 '}Move to “${b.name}”`, action: () => moveTo(what, b.id) })),
+  ...(store.project.bins || []).map((b) => ({ label: `${cur === b.id ? '● ' : '📁 '}Move to “${binPath(store.project.bins, b.id).join(' › ')}”`, action: () => moveTo(what, b.id) })),
   cur ? { label: 'Remove from folder', action: () => moveTo(what, null) } : null,
   { label: '📁 New folder with this…', action: async () => { const id = await newFolder(); if (id) moveTo(what, id); } },
 ];
@@ -218,9 +264,10 @@ function card(a) {
   if (r?.poster) { const c = r.poster; const img = document.createElement('canvas'); img.width = c.width; img.height = c.height; img.getContext('2d').drawImage(c, 0, 0); th.appendChild(img); }
   else if (a.kind === 'audio' && r?.peaks) th.appendChild(waveThumb(r.peaks));
   else if (r?.missing) th.textContent = '⚠';
-  const el = h('div.asset', { draggable: true, title: `${a.name}\n${a.width ? a.width + '×' + a.height : ''} ${a.kind}` },
+  const el = h('div.asset', { draggable: true, 'data-asset': a.id, title: `${a.name}\n${a.width ? a.width + '×' + a.height : ''} ${a.kind}${a.size ? ` · ${fmtSize(a.size)}` : ''}${a.bin ? `\n📁 ${binPath(store.project.bins, a.bin).join(' › ')}` : ''}` },
     th, h('span.badge', { video: '🎬', image: '🖼', audio: '🎵' }[a.kind]), a.fav ? h('span.fav', '★') : null,
     isFinite(a.duration) && a.duration ? h('span.dur', fmtSec(a.duration)) : null,
+    a.size ? h('span.size', fmtSize(a.size)) : null,
     h('span.flags', r?.missing ? h('b.off', { title: 'Offline — right-click → Reconnect / Relink' }, 'OFFLINE') : null, a.linked ? h('i', { title: 'Linked to the file on disk (not copied)' }, '🔗') : null, a.large ? h('i', { title: 'Long recording — streamed in segments' }, '📼') : null, a.proxyId ? h('i', { title: 'Has an edit proxy' }, 'P') : null, a.highlights?.length ? h('i', { title: `${a.highlights.length} highlights` }, '🎮') : null),
     h('button.ibtn.more', { onclick: (e) => { e.stopPropagation(); menu(e, a); } }, '⋯'),
     h('button.ibtn.add-tl', { title: 'Add to the end of the timeline', onclick: (e) => { e.stopPropagation(); addToTimeline(a); toast(`Added “${a.name}” to the timeline`, 'ok', 1800); } }, '+'),

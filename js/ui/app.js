@@ -27,6 +27,7 @@ import { initGraph } from './graph.js';
 import { initMixer } from './mixer.js';
 import { initAIPanel } from './aiPanel.js';
 import { initAIEditorPanel } from './aiEditorPanel.js';
+import { initAgentPanel } from './agentPanel.js';
 import { initLibrary } from './library.js';
 import { openTextPicker, insertText } from './textPicker.js';
 import { openThemePicker } from './themePicker.js';
@@ -143,18 +144,20 @@ function buildTopbar() {
       { label: 'New project…', act: 'newProject', action: newProjectDlg },
       { label: 'Projects…', act: 'open', action: openProjects },
       { label: 'New from a template…', action: () => import('./designPicker.js').then((m) => m.openTemplatesPicker()) },
+      { label: '🤖 Auto-edit a folder with the AI team…', action: () => import('./agentStudio.js').then((m) => m.openFolderAutoEdit()) },
       { label: 'New timeline…', pro: true, action: () => import('./timeline.js').then((m) => m.newTimelineDlg()) },
       { label: 'Save', act: 'save', action: () => saveAll() },
       '-', { label: () => (canPickFiles() ? 'Save to PC…' : 'Download project file…'), action: () => saveToPC() },
       { label: 'Save to PC as…', action: () => saveToPC({ as: true }) },
       { label: 'Open from PC…', action: () => openFromPC() },
       { label: 'Stop saving this project to its PC file', action: () => unlinkPC(), pro: true },
-      '-', { label: 'Import media…', act: 'import', action: openImportDialog },
+      '-', { label: 'Import media…', act: 'import', action: openImportDialog }, { label: '📁 Import a folder (keeps its folders)…', action: () => import('./mediaBin.js').then((m) => m.importFolder()) },
       { label: 'Load demo media', action: loadDemo },
       '-', { label: 'Brand kit…', action: brandKitDialog },
       { label: 'Apply brand kit to this project', action: () => applyBrandKit() },
       { label: 'Thumbnail maker…', action: () => openThumbnailMaker() },
       '-', { label: 'Export video / image…', act: 'export', action: () => exportDialog() },
+      { label: '📱 Versions for every platform (YouTube, Shorts, TikTok, Reels…)…', action: () => import('./platforms.js').then((m) => m.openPlatforms()) },
       { label: 'Export GIF / image sequence…', action: () => exportDialog('gif') },
       { label: 'Export audio only (WAV / M4A)…', action: () => exportDialog('audio') },
       { label: 'Export timeline for Premiere / Resolve / FCP…', action: () => exportDialog('xml'), pro: true },
@@ -173,6 +176,7 @@ function buildTopbar() {
       { label: 'Detach audio', act: 'detach', action: () => toast(ops.detachAudio() ? 'Audio detached' : 'Select a video clip with audio') },
       '-', { label: 'Frames, grids & mockups…', action: () => import('./designPicker.js').then((m) => m.openFramesPicker()) },
       { label: '✏ Draw on the picture', action: () => import('./drawTool.js').then((m) => m.openDraw()) },
+      { label: '📊 Add an animated chart…', action: () => import('./chartDialog.js').then((m) => m.openChartDialog()) },
       { label: '🎬 Create an Animation (record a path)…', action: () => onClip((c) => import('./viewer.js').then((m) => m.armMotionRecord(c.id))) },
       { label: '✨ Magic Write…', action: () => import('./canvaTools.js').then((m) => m.openMagicWrite()) },
       { label: 'Scenes view (storyboard)', action: () => import('./storyboard.js').then((m) => m.toggleStoryboard()) },
@@ -237,6 +241,7 @@ function buildTopbar() {
     ]),
     menu('Help', [
       { label: 'Take the tour', action: () => import('./tour.js').then((m) => m.startTour()) },
+      { label: "✨ What's new", action: () => import('./whatsNew.js').then((m) => m.openWhatsNew()) },
       { label: 'Keyboard shortcuts (Premiere / Resolve / FCP keys)…', act: 'help', action: shortcutsDialog },
       { label: 'Search every command…', key: 'Ctrl+J', action: () => openCommandBar(), noSearch: true },
       '-', { label: 'Device check…', action: deviceDialog }, { label: 'Check for updates…', action: () => checkForUpdates(true) }, { label: 'About FluxCut', action: aboutDialog },
@@ -278,12 +283,12 @@ function buildLeft() {
   const left = document.getElementById('left');
   const tabs = h('div.tabs.left-tabs');
   const bodies = {};
-  for (const [k, label] of [['media', 'Media'], ['aieditor', '🤖 AI Editor'], ['ai', '✨ AI'], ['director', '🎬 Director'], ['highlights', '🎮 Highlights'], ['tutorial', '🎓 Tutorial'], ['review', '💬 Review'], ['library', 'Library']]) {
+  for (const [k, label] of [['media', 'Media'], ['agent', '🧠 AI Agent'], ['aieditor', '🤖 AI Editor'], ['ai', '✨ AI'], ['director', '🎬 Director'], ['highlights', '🎮 Highlights'], ['tutorial', '🎓 Tutorial'], ['review', '💬 Review'], ['library', 'Library']]) {
     leftTabs[k] = h('button', { onclick: () => showLeft(k) }, label); tabs.appendChild(leftTabs[k]);
     bodies[k] = h('div.tab-body.hidden', { style: { display: 'flex', flexDirection: 'column' } });
   }
   left.append(tabs, ...Object.values(bodies));
-  initMediaBin(bodies.media); initAIEditorPanel(bodies.aieditor); initAIPanel(bodies.ai); initDirectorPanel(bodies.director); initHighlightsPanel(bodies.highlights); initTutorialPanel(bodies.tutorial); initReviewPanel(bodies.review); initLibrary(bodies.library);
+  initMediaBin(bodies.media); initAgentPanel(bodies.agent); initAIEditorPanel(bodies.aieditor); initAIPanel(bodies.ai); initDirectorPanel(bodies.director); initHighlightsPanel(bodies.highlights); initTutorialPanel(bodies.tutorial); initReviewPanel(bodies.review); initLibrary(bodies.library);
   leftTabs._bodies = bodies;
   showLeft('media');
 }
@@ -408,6 +413,7 @@ async function initPersistence() {
     initPrefs({ returning });
     initGPU().catch((e) => console.warn('WebGPU start failed', e));
     if (!returning) import('./tour.js').then((m) => { if (!m.tourDone()) setTimeout(() => m.startTour(), 1200); });
+    import('./whatsNew.js').then((m) => m.maybeShowWhatsNew(returning)); // once after each update
     const crashed = uncleanExit();
     if (p) { await openProject(p, true); toast(crashed ? `FluxCut didn’t close normally last time — “${p.name}” was restored from its last autosave (${new Date(p.updatedAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})` : `Restored “${p.name}”`, crashed ? 'ok' : undefined, crashed ? 9000 : undefined); }
     else saveEl.textContent = 'new project';
@@ -493,6 +499,8 @@ function aboutDialog() {
   modal('About FluxCut Studio', h('div', h('p', 'A hybrid AI + manual non-linear editor and photo studio that runs entirely in your browser. Media never leaves your machine; the built-in AI runs on your device: algorithms work instantly, and free models (Whisper, Kokoro voice, Opus-MT / M2M100 translation, MODNet, Tesseract) download once and then work offline. No account or subscription.'),
     h('p', h('b', 'Created by: Jan Armel J. Ajeno')),
     h('p.small', h('b', `FluxCut Studio ${APP_VERSION} "${RELEASE_NAME}"`), ` · build: ${fmtVersion(currentVersion())}`),
+    h('p.small.muted', 'New in 2.6: 🤖 AI team. Give it a folder of videos, photos and music and five AI agents edit it while you watch their cursors work; every step is a real edit, and you can undo the whole thing in one click.'),
+    h('p.small.muted', 'New in 2.5: 📊 animated charts, motion paths you can edit on the picture, a tidier clip toolbar (More ⋯), the new tools in Tagalog and Spanish, an updated tour and Help › What\'s new.'),
     h('p.small.muted', 'New in 2.4: faster rendering. Exports keep full speed in a background tab (they used to slow down about 12×), the next frame is decoded while the current one is encoded, progress shows fps, × real time and time left; photos with Magic Enhance or other still effects are processed once instead of every frame, and in-frame denoise runs on the graphics card.'),
     h('p.small.muted', 'New in 2.3: 🎬 Create an Animation (drag a layer while the video plays to record its path), ✏ Draw (pen, marker, highlighter, draw-on), ✨ Magic Write, 🌐 Translate the whole design, and device mockups (phone, tablet, laptop, TV, browser).'),
     h('p.small.muted', 'New in 2.2: 📐 Frames & grids (photos and videos inside shapes, collages, split screens; drop media straight onto a frame), smart alignment guides when dragging on the picture, 🎞 Scenes (storyboard cards: reorder, duplicate, delete whole scenes) and 🧩 Templates.'),

@@ -72,40 +72,39 @@ function render() {
   const pic = c.type === 'video' || c.type === 'image' || c.type === 'multicam';
   const items = [h('span.ctb-name', { title: c.name }, sel.length > 1 ? `${sel.length} clips` : c.name), sep()];
 
+  // everyday tools stay on the bar; the rest live in More ⋯ (v2.5), so the bar fits a normal viewer
   const split = iconBtn('scissors', 'Split at the playhead (Ctrl+K)', () => ops.splitAt(store.ui.time, false), 'Split');
-  const tS = iconBtn('trimStart', 'Trim the start to the playhead and close the gap (Q)', () => { if (!ops.trimToPlayhead('start')) toast('Put the playhead inside a clip first'); });
-  const tE = iconBtn('trimEnd', 'Trim the end to the playhead and close the gap (W)', () => { if (!ops.trimToPlayhead('end')) toast('Put the playhead inside a clip first'); });
-  splitBtns = [split, tS, tE];
-  items.push(split, tS, tE);
-  if (c.frame || c.type === 'video' || c.type === 'image') {
-    const b = popBtn('frame', 'frame', c.frame?.placeholder ? 'Fill this frame with a photo or video' : 'Frame: put the picture in a shape, zoom or slide it inside', c.frame?.placeholder ? 'Fill' : 'Frame', framePop);
-    if (c.frame) b.classList.add(c.frame.placeholder ? 'magic' : 'on'); items.push(sep(), b);
-  }
-  if ((c.type === 'video' || c.type === 'image') && p.assets[c.assetId]) {
+  splitBtns = [split];
+  items.push(split);
+  builders.frame = framePop; builders['3d'] = pop3d;
+  if (c.frame?.placeholder) { const b = popBtn('frame', 'frame', 'Fill this frame with a photo or video', 'Fill', framePop); b.classList.add('magic'); items.push(sep(), b); }
+  else if ((c.type === 'video' || c.type === 'image') && p.assets[c.assetId]) {
     const b = popBtn('enhance', 'sparkle', 'Magic Enhance: fix light, noise and blur in one click', c.magic ? 'Enhanced' : 'Enhance', enhancePop);
     b.classList.add(c.magic ? 'on' : 'magic'); items.push(sep(), b);
   }
-
   if (sound.length) {
     const s0 = sound[0], db = val(s0.props.volume, clamp(t - s0.start, 0, s0.duration));
     items.push(sep(), popBtn('volume', s0.audio.muted ? 'mute' : 'volume', 'Volume, mute and fades', s0.audio.muted ? 'Muted' : fmtDb(db), volumePop));
   }
   if (c.type === 'video' || c.type === 'audio') items.push(popBtn('speed', 'speed', 'Speed', `${Math.round(val(c.props.speed, 0) * 100) / 100}×`, speedPop));
-  if (pic) {
-    const b = iconBtn('zoomIn', c.punch ? 'Punch out: back to the original size' : 'Punch in: zoom to 115 % (jump-cut zoom)', () => ops.punchIn(), c.punch ? 'Punched' : 'Punch in');
-    if (c.punch) b.classList.add('on');
-    items.push(b);
-  }
-  if (visual) { const b = popBtn('3d', 'cube', '3D: tilt, turn and depth', '3D', pop3d); if (has3D(c)) b.classList.add('on'); items.push(b); }
   if (visual) { const b = popBtn('animate', 'play', 'Animate: record a path by dragging, or pick an entrance / exit / loop', 'Animate', animatePop); if (c.props.x.k.length || c.props.y.k.length || c.effects.some((f) => f.type === 'animIn' || f.type === 'animOut' || f.type === 'combo')) b.classList.add('on'); items.push(b); }
   if (c.type === 'text') items.push(iconBtn('sparkle', 'Magic Write: let AI write or rewrite this text', () => import('./canvaTools.js').then((m) => m.openMagicWrite()), 'Write'));
   if (c.type === 'shape' && c.shape?.kind === 'drawing') items.push(iconBtn('frame', 'Draw more on this drawing', () => import('./drawTool.js').then((m) => m.openDraw()), '✏ Draw'));
-  if (c.transitionIn) items.push(iconBtn('transition', `Put this transition (${c.transitionIn.type}) on every cut, or on the other selected clips`, () => {
-    const n = ops.transitionToAll(); toast(n > 0 ? `Transition added to ${n} cut${n === 1 ? '' : 's'}` : 'No other cuts found', n > 0 ? 'ok' : '');
-  }, 'To all'));
-  if (c.type === 'video' && !c.audio.detached && p.assets[c.assetId]?.hasAudio) items.push(iconBtn('unlink', 'Detach audio onto its own track (Ctrl+Shift+D)', () => toast(ops.detachAudio() ? 'Audio detached' : 'This clip has no sound')));
-  items.push(sep(),
-    iconBtn('copy', 'Duplicate (Ctrl+D)', () => ops.duplicate()),
+  if (c.type === 'shape' && c.shape?.kind === 'chart') items.push(iconBtn('chart', 'Edit the chart: type, numbers, colours', () => import('./chartDialog.js').then((m) => m.openChartDialog(c.id)), 'Edit chart'));
+  // More ⋯
+  const more = [
+    { ic: 'trimStart', label: 'Trim start to playhead', kbd: 'Q', run: () => { if (!ops.trimToPlayhead('start')) toast('Put the playhead inside a clip first'); } },
+    { ic: 'trimEnd', label: 'Trim end to playhead', kbd: 'W', run: () => { if (!ops.trimToPlayhead('end')) toast('Put the playhead inside a clip first'); } },
+  ];
+  if (c.frame || c.type === 'video' || c.type === 'image') more.push({ ic: 'frame', label: c.frame?.device ? 'Frame & mockup…' : 'Frame, shape & mockup…', pop: 'frame', on: !!c.frame && !c.frame.placeholder });
+  if (visual) more.push({ ic: 'cube', label: '3D…', pop: '3d', on: has3D(c) });
+  if (pic) more.push({ ic: 'zoomIn', label: c.punch ? 'Punch out' : 'Punch in (115 %)', kbd: 'Alt+Z', run: () => ops.punchIn(), on: !!c.punch });
+  if (c.transitionIn) more.push({ ic: 'transition', label: `Put this transition on every cut`, run: () => { const n = ops.transitionToAll(); toast(n > 0 ? `Transition added to ${n} cut${n === 1 ? '' : 's'}` : 'No other cuts found', n > 0 ? 'ok' : ''); } });
+  if (c.type === 'video' && !c.audio.detached && p.assets[c.assetId]?.hasAudio) more.push({ ic: 'unlink', label: 'Detach audio', kbd: 'Ctrl+Shift+D', run: () => toast(ops.detachAudio() ? 'Audio detached' : 'This clip has no sound') });
+  more.push({ ic: 'copy', label: 'Duplicate', kbd: 'Ctrl+D', run: () => ops.duplicate() });
+  const mb = popBtn('more', 'more', 'More tools: trim to playhead, frame & mockup, 3D, punch in, detach audio, duplicate', 'More', () => morePop(more));
+  if (more.some((m) => m.on)) mb.classList.add('dot');
+  items.push(sep(), mb,
     iconBtn('trash', 'Delete (Del). Shift+click: ripple delete (close the gap)', (e) => ops.deleteSelected(e.shiftKey)),
     iconBtn('close', 'Deselect (Esc)', () => store.clearSelection()));
   bar.replaceChildren(...items);
@@ -127,7 +126,8 @@ function popBtn(key, ic, title, label, build) {
 }
 function openPop(key) {
   closePop();
-  const btn = bar.querySelector(`[data-pop="${key}"]`); if (!btn || !builders[key]) return;
+  // tools from More ⋯ open under the More button
+  const btn = bar.querySelector(`[data-pop="${key}"]`) || bar.querySelector('[data-pop="more"]'); if (!btn || !builders[key]) return;
   const c = store.primaryClip; if (!c) return;
   popKey = key; btn.classList.add('open');
   // the popover lives on the stage (not inside the bar), so a scrolling bar on phones can't clip it
@@ -238,6 +238,12 @@ function animatePop(c) {
     row('Loop', 'combo', [['breathe', 'Breathe'], ['hover', 'Drift'], ['wobble', 'Wiggle'], ['heartbeat', 'Pulse'], ['spinLoop', 'Rotate'], ['float3d', '3D float']]),
     h('div.ctb-hint', 'Shift while recording keeps the path straight. All moves and timings show as keyframes you can edit.'),
   ];
+}
+
+/** More ⋯: the less frequent tools as a menu (items with pop open their own popover). */
+function morePop(items) {
+  return h('div.ctb-menu', { role: 'menu' }, items.map((m) => h('button.ctb-mi' + (m.on ? '.on' : ''), { role: 'menuitem', onclick: () => { if (m.pop) openPop(m.pop); else { closePop(); m.run(); } } },
+    icon(m.ic), h('span', m.label), m.kbd ? h('kbd', m.kbd) : m.pop ? h('i.ctb-caret.r') : null)));
 }
 
 function speedPop(c) {

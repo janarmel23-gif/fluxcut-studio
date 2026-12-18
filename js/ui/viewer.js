@@ -14,7 +14,8 @@ import { withoutEffects } from '../core/clipExtras.js';
 import { selectEl, toast } from './common.js';
 import { bindPreviewScale, reportFrame, markPreviewManual } from './deviceCheck.js';
 import { initClipToolbar, toolbarSpace } from './clipToolbar.js';
-import { applyMotion, straighten } from '../core/motionPath.js';
+import { t as tr } from '../core/i18n.js';
+import { applyMotion, straighten, pathKeyTimes, movePathKey, removePathKey, samplePath } from '../core/motionPath.js';
 
 let stage, out, ovl, octx, tcEl, durEl, playBtn, shuttleEl, emptyEl, zoomSel;
 let pan = { x: 0, y: 0 }, disp = { s: 1, ox: 0, oy: 0 }, gizmoDrag = null;
@@ -41,6 +42,7 @@ export function initViewer(el) {
       h('button.btn', { onclick: () => document.dispatchEvent(new CustomEvent('fc:add-text')) }, '𝐓 Add text'),
       h('button.btn', { onclick: () => document.dispatchEvent(new CustomEvent('fc:demo')) }, '✨ Load demo media'),
       h('button.btn', { title: 'Ready-made edits with frames and titles to replace', onclick: () => import('./designPicker.js').then((m) => m.openTemplatesPicker()) }, '🧩 Start from a template'),
+      h('button.btn.ai', { title: 'Give the AI team a folder of videos, photos and music: watch them edit it', onclick: () => import('./agentStudio.js').then((m) => m.openFolderAutoEdit()) }, '📁 Auto-edit a folder'),
       h('button.btn.ai', { onclick: () => document.dispatchEvent(new CustomEvent('fc:tab', { detail: 'ai' })) }, '🤖 AI Auto-Edit')),
     h('div.recent-strip'));
   stage = h('div.viewer-stage', out, ovl, emptyEl);
@@ -204,7 +206,7 @@ function drawFrameHints() {
     const cx = S.reduce((a, q) => a + q[0], 0) / 4, cy = S.reduce((a, q) => a + q[1], 0) / 4;
     octx.save(); octx.strokeStyle = c === dropHover ? GUIDE : 'rgba(255,255,255,0.55)'; octx.lineWidth = c === dropHover ? 3 : 1.5; octx.setLineDash(c === dropHover ? [] : [6, 5]);
     octx.beginPath(); S.forEach(([x, y], i) => (i ? octx.lineTo(x, y) : octx.moveTo(x, y))); octx.closePath(); octx.stroke(); octx.setLineDash([]);
-    if (c.frame.placeholder) { octx.fillStyle = 'rgba(255,255,255,0.75)'; octx.font = '600 12px Inter'; octx.textAlign = 'center'; octx.fillText(c === dropHover ? 'Drop to fill' : '＋ Drop a photo or video', cx, cy + 4); }
+    if (c.frame.placeholder) { octx.fillStyle = 'rgba(255,255,255,0.75)'; octx.font = '600 12px Inter'; octx.textAlign = 'center'; octx.fillText(tr(c === dropHover ? 'Drop to fill' : '＋ Drop a photo or video'), cx, cy + 4); }
     octx.restore();
   }
   if (!guides.length) return;
@@ -236,7 +238,7 @@ function snapAxis(lines, targets, thr) { let best = null; for (const m of lines)
 function drawOverlay() {
   if (!octx) return;
   const dpr = devicePixelRatio; octx.setTransform(dpr, 0, 0, dpr, 0, 0); octx.clearRect(0, 0, ovl.width, ovl.height);
-  drawFrameHints(); drawMotionHint();
+  drawFrameHints(); drawMotionHint(); drawPath();
   const p = store.project.settings;
   if (store.ui.safeZones) {
     const rect = (f, col, dash) => { const [x0, y0] = toScreen(-p.width * f / 2, -p.height * f / 2); octx.strokeStyle = col; octx.setLineDash(dash); octx.strokeRect(x0, y0, p.width * f * disp.s, p.height * f * disp.s); octx.setLineDash([]); };
@@ -302,6 +304,7 @@ function onHover(e) {
   if (gizmoDrag) return;
   const r = stage.getBoundingClientRect(); const cur = toolCursor(e.clientX - r.left, e.clientY - r.top);
   if (cur) { stage.style.cursor = cur; return; }
+  if (pathHit(e.clientX - r.left, e.clientY - r.top)) { stage.style.cursor = 'move'; stage.title = tr('Drag to move this point of the path · Alt+click to remove it'); return; } stage.title = '';
   const hit = activeTool() === 'pen' ? null : hitGizmo(e.clientX - r.left, e.clientY - r.top);
   stage.style.cursor = !hit ? 'default' : hit.mode === 'move' ? 'move' : hit.mode === 'rotate' ? 'grab' : hit.mode === 'width' ? 'ew-resize' : 'nwse-resize';
 }
@@ -330,6 +333,7 @@ function pinchMove(e) {
 function onDown(e) {
   const r = stage.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top;
   if (motionRec?.armed && e.button === 0) { startMotionRecord(e, r); return; }
+  if (e.button === 0 && pathDown(e, sx, sy, r)) return;
   if (e.button === 1 || e.altKey && e.button === 0 && !hitGizmo(sx, sy)) {
     const p0 = { ...pan }, x0 = e.clientX, y0 = e.clientY;
     const mv = (ev) => { if (vPinch) return; pan = { x: p0.x + ev.clientX - x0, y: p0.y + ev.clientY - y0 }; layout(); };
@@ -428,11 +432,36 @@ function startMotionRecord(e, r) {
   addEventListener('pointermove', mv); addEventListener('pointerup', finish); addEventListener('pointercancel', finish);
   sample(); transport.play(1); raf = requestAnimationFrame(loop);
 }
+// ── motion path on the picture (v2.5): the selected layer's Position keyframes as a path with draggable points ──
+function pathClip() { const c = gizmoClip(); return c && !c.parentId && (c.props.x.k.length + c.props.y.k.length) >= 2 ? c : null; }
+function pathPoints(c) { return pathKeyTimes(c).map((t) => { const [x, y] = toScreen(val(c.props.x, t), val(c.props.y, t)); return { t, x, y }; }); }
+function drawPath() {
+  const c = pathClip(); if (!c || motionRec) return;
+  const pts = samplePath(c, val).map((q) => toScreen(q.x, q.y));
+  octx.save(); octx.strokeStyle = 'rgba(255,62,165,0.85)'; octx.lineWidth = 1.5; octx.setLineDash([4, 4]); octx.beginPath();
+  pts.forEach(([x, y], i) => (i ? octx.lineTo(x, y) : octx.moveTo(x, y))); octx.stroke(); octx.setLineDash([]);
+  const now = store.ui.time - c.start;
+  for (const q of pathPoints(c)) { octx.beginPath(); octx.arc(q.x, q.y, Math.abs(q.t - now) < 1 / 60 ? 6 : 4.5, 0, Math.PI * 2); octx.fillStyle = Math.abs(q.t - now) < 1 / 60 ? '#fff' : GUIDE; octx.fill(); octx.strokeStyle = '#fff'; octx.lineWidth = 1.5; octx.stroke(); }
+  octx.restore();
+}
+function pathHit(sx, sy) { const c = pathClip(); if (!c || motionRec) return null; const q = pathPoints(c).find((p) => Math.hypot(p.x - sx, p.y - sy) <= 8); return q ? { c, q } : null; }
+/** Drag a path point (Alt+click removes it). Returns true when it handled the click. */
+function pathDown(e, sx, sy, r) {
+  const hit = pathHit(sx, sy); if (!hit) return false;
+  const { c, q } = hit;
+  if (e.altKey) { store.commit('Remove path point', (p) => removePathKey(p.clips[c.id], q.t)); return true; }
+  store.beginGesture('Move path point');
+  const mv = (ev) => { const [px, py] = toProj(ev.clientX - r.left, ev.clientY - r.top); store.commit('Move path point', (p) => movePathKey(p.clips[c.id], q.t, Math.round(px * 10) / 10, Math.round(py * 10) / 10)); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); store.endGesture(); drawOverlay(); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  return true;
+}
+
 function drawMotionHint() {
   if (!motionRec) return;
   if (motionRec.armed) {
     octx.save(); const w = stage.clientWidth; octx.fillStyle = '#ff3ea5dd'; octx.beginPath(); octx.roundRect ? octx.roundRect(w / 2 - 180, 58, 360, 30, 15) : octx.rect(w / 2 - 180, 58, 360, 30); octx.fill();
-    octx.fillStyle = '#fff'; octx.font = '600 12px Inter'; octx.textAlign = 'center'; octx.fillText('🎬 Drag the layer to record its path (Shift: straight, Esc: cancel)', w / 2, 77); octx.restore();
+    octx.fillStyle = '#fff'; octx.font = '600 12px Inter'; octx.textAlign = 'center'; octx.fillText(tr('🎬 Drag the layer to record its path (Shift: straight, Esc: cancel)'), w / 2, 77); octx.restore();
   }
   const s = motionRec.samples; if (s.length < 2) return;
   octx.save(); octx.strokeStyle = GUIDE; octx.lineWidth = 2; octx.setLineDash([5, 4]); octx.beginPath();

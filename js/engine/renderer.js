@@ -22,6 +22,8 @@ import { exprScope } from './exprEnv.js';
 import { has3D, mapper3D, drawMesh } from '../core/space3d.js';
 import { framePath, coverRect, drawDevice, deviceScreenR } from '../core/frames.js';
 import { drawStrokes, revealAt } from './drawing.js';
+import { drawChart } from './charts.js';
+import { keywordFlags } from '../core/keywords.js';
 
 export const evalParams = (fx, local) => { const o = {}; for (const [k, p] of Object.entries(fx.params)) o[k] = val(p, local); return o; };
 
@@ -118,7 +120,7 @@ function getSource(clip, local, env) {
       return { img: r.img, w: r.img.naturalWidth || a.width, h: r.img.naturalHeight || a.height };
     }
     case 'text': case 'caption': return renderText(clip, local, env);
-    case 'shape': return clip.shape.kind === 'drawing' ? renderDrawing(clip, env, local) : renderShape(clip, env, local);
+    case 'shape': return clip.shape.kind === 'drawing' ? renderDrawing(clip, env, local) : clip.shape.kind === 'chart' ? renderChart(clip, env, local) : renderShape(clip, env, local);
     case 'solid': { const c = scratch('solid:' + clip.id, 8, 8); c._ctx.fillStyle = clip.solid.color; c._ctx.fillRect(0, 0, 8, 8); return { img: c, w: env.W, h: env.H, solid: true }; }
   }
   return null;
@@ -847,7 +849,7 @@ function renderText(clip, local, env) {
   }
   // moving titles: tiles drift / shuffle / change color, letters wave / bounce / swing / pop in one by one
   const moving = clip.type === 'text' && ((T.motion && T.motion !== 'none') || (T.letters && T.letters !== 'none'));
-  const key = JSON.stringify([T, lines, active, s, clip.caption?.style, clip.caption?.highlight, moving ? Math.round(local * 30) : 0]);
+  const key = JSON.stringify([T, lines, active, s, clip.caption?.style, clip.caption?.highlight, clip.caption?.keywords, moving ? Math.round(local * 30) : 0]);
   let ent = textCache.get(clip.id);
   if (ent && ent.key === key) return ent.src;
   const size = T.size * s, ctx0 = scratch('measure', 4, 4)._ctx;
@@ -888,6 +890,7 @@ function renderText(clip, local, env) {
   };
   if (words) {
     const style = clip.caption.style, hl = clip.caption.highlight, spaceW = x.measureText(' ').width;
+    const kf = style === 'keywords' ? keywordFlags(words, clip.caption.keywords || []) : null;
     const ws = words.map((w) => x.measureText(w).width); const total = ws.reduce((a, b) => a + b, 0) + spaceW * (words.length - 1);
     let px = (c.width - total) / 2; const py = c.height / 2;
     words.forEach((w, i) => {
@@ -897,6 +900,10 @@ function renderText(clip, local, env) {
       else if (style === 'pop' && isA) { x.translate(px + ws[i] / 2, py); x.scale(1.22, 1.22); drawRun(w, -ws[i] / 2, 0, hl); }
       else if (style === 'karaoke') drawRun(w, px, py, spoken ? hl : T.color);
       else if (style === 'highlight') drawRun(w, px, py, isA ? hl : T.color);
+      else if (kf) { // keywords in the highlight colour; the word being spoken is underlined (no zoom, so spacing stays even)
+        if (isA) { x.fillStyle = hl; roundRect(x, px, py + size * 0.52, ws[i], Math.max(2, size * 0.08), size * 0.04); x.fill(); }
+        drawRun(w, px, py, kf[i] ? hl : T.color);
+      }
       else drawRun(w, px, py, T.color);
       x.restore(); px += ws[i] + spaceW;
     });
@@ -1037,6 +1044,19 @@ function renderDrawing(clip, env, local) {
   const src = { img: c, w: S.w, h: S.h }; drawCache.set(clip.id, { key, c, src }); return src;
 }
 
+/** Chart layer (v2.5, engine/charts.js): redrawn while it grows in, then cached. */
+const chartCache = new Map();
+function renderChart(clip, env, local) {
+  const S = clip.shape, C = S.chart || {}, s = Math.min(2, env.scale * 1.25), done = local >= (C.grow || 0) + 0.05;
+  const key = JSON.stringify([C, S.w, S.h, s, done ? 'end' : Math.round(local * 60)]);
+  const ent = chartCache.get(clip.id); if (ent && ent.key === key) return ent.src;
+  const c = ent?.c || canvas(4, 4), cw = Math.max(1, Math.ceil(S.w * s)), ch = Math.max(1, Math.ceil(S.h * s));
+  if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+  const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cw, ch);
+  drawChart(x, C, S.w, S.h, done ? 1e6 : local, s);
+  const src = { img: c, w: S.w, h: S.h }; chartCache.set(clip.id, { key, c, src }); return src;
+}
+
 /** Render a list of layers (Image Studio documents) at t=0. */
 export function renderLayers(target, layers, assets, W, H, opts = {}) {
   const scale = opts.scale ?? target.width / W;
@@ -1048,5 +1068,5 @@ export function renderLayers(target, layers, assets, W, H, opts = {}) {
   return env;
 }
 
-export function clearTextCache(id) { if (id) { textCache.delete(id); shapeCache.delete(id); drawCache.delete(id); } else { textCache.clear(); shapeCache.clear(); drawCache.clear(); } }
+export function clearTextCache(id) { if (id) { textCache.delete(id); shapeCache.delete(id); drawCache.delete(id); chartCache.delete(id); } else { textCache.clear(); shapeCache.clear(); drawCache.clear(); chartCache.clear(); } }
 export { hexToRgb };

@@ -82,6 +82,44 @@ ui/clipToolbar.js sits over the program monitor while a clip is selected and cal
 their drag in a store gesture, so a drag is one undo step. The viewer reserves `toolbarSpace()` at the top so the
 picture is not covered. The v2 look is css/pro.css, loaded after app.css (tokens, floating panels, toolbar).
 
+### AI Agent (2.7)
+
+ui/agentPanel.js is the AI Agent tab. A message goes to the timeline co-pilot first (ai/copilot.js: `copilotParse` is pure and
+turns "the third clip", "this clip", "the intro" into a shot reference; `resolve` maps it to a shot of `scenesOf` using the
+selection, then the playhead; `copilotRun` edits through core/scenes.js and core/ops.js, so a shot moves with its titles and
+overlays and every change is one undo step). Requests to edit the whole video become a plan (`planFromInstruction`, built on
+`planFolder` and `AGENT_SKILLS`) that runs only after Approve, one step at a time so Pause and Stop work between steps; a
+checkpoint is saved first and *Undo agent edit* restores it. Anything else goes to the AI Editor's `chat`, then Ask AI.
+ai/mediaReport.js builds the media report from the cached analyses (black and blurry stretches from frame brightness and
+edge detail, a 64-bit dHash of a frame for near-duplicates, full-scale sample runs for clipping, `roleOf` for the file's role)
+and keeps it on the project. core/checkpoints.js stores snapshots of the edit (tracks, clips, timelines, folders… not
+analyses) in IndexedDB meta per project, newest 20, automatic ones pruned first; restoring is a commit, and assets are a union
+so media imported since stays. The AI history is a capped list on the project, changed outside commits (absorbed into the
+baseline, so undo never removes it). ui/platforms.js copies the open timeline per platform group (same shape and length share
+one), runs `autoReframe` and `cutToLength`, and can export each with `exportVideo({ project: timelineProject(…) })`.
+core/keywords.js picks caption keywords for the `keywords` caption style; core/bins.js is folders with `parent`
+(descendants, paths from imported folders via `f._dir` in ui/dropFiles.js, `sortIntoFolders` by role).
+
+### AI team: folder auto-edit (2.6)
+
+ai/agentTeam.js plans an edit from a folder (`planFolder`: style from the folder name, then from the media mix; shape from
+shot orientation; length from the media and the song; `titleFromFolder`) and runs it as five agents. Each step goes through
+`ui.agent(k).do(label, fn, { target })`: the UI moves that agent's cursor to the target and runs `fn`, which is a real edit:
+`aiEdit` with no skills builds the first cut (in a new project, because it rebuilds the timeline), then each AI Editor skill
+runs on its own through `polish(style, new Set([id]))`. The Editor and Colorist chains run concurrently, then Sound and
+Titles (they need the final timing); sound design runs last. ui/agentStudio.js is the folder dialog (showDirectoryPicker,
+`<input webkitdirectory>` or a dropped folder via ui/dropFiles.js), the team panel and the cursors (`screenPointAt` in
+ui/timeline.js maps a time on a track to the screen). The undo index before the first cut is kept for *Undo the whole edit*.
+
+### Charts, path editing, translations (2.5)
+
+engine/charts.js draws a chart (shape clip, `kind: 'chart'`) from `{ type, labels, values, palette, prefix, suffix, grow, … }`;
+`itemProgress` staggers the grow-in; the renderer caches the picture once the animation is over. ui/chartDialog.js edits it with
+a live preview. The viewer draws the selected layer's Position keyframes as a path (core/motionPath.js `samplePath`,
+`pathKeyTimes`) and edits them with `movePathKey` / `removePathKey` (one undo step per drag). The clip toolbar keeps
+less-used tools in a More ⋯ menu whose items can open their own popovers. locales/tl.json and es.json carry the 2.0–2.5
+phrases; canvas-drawn hints go through `t()`. ui/whatsNew.js shows the release notes once per version for returning users.
+
 ### Faster rendering (2.4)
 
 engine/export.js waits without timers: `encoderRoom` resolves on the VideoEncoder 'dequeue' event (polling only where the

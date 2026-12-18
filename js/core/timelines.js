@@ -78,7 +78,7 @@ export function newTimeline({ name, aspect } = {}) {
 
 /** Copy of a timeline (new clip and track ids, links kept within the copy). @param {string} id */
 export function duplicateTimeline(id) {
-  const p0 = S(); const src = id === activeTimeline(p0) ? rootProject(p0) : { ...p0, ...p0.compounds[id], settings: { ...p0.settings, width: p0.compounds[id].width || p0.settings.width, height: p0.compounds[id].height || p0.settings.height } };
+  const p0 = S(); const src = id === activeTimeline(p0) ? rootProject(p0) : { ...p0, ...p0.compounds[id], settings: { ...p0.settings, width: p0.compounds[id].width || p0.settings.width, height: p0.compounds[id].height || p0.settings.height, aspect: p0.compounds[id].aspect || p0.settings.aspect } };
   if (!src.tracks) return null;
   const nid = uid('tl'); const nm = `${timelineName(id)} copy`;
   store.commit('Duplicate timeline', (p) => {

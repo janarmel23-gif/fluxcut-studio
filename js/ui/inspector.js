@@ -499,6 +499,7 @@ function captionPanel(c) {
   return section(`Captions (${C.words.length} words)`, [
     field('Style', selectEl(CAPTION_STYLES, C.style, (v) => uc('Caption style', (cc) => (cc.style = v)))),
     field('Highlight', colorInput(C.highlight, (v) => uc('Highlight color', (cc) => (cc.highlight = v)))),
+    C.style === 'keywords' ? field('Keywords', textInput((C.keywords || []).join(', '), (v) => uc('Caption keywords', (cc) => { cc.keywords = v.split(/[,;]+/).map((x) => x.trim()).filter(Boolean); }), { placeholder: 'Always highlight, e.g. FluxCut, free' })) : null,
     field('Words / line', numInput(C.maxWords, (v) => uc('Words per line', (cc) => (cc.maxWords = clamp(Math.round(v), 1, 12))), { step: 1 })),
     h('div.small.muted', { style: { marginTop: '6px' } }, 'Full text (word timings are kept when the word count matches):'), fullText, list,
   ], { key: 'captions' });
