@@ -144,6 +144,20 @@ test('co-pilot edits the timeline: remove, move, shorten, swap (all undoable)', 
   assert.match(await CO.copilotRun('remove the first clip', { confirm: async () => false }), /Kept/);
 });
 
+test('removing or shortening a shot: music and adjustment layers end with the picture (one undo step)', async () => {
+  const { s } = storyline(); const p = store.project;
+  const A = p.tracks.find((t) => t.kind === 'audio'), FX = p.tracks[0];
+  const music = newClip('audio', { trackId: A.id, start: 0, duration: 12, name: 'song' }); const adj = newClip('adjustment', { trackId: FX.id, start: 0, duration: 12 }); const short = newClip('audio', { trackId: A.id, start: 1, duration: 2, name: 'whoosh' });
+  store.commit('add', (pp) => { pp.clips[music.id] = music; pp.clips[adj.id] = adj; pp.clips[short.id] = short; });
+  const undoAt = store.undoStack.length, c = () => store.project.clips;
+  assert.match(await CO.copilotRun('remove the third clip'), /music now ends with the picture/);
+  near(CO.pictureEnd(store.project), 8); near(clipEnd(c()[music.id]), 8); near(clipEnd(c()[adj.id]), 8); near(c()[short.id].duration, 2);
+  assert.ok(c()[music.id].audio.fadeOut >= 1.5);
+  assert.equal(store.undoStack.length, undoAt + 1); store.undo(); near(clipEnd(c()[music.id]), 12); assert.ok(c()[s[2].id]);
+  await CO.copilotRun('shorten the last clip by 1 s'); near(clipEnd(c()[music.id]), 11);
+  store.undo(); await CO.copilotRun('lengthen the first clip by 1 s'); near(clipEnd(c()[music.id]), 12); // longer edit: music is not stretched
+});
+
 // ── keyword captions ──
 test('caption keywords: numbers, names, emphasis and long words; never small words', () => {
   const w = 'we saved 50% on the amazing Boracay trip and it was unforgettable'.split(' ');

@@ -80,6 +80,22 @@ export function resolve(ref, shots, { selectedId = null, time = 0 } = {}) {
 }
 
 const name = (i) => `shot ${i + 1}`;
+/** Where the picture ends (music and adjustment layers don't count). */
+export const pictureEnd = (p) => Object.values(p.clips).reduce((m, c) => (c.type === 'audio' || c.type === 'adjustment' ? m : Math.max(m, clipEnd(c))), 0);
+/**
+ * After the edit got shorter: music, sound and adjustment layers that ran to the old end of the picture end with it
+ * now (audio fades out), so the video doesn't end on black with music playing. Pure on p; returns how many changed.
+ */
+export function fitTails(p, oldEnd) {
+  const ne = pictureEnd(p); if (!(ne > 0) || ne >= oldEnd - 0.05) return 0;
+  let n = 0;
+  for (const c of Object.values(p.clips)) {
+    if ((c.type !== 'audio' && c.type !== 'adjustment') || c.start >= ne - 0.05 || clipEnd(c) <= ne + 0.05 || clipEnd(c) < oldEnd - 0.05) continue;
+    c.duration = ne - c.start; n++;
+    if (c.audio) c.audio.fadeOut = Math.min(Math.max(c.audio.fadeOut || 0, 1.5), c.duration);
+  }
+  return n;
+}
 /** Run a co-pilot request. Returns a sentence about what was done, or null if it was not a clip request. */
 export async function copilotRun(text, { log = () => {}, confirm = async () => true } = {}) {
   const q = copilotParse(text); if (!q) return null;
@@ -89,7 +105,9 @@ export async function copilotRun(text, { log = () => {}, confirm = async () => t
     case 'remove': {
       const i = need(q.ref); const sc = shots[i];
       if (!(await confirm(`Remove ${name(i)} (“${sc.main.name}”)${sc.members.length ? ` and its ${sc.members.length} title(s)/overlay(s)` : ''}, and close the gap?`))) return 'Kept it.';
-      const { deleteScene } = await import('../core/scenes.js'); deleteScene(i); return `Removed ${name(i)} (“${sc.main.name}”) and closed the gap.`;
+      const { deleteScene } = await import('../core/scenes.js'); const oldEnd = pictureEnd(store.project);
+      store.beginGesture('Remove shot'); deleteScene(i); let fit = 0; store.commit('Fit music to the new length', (pp) => { fit = fitTails(pp, oldEnd); }); store.endGesture();
+      return `Removed ${name(i)} (“${sc.main.name}”) and closed the gap${fit ? '; the music now ends with the picture' : ''}.`;
     }
     case 'move': {
       const i = need(q.ref); let to;
@@ -105,12 +123,14 @@ export async function copilotRun(text, { log = () => {}, confirm = async () => t
       nd = clamp(nd, 0.3, c.type === 'video' && a ? maxDuration(c, a) : 600);
       if (Math.abs(nd - d0) < 0.02) return `${name(i)} can't get ${q.action === 'shorten' ? 'shorter' : 'longer'} (it is ${d0.toFixed(1)} s${c.type === 'video' ? ', the whole source' : ''}).`;
       const delta = nd - d0, end = clipEnd(c);
+      let fit = 0;
       store.commit(q.action === 'shorten' ? 'Shorten shot' : 'Lengthen shot', (pp) => {
-        const cl = pp.clips[c.id]; cl.duration = nd; cl.audio.fadeOut = Math.min(cl.audio.fadeOut, nd);
+        const oldEnd = pictureEnd(pp), cl = pp.clips[c.id]; cl.duration = nd; cl.audio.fadeOut = Math.min(cl.audio.fadeOut, nd);
         for (const o of Object.values(pp.clips)) if (o.id !== c.id && o.start >= end - 0.05) o.start = Math.max(0, o.start + delta);
         for (const m of shots[i].members) { const mm = pp.clips[m.id]; if (mm && clipEnd(mm) > cl.start + nd) mm.duration = Math.max(0.2, cl.start + nd - mm.start); }
+        fit = fitTails(pp, oldEnd);
       });
-      return `${q.action === 'shorten' ? 'Shortened' : 'Lengthened'} ${name(i)} from ${d0.toFixed(1)} s to ${nd.toFixed(1)} s; the rest moved ${delta < 0 ? 'up' : 'along'}.`;
+      return `${q.action === 'shorten' ? 'Shortened' : 'Lengthened'} ${name(i)} from ${d0.toFixed(1)} s to ${nd.toFixed(1)} s; the rest moved ${delta < 0 ? 'up' : 'along'}${fit ? ', and the music now ends with the picture' : ''}.`;
     }
     case 'speed': { const i = need(q.ref), c = shots[i].main; if (c.type !== 'video') return 'Only video clips have a speed.'; ops.setClipSpeed(c, q.speed); return `${name(i)} now plays at ${q.speed}×.`; }
     case 'mute': case 'unmute': { const i = need(q.ref); ops.setMuted(q.action === 'mute', [shots[i].main.id]); return `${q.action === 'mute' ? 'Muted' : 'Unmuted'} ${name(i)}.`; }
@@ -207,6 +227,7 @@ export async function removeUnusable(confirm = async () => true, log = () => {})
   if (!bad.length) return 'Every shot passed: nothing mostly black, blurry or duplicated.';
   if (!(await confirm(`Remove ${bad.length} shot(s): ${bad.map(([i, w]) => `shot ${i + 1} (${w})`).join(', ')}?`))) return 'Kept them.';
   const { deleteScene } = await import('../core/scenes.js');
-  store.beginGesture('Remove unusable shots'); for (const [i] of [...bad].sort((x, y) => y[0] - x[0])) deleteScene(i); store.endGesture();
+  const oldEnd = pictureEnd(store.project);
+  store.beginGesture('Remove unusable shots'); for (const [i] of [...bad].sort((x, y) => y[0] - x[0])) deleteScene(i); store.commit('Fit music to the new length', (pp) => fitTails(pp, oldEnd)); store.endGesture();
   return `Removed ${bad.length} unusable shot(s): ${bad.map(([i, w]) => `${i + 1} (${w})`).join(', ')}.`;
 }
