@@ -453,7 +453,7 @@ export function drawClip(ctx, clip, t, env, isolated = false) {
     if (masked) applyMasks(pc, clip, local, (x, y) => [(x * iw - sx0) * (pc.width / sw), (y * ih - sy0) * (pc.height / sh)], pxs);
     if (g.px) applyAnimPx(pc, g.px, clip.start + local);
     img = pc; ix = 0; iy = 0; iW = pc.width; iH = pc.height;
-    if (sKey) { const keep = canvas(pc.width, pc.height); keep.getContext('2d').drawImage(pc, 0, 0); keep._up = pc._up; stillCache.set(clip.id, { key: sKey, c: keep }); while (stillCache.size > STILL_MAX) stillCache.delete(stillCache.keys().next().value); }
+    if (sKey) { const keep = /** @type {any} */ (canvas(pc.width, pc.height)); keep.getContext('2d').drawImage(pc, 0, 0); keep._up = pc._up; stillCache.set(clip.id, { key: sKey, c: keep }); while (stillCache.size > STILL_MAX) stillCache.delete(stillCache.keys().next().value); }
   }
   const parents = clip.parentId ? parentChain(clip, t, env) : null;
   if (clip.frame) { drawFramed(ctx, clip, env, isolated, g, parents, img, ix, iy, iW, iH, sw / Math.max(1e-6, sh)); return; }
